@@ -1,0 +1,496 @@
+// ============================================================================
+// Query Kernel — TOOL REGISTRY (single source of truth)
+// Every tool an LLM agent may call is defined here: JSON schema, mode
+// (read/write), scope (which agent may call it), and category.
+// Both OpenAI function-calling (today) and MCP (later) read from this list.
+// ============================================================================
+
+const TOOLS = [
+  // --- Objects / BOM -----------------------------------------------------
+  {
+    name: "create_object",
+    description: "Create a new product, part, material, or assembly in the system",
+    mode: "write", scope: "*", category: "object",
+    required: ["name", "object_type"],
+    properties: {
+      name: { type: "string", description: "Name of the object" },
+      object_type: { type: "string", enum: ["product","part","material","service","assembly"], description: "Type of object" },
+      sku: { type: "string", description: "Stock keeping unit code (optional)" },
+      created_by: { type: "string", description: "Who created this" },
+    },
+  },
+  {
+    name: "add_spec",
+    description: "Add a technical specification attribute to an existing object",
+    mode: "write", scope: "*", category: "object",
+    required: ["object_id", "attribute", "value"],
+    properties: {
+      object_id: { type: "string", description: "The object ID (UUID)" },
+      attribute: { type: "string", description: "Attribute name, e.g. wattage, voltage, material" },
+      value: { type: "string", description: "Attribute value" },
+      unit: { type: "string", description: "Unit of measurement, e.g. W, V, mm" },
+    },
+  },
+  {
+    name: "create_relation",
+    description: "Link two objects together (BOM edge: product contains part)",
+    mode: "write", scope: "*", category: "object",
+    required: ["parent_object_id", "child_object_id", "relation_type"],
+    properties: {
+      parent_object_id: { type: "string", description: "The parent/container object ID" },
+      child_object_id: { type: "string", description: "The child/component object ID" },
+      relation_type: { type: "string", enum: ["contains","requires","alternate_of","replaces"], description: "Type of relationship" },
+      quantity_per_unit: { type: "number", description: "How many children per parent (optional)" },
+      notes: { type: "string", description: "Any notes about this relationship" },
+    },
+  },
+
+  // --- Communication / tasks ---------------------------------------------
+  {
+    name: "send_message",
+    description: "Send a message to ANYONE's inbox — internal staff, vendors, customers, anyone. Use this to communicate purchase orders, RFQs, or any notice to external parties.",
+    mode: "write", scope: "*", category: "communication",
+    required: ["to_role", "body"],
+    properties: {
+      to_role: { type: "string", description: "Who to send to (full name, company name, or role — e.g. 'Bosch Inc', 'Acme Metals', 'Jane Lee')" },
+      subject: { type: "string", description: "Subject line" },
+      body: { type: "string", description: "Message content" },
+      from_role: { type: "string", description: "Who the message is from (defaults to the current persona)" },
+      linked_workflow_id: { type: "string", description: "Workflow instance ID to link this message to (optional)" },
+    },
+  },
+  {
+    name: "execute_sourcing_plan",
+    description: "ONE-PANE GATE: read the workflow's pre-matched sourcing plan (components + suppliers), send RFQs to every matched vendor in a single action, and advance the workflow. Use when the responsible person confirms the pre-filled plan on their pane — no manual vendor matching needed.",
+    mode: "write", scope: "*", category: "workflow",
+    required: ["workflow_id"],
+    properties: {
+      workflow_id: { type: "string", description: "Workflow instance ID whose context holds the pre-matched components" },
+      notes: { type: "string", description: "Extra instructions to include in each RFQ (e.g. delivery terms, specs)" },
+    },
+  },
+  {
+    name: "create_followup",
+    description: "Create a task/followup assigned to someone",
+    mode: "write", scope: "*", category: "task",
+    required: ["task_type", "assigned_role"],
+    properties: {
+      task_type: { type: "string", description: "Type of task, e.g. get_quotation, review_spec, match_invoice" },
+      assigned_role: { type: "string", description: "Who this task is assigned to" },
+      description: { type: "string", description: "Details about the task" },
+      due_in_days: { type: "number", description: "Due in this many days" },
+      linked_workflow_id: { type: "string", description: "Workflow instance ID to link this task to (optional)" },
+    },
+  },
+
+  // --- Workflows / learning ----------------------------------------------
+  {
+    name: "start_workflow",
+    description: "Start a workflow from a known skill/procedure",
+    mode: "write", scope: "*", category: "workflow",
+    required: ["skill_id", "context"],
+    properties: {
+      skill_id: { type: "string", description: "The skill ID (UUID) or skill name to start from" },
+      context: { type: "object", description: "Context data for the workflow (e.g. { item, quantity, vendor })" },
+      created_by: { type: "string", description: "Who initiated this" },
+    },
+  },
+  {
+    name: "advance_workflow",
+    description: "Advance a workflow to the next step and reassign to the next role",
+    mode: "write", scope: "*", category: "workflow",
+    required: ["workflow_id"],
+    properties: {
+      workflow_id: { type: "string", description: "The workflow instance ID to advance" },
+    },
+  },
+  {
+    name: "amend_workflow",
+    description: "Propose a change to a running workflow's route (insert/remove/reorder/change a step). Applies immediately to the instance so work keeps moving, and records an amendment for HIL (Ink) to approve retroactively (which promotes it to the skill as a new version).",
+    mode: "write", scope: "*", category: "workflow",
+    required: ["workflow_id", "type", "position"],
+    properties: {
+      workflow_id: { type: "string", description: "The workflow instance ID to amend" },
+      type: { type: "string", enum: ["insert_step","remove_step","reorder","change_role","change_action"], description: "Kind of change" },
+      position: { type: "number", description: "Step index to insert/remove/change (0-based, or the step to move for reorder)" },
+      new_step: { type: "object", description: "For insert_step: { role, action }. For change_role: { role }. For change_action: { action }. For reorder: { to_position }" },
+      reason: { type: "string", description: "Why the route changed — recorded for HIL" },
+    },
+  },
+  {
+    name: "list_amendments",
+    description: "List proposed (or approved/rejected) workflow amendments — used by HIL (Ink) to review route changes",
+    mode: "read", scope: "*", category: "workflow",
+    required: [],
+    properties: {
+      status: { type: "string", enum: ["proposed","approved","rejected"], description: "Filter by status (default: proposed)" },
+    },
+  },
+  {
+    name: "approve_amendment",
+    description: "Approve or reject a workflow amendment. Approving promotes the amended route to the skill as a new version.",
+    mode: "write", scope: "hil", category: "workflow",
+    required: ["amendment_id", "decision"],
+    properties: {
+      amendment_id: { type: "string", description: "The amendment ID to review" },
+      decision: { type: "string", enum: ["approved","rejected"], description: "HIL decision" },
+    },
+  },
+  {
+    name: "hil_approve_all",
+    description: "Bulk HIL approval — approve every proposed amendment (promotes to skill) and hil_approve every pending object + party, in one pass. Use when Ink says 'all confirmed' or 'approve everything'.",
+    mode: "write", scope: "hil", category: "workflow",
+    required: [],
+    properties: {},
+  },
+
+  // --- Parties / orders / documents --------------------------------------
+  {
+    name: "create_party",
+    description: "Add a new vendor or customer to the pending queue for HIL review (SQLite pending_parties)",
+    mode: "write", scope: "*", category: "party",
+    required: ["name", "party_type"],
+    properties: {
+      name: { type: "string", description: "Company name" },
+      party_type: { type: "string", enum: ["vendor","customer"], description: "vendor or customer" },
+      tax_id: { type: "string", description: "Tax/VAT ID (optional)" },
+      payment_terms_days: { type: "number", description: "Payment terms in days (default 30)" },
+    },
+  },
+  {
+    name: "create_order",
+    description: "Create a purchase order or sales order document in the system",
+    mode: "write", scope: "*", category: "document",
+    required: ["direction", "item_name", "quantity", "vendor_name"],
+    properties: {
+      direction: { type: "string", enum: ["purchase","sales"], description: "purchase (buying) or sales (selling)" },
+      item_name: { type: "string", description: "Item/product being ordered" },
+      quantity: { type: "number", description: "Quantity" },
+      vendor_name: { type: "string", description: "Supplier or customer company name" },
+      unit_price: { type: "number", description: "Price per unit (optional)" },
+      created_by: { type: "string", description: "Who created this" },
+    },
+  },
+  {
+    name: "record_invoice",
+    description: "Record a vendor or customer invoice and post it to the ledger. Use when a vendor sends an invoice (payable) or you issue a sales invoice (receivable).",
+    mode: "write", scope: "accounting", category: "ledger",
+    required: ["direction", "party_name", "total_amount"],
+    properties: {
+      direction: { type: "string", enum: ["payable","receivable"], description: "payable = vendor invoice we owe; receivable = sales invoice a customer owes us" },
+      party_name: { type: "string", description: "Vendor (payable) or customer (receivable) name" },
+      total_amount: { type: "number", description: "Invoice total in USD" },
+      source_ref: { type: "string", description: "Invoice number or email reference" },
+      linked_order_id: { type: "string", description: "Related order document ID (optional)" },
+      linked_movement_ids: { type: "array", items: { type: "string" }, description: "Receipt movement IDs this invoice matches against, for 3-way match variance (optional)" },
+      due_date: { type: "string", description: "Payment due date" },
+    },
+  },
+  {
+    name: "record_payment",
+    description: "Record an outgoing (to vendor) or incoming (from customer) payment and post it to the ledger.",
+    mode: "write", scope: "accounting", category: "ledger",
+    required: ["direction", "party_name", "amount"],
+    properties: {
+      direction: { type: "string", enum: ["outgoing","incoming"], description: "outgoing = we pay a vendor; incoming = a customer pays us" },
+      party_name: { type: "string", description: "Vendor or customer name" },
+      amount: { type: "number", description: "Payment amount in USD" },
+      method: { type: "string", enum: ["wire","ach","check","card","cash"], description: "Payment method" },
+      cash_account_code: { type: "string", description: "Cash/bank account code, e.g. 1000, 1002 (default 1000 Operating Cash)" },
+      linked_invoice_ids: { type: "array", items: { type: "string" }, description: "Invoice document IDs this payment settles (optional)" },
+    },
+  },
+  {
+    name: "record_pi",
+    description: "Record a vendor's Proforma Invoice as a NON-posting document — traceable in the Documents tab but it does NOT touch the ledger (the real invoice posts later).",
+    mode: "write", scope: "*", category: "document",
+    required: ["party_name", "item_name", "quantity", "unit_price"],
+    properties: {
+      party_name: { type: "string", description: "Vendor name (e.g. Bosch Inc)" },
+      item_name: { type: "string", description: "Item/product" },
+      quantity: { type: "number", description: "Quantity" },
+      unit_price: { type: "number", description: "Price per unit" },
+      payment_terms: { type: "string", description: "e.g. payment in advance" },
+      delivery_terms: { type: "string", description: "e.g. 2 weeks ex-works" },
+      valid_until: { type: "string", description: "PI expiry date" },
+      source_ref: { type: "string", description: "PI reference number" },
+    },
+  },
+
+  // --- Queries ------------------------------------------------------------
+  {
+    name: "get_followups",
+    description: "Query existing followups/tasks for a person or all open items",
+    mode: "read", scope: "*", category: "query",
+    required: [],
+    properties: {
+      assigned_role: { type: "string", description: "Filter by who it's assigned to (full name like 'Tom Reyes')" },
+      status: { type: "string", enum: ["open","in_progress","done","cancelled"], description: "Filter by status (default: open)" },
+    },
+  },
+  {
+    name: "get_messages",
+    description: "Query messages in someone's inbox",
+    mode: "read", scope: "*", category: "query",
+    required: [],
+    properties: {
+      to_role: { type: "string", description: "Filter by who the message is to" },
+      from_role: { type: "string", description: "Filter by who sent it" },
+      status: { type: "string", enum: ["unread","read","archived"], description: "Filter by status (default: unread)" },
+    },
+  },
+  {
+    name: "get_ledger",
+    description: "Query the general ledger — account balances, cash position, trial balance. Use this to check money in bank accounts, treasury, or any account.",
+    mode: "read", scope: "*", category: "query",
+    required: [],
+    properties: {
+      account_codes: { type: "string", description: "Optional: comma-separated account codes to filter (e.g. '1000,1200' for cash and inventory)" },
+    },
+  },
+  {
+    name: "list_pending",
+    description: "List all pending objects and parties waiting for HIL or Accounting confirmation",
+    mode: "read", scope: "*", category: "query",
+    required: [],
+    properties: {},
+  },
+  {
+    name: "search_objects",
+    description: "Fuzzy-search internal objects and warehouse items by name. Use BEFORE creating a new object or asking a vendor.",
+    mode: "read", scope: "*", category: "query",
+    required: ["query"],
+    properties: {
+      query: { type: "string", description: "Name fragment, e.g. front bulb socket" },
+    },
+  },
+  {
+    name: "search_parties",
+    description: "Search vendors and customers by name from core.parties. Use to find existing vendors before creating a new one.",
+    mode: "read", scope: "*", category: "party",
+    required: ["query"],
+    properties: {
+      query: { type: "string", description: "Vendor or customer name fragment" },
+    },
+  },
+  {
+    name: "lookup_bom",
+    description: "Look up the production BOM for an item (by SKU or item_id) and flatten it to raw-material components with total quantities per unit of the requested item.",
+    mode: "read", scope: "*", category: "query",
+    required: ["item"],
+    properties: {
+      item: { type: "string", description: "SKU or item_id" },
+    },
+  },
+  {
+    name: "lookup_skill",
+    description: "Fetch a skill's full steps + decision points by name. Use when you need the exact procedure for a task (the prompt only carries a one-line skill index by default).",
+    mode: "read", scope: "*", category: "query",
+    required: ["name"],
+    properties: {
+      name: { type: "string", description: "Skill name, e.g. 'Purchase Procedure' or 'New Object Approval'" },
+    },
+  },
+
+  // --- Decisions / gates ---------------------------------------------------
+  {
+    name: "confirm_object",
+    description: "Confirm a pending object or party. HIL (Ink) sets it to 'hil_approved'. Accounting (Priya) sets to 'accounting_approved' which also promotes to PostgreSQL.",
+    mode: "write", scope: "hil", category: "decision",
+    required: ["item_id", "status"],
+    properties: {
+      item_id: { type: "string", description: "The object_id or pending_id to confirm" },
+      status: { type: "string", enum: ["hil_approved", "rejected", "accounting_approved"], description: "New status" },
+      notes: { type: "string", description: "Confirmation notes" },
+    },
+  },
+  {
+    name: "decide",
+    description: "Record a decision at an approval gate. Evaluates thresholds/delegation/limits, then appends to the immutable approvals register.",
+    mode: "write", scope: "*", category: "decision",
+    required: ["decision_point_id", "context"],
+    properties: {
+      decision_point_id: { type: "string", description: "The decision point ID (e.g. dp-purchase-commit)" },
+      context: { type: "object", description: "Decision context, e.g. { amount: 850, vendor: 'Bosch Inc' }" },
+      decision: { type: "string", enum: ["approved","rejected"], description: "Required only when the gate resolves to 'must'" },
+      workflow_id: { type: "string", description: "Workflow instance to link (optional)" },
+    },
+  },
+  {
+    name: "delegate",
+    description: "Create a temporary approval delegation (e.g. day-off transfer) with a validity window and scope",
+    mode: "write", scope: "*", category: "decision",
+    required: ["from_person", "to_person"],
+    properties: {
+      from_person: { type: "string", description: "Who delegates (role or person id)" },
+      to_person: { type: "string", description: "Who receives the authority" },
+      decision_points: { type: "array", items: { type: "string" }, description: "Decision points covered, or ['*'] for all" },
+      valid_from: { type: "string", description: "ISO start time" },
+      valid_to: { type: "string", description: "ISO end time" },
+      reason: { type: "string", description: "e.g. day_off" },
+      scope: { type: "object", description: "e.g. { amount_max: 500 }" },
+    },
+  },
+  {
+    name: "record_outcome",
+    description: "Record what happened AFTER a decision (proceeded, postponed, rejected, or modified) so the retriever can surface precedents for repeat decisions",
+    mode: "write", scope: "*", category: "decision",
+    required: ["result"],
+    properties: {
+      approval_id: { type: "string", description: "The approval_id this outcome is linked to (optional)" },
+      workflow_id: { type: "string", description: "The workflow instance ID (optional)" },
+      decision_point_id: { type: "string", description: "The decision point ID (optional)" },
+      result: { type: "string", enum: ["proceeded", "postponed", "rejected", "modified"], description: "What happened after the decision" },
+      reason: { type: "string", description: "Why, e.g. 'CEO postponed: cash plan'" },
+      amount: { type: "number", description: "Dollar amount, when relevant" },
+    },
+  },
+
+  // --- Production items / BOM (Postgres core.items, core.boms, core.bom_lines) ---
+  {
+    name: "create_item",
+    description: "Create a production item in core.items (raw/wip/finished/service). Dedupes by SKU.",
+    mode: "write", scope: "*", category: "object",
+    required: ["sku", "description", "item_type"],
+    properties: {
+      sku: { type: "string", description: "Stock keeping unit" },
+      description: { type: "string", description: "Human-readable description" },
+      item_type: { type: "string", enum: ["raw", "wip", "finished", "service"], description: "raw = purchased material, wip = subassembly, finished = end product, service" },
+      uom: { type: "string", description: "Unit of measure (default EA)" },
+      costing_method: { type: "string", enum: ["fifo_lot", "weighted_average", "specific_identification"], description: "Costing method (default weighted_average)" },
+      inventory_account_code: { type: "string", description: "Override inventory account code (optional)" },
+      cogs_account_code: { type: "string", description: "Override COGS account code (optional)" },
+      default_supplier: { type: "string", description: "Default supplier/vendor name (optional, matched to core.parties)" },
+    },
+  },
+  {
+    name: "create_bom",
+    description: "Create a production BOM (core.boms) for an output item. Dedupes by active BOM.",
+    mode: "write", scope: "*", category: "object",
+    required: ["output_sku"],
+    properties: {
+      output_sku: { type: "string", description: "SKU of the output (finished/wip) item" },
+    },
+  },
+  {
+    name: "add_bom_line",
+    description: "Add a component line to a production BOM (core.bom_lines). Upserts by (bom_id, component).",
+    mode: "write", scope: "*", category: "object",
+    required: ["bom_id", "component_sku", "quantity_per"],
+    properties: {
+      bom_id: { type: "string", description: "The bom_id returned by create_bom" },
+      component_sku: { type: "string", description: "SKU of the component item" },
+      quantity_per: { type: "number", description: "Quantity of component per unit of output" },
+      uom: { type: "string", description: "Unit of measure (default EA)" },
+    },
+  },
+  {
+    name: "set_item_supplier",
+    description: "Set or update the default supplier for a production item. Learns supplier associations for future procurement.",
+    mode: "write", scope: "*", category: "object",
+    required: ["sku", "supplier_name"],
+    properties: {
+      sku: { type: "string", description: "SKU of the item" },
+      supplier_name: { type: "string", description: "Supplier/vendor name (matched to core.parties)" },
+    },
+  },
+  {
+    name: "check_stock",
+    description: "Check current on-hand stock quantity for one or more items. Returns quantity_remaining from core.batches.",
+    mode: "read", scope: "*", category: "object",
+    required: [],
+    properties: {
+      sku: { type: "string", description: "Optional: one SKU or comma-separated SKUs. If omitted, returns ALL items with stock." },
+    },
+  },
+];
+
+function getTool(name) {
+  return TOOLS.find((t) => t.name === name) || null;
+}
+
+/** OpenAI function-calling schemas (and, later, MCP tool definitions). */
+function getToolSchemas() {
+  return TOOLS.map((t) => ({
+    type: "function",
+    function: {
+      name: t.name,
+      description: t.description,
+      parameters: {
+        type: "object",
+        required: t.required || [],
+        properties: t.properties || {},
+      },
+    },
+  }));
+}
+
+// Intent → tool name mapping for MCP-based tool filtering.
+// Pat detects intent → MCP returns only these tools → prompt shrinks ~55%.
+const INTENT_TOOLS = {
+  purchase_request: [
+    "send_message", "start_workflow", "advance_workflow", "decide",
+    "create_party", "record_invoice", "record_payment", "record_pi",
+    "search_objects", "get_ledger", "lookup_bom", "create_item",
+    "set_item_supplier", "check_stock", "get_followups", "create_party",
+    "search_parties", "execute_sourcing_plan",
+  ],
+  bom_ingestion: [
+    "create_item", "create_bom", "add_bom_line", "set_item_supplier",
+    "search_objects", "lookup_bom", "start_workflow", "advance_workflow",
+    "check_stock",
+  ],
+  object_discovery: [
+    "create_object", "create_relation", "create_party", "search_objects",
+  ],
+  approval: [
+    "confirm_object", "hil_approve_all", "advance_workflow", "list_pending",
+    "decide",
+  ],
+  workflow: [
+    "start_workflow", "advance_workflow", "amend_workflow", "get_followups",
+    "send_message", "start_skill_workflow", "execute_sourcing_plan",
+  ],
+  ledger: [
+    "get_ledger", "get_assets", "record_invoice", "record_payment",
+  ],
+  general: [
+    "send_message", "get_followups", "search_objects", "get_ledger",
+    "get_assets", "lookup_skill", "check_stock", "create_item",
+    "create_party", "list_pending", "lookup_bom", "search_parties",
+  ],
+  learning: ["amend_workflow", "lookup_skill"],
+};
+
+/** Return tool schemas (OpenAI format) filtered by intent. */
+function getToolsByIntent(intent) {
+  const names = INTENT_TOOLS[intent] || INTENT_TOOLS.general;
+  return TOOLS.filter((t) => names.includes(t.name)).map((t) => ({
+    type: "function",
+    function: {
+      name: t.name,
+      description: t.description,
+      parameters: {
+        type: "object",
+        required: t.required || [],
+        properties: t.properties || {},
+      },
+    },
+  }));
+}
+
+/** Return tool schemas in MCP format (inputSchema / JSON Schema). */
+function getMcpToolSchemas(intent) {
+  const names = INTENT_TOOLS[intent] || INTENT_TOOLS.general;
+  return TOOLS.filter((t) => names.includes(t.name)).map((t) => ({
+    name: t.name,
+    description: t.description,
+    inputSchema: {
+      type: "object",
+      properties: t.properties || {},
+      required: t.required || [],
+    },
+  }));
+}
+
+module.exports = { TOOLS, getTool, getToolSchemas, getToolsByIntent, INTENT_TOOLS, getMcpToolSchemas };

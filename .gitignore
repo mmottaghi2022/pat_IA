@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Secrets / local credentials — never commit
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*test key.rtf
+openrouter test key.rtf
+my note_1.rtf
+
+# SQLite runtime database (incl. WAL/SHM sidecar files)
+pat.db
+pat.db-*
+*.sqlite
+*.sqlite3
+
+# Runtime logs / pids produced by scripts/*.sh
+logs/
+*.log
+*.pid
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local scratch files (large binary / personal)
+files.zip
+pats logo.pdf

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/png" href="/pats-icon.png" sizes="250x250">
+  <title>Pat ERP — prototype</title>
+  <!-- Tailwind CDN: scans rendered DOM for class names and generates CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: match the design tokens -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz@8..60&family=Inter:wght@400;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; background: #E8E6DC; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- React + ReactDOM (loaded before Babel so globals are available) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+
+  <!-- Babel standalone: transpiles JSX to JS in the browser -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!--
+    Shim: provides React hooks as globals and a require() fallback.
+    The JSX files import from "react" but there's no module resolution
+    in the browser — so we destructure from the React global here.
+    "var" is used (not "const") because Babel scripts that destructure
+    from their own require() calls would collide with a "const".
+  -->
+  <script>
+    var { useState, useEffect, useMemo } = React;
+    window.require = function(name) {
+      if (name === "react" || name === "react/jsx-runtime" || name === "react/jsx-dev-runtime") return window.React;
+      throw new Error("Cannot require module: " + name);
+    };
+  </script>
+
+  <!-- JSX components loaded via Babel standalone -->
+  <script type="text/babel" src="ledger-dashboard.jsx"></script>
+  <script type="text/babel" src="main-platform.jsx"></script>
+
+  <!-- Render the main platform -->
+  <script type="text/babel">
+    ReactDOM.createRoot(document.getElementById("root")).render(
+      React.createElement(window.MainPlatform)
+    );
+  </script>
+</body>
+</html>

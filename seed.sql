@@ -1,0 +1,82 @@
+-- ============================================================================
+-- SEED DATA — run once after schema.sql, before starting server.js.
+-- Without this, postJournalEntry() and handleStockMovement() will error out
+-- immediately: they look up accounts by code and mappings by (movement_type,
+-- context), and there's nothing to find on a freshly created database.
+-- ============================================================================
+
+-- --- Chart of accounts (Section 4 of accounting-warehouse-core-design.md) ---
+-- level=4 (leaf/GL account) for every row here — this seed doesn't populate
+-- the level 1-3 rollup rows (type/group/subgroup), since the engine only
+-- ever looks accounts up by their leaf code. Add parent rows later if you
+-- want true hierarchical rollups in ledger.accounts itself.
+
+INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VALUES
+  ('1000', 'Operating Cash',                     4, 'asset',     'debit'),
+  ('1100', 'Trade Receivables',                  4, 'asset',     'debit'),
+  ('1200', 'Raw Materials Inventory',             4, 'asset',     'debit'),
+  ('1210', 'Work-in-Progress Inventory',          4, 'asset',     'debit'),
+  ('1220', 'Finished Goods Inventory',            4, 'asset',     'debit'),
+  ('1500', 'Warehouse Equipment',                 4, 'asset',     'debit'),
+  ('2000', 'Trade Payables',                      4, 'liability', 'credit'),
+  ('2100', 'Goods Received, Not Invoiced',        4, 'liability', 'credit'),
+  ('3000', 'Retained Earnings',                   4, 'equity',    'credit'),
+  ('3900', 'Revaluation Reserve',                 4, 'equity',    'credit'),
+  ('4000', 'Product Sales',                       4, 'revenue',   'credit'),
+  ('5000', 'COGS — Finished Goods',               4, 'expense',   'debit'),
+  ('5100', 'Inventory Shrinkage / Write-off',     4, 'expense',   'debit'),
+  ('6000', 'Warehouse Labor & Overhead',          4, 'expense',   'debit'),
+  ('6100', 'Depreciation Expense',                4, 'expense',   'debit'),
+  ('7100', 'Net Monetary Gain/Loss',              4, 'expense',   'debit');
+
+-- --- Movement -> account mappings (Section 7), pre-approved so the engine
+-- can post immediately. In real use these would start as 'proposed' and go
+-- through the HIL approval step from the skill-library pattern.
+
+INSERT INTO core.movement_account_mapping (movement_type, context, debit_account_id, credit_account_id, status, approved_by)
+SELECT 'receipt', 'purchase', d.account_id, c.account_id, 'approved', 'seed'
+FROM ledger.accounts d, ledger.accounts c WHERE d.code = '1200' AND c.code = '2100';
+
+INSERT INTO core.movement_account_mapping (movement_type, context, debit_account_id, credit_account_id, status, approved_by)
+SELECT 'issue', 'production', d.account_id, c.account_id, 'approved', 'seed'
+FROM ledger.accounts d, ledger.accounts c WHERE d.code = '1210' AND c.code = '1200';
+
+INSERT INTO core.movement_account_mapping (movement_type, context, debit_account_id, credit_account_id, status, approved_by)
+SELECT 'receipt', 'production', d.account_id, c.account_id, 'approved', 'seed'
+FROM ledger.accounts d, ledger.accounts c WHERE d.code = '1220' AND c.code = '1210';
+
+INSERT INTO core.movement_account_mapping (movement_type, context, debit_account_id, credit_account_id, status, approved_by)
+SELECT 'issue', 'sales', d.account_id, c.account_id, 'approved', 'seed'
+FROM ledger.accounts d, ledger.accounts c WHERE d.code = '5000' AND c.code = '1220';
+
+INSERT INTO core.movement_account_mapping (movement_type, context, debit_account_id, credit_account_id, status, approved_by)
+SELECT 'adjustment', 'production', d.account_id, c.account_id, 'approved', 'seed'
+FROM ledger.accounts d, ledger.accounts c WHERE d.code = '5100' AND c.code = '1220';
+
+INSERT INTO core.movement_account_mapping (movement_type, context, debit_account_id, credit_account_id, status, approved_by)
+SELECT 'adjustment', 'internal', d.account_id, c.account_id, 'approved', 'seed'
+FROM ledger.accounts d, ledger.accounts c WHERE d.code = '5100' AND c.code = '1200';
+
+-- --- A couple of sample warehouses and parties, so the frontend isn't empty
+-- on first load ---
+
+INSERT INTO core.warehouses (name, location) VALUES ('WH-North', 'Pittsburgh, PA');
+
+INSERT INTO core.parties (party_type, name, tax_id, payment_terms_days) VALUES
+  ('vendor', 'Acme Metals', 'US-84-1122334', 30),
+  ('customer', 'Northwind Co', 'US-52-9981120', 45);
+
+-- Treasury / cash accounts (Phase 9+)
+INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VALUES
+  ('1001', 'Petty Cash',                       4, 'asset', 'debit'),
+  ('1002', 'Bank Account — Checking (USD)',    4, 'asset', 'debit'),
+  ('1003', 'Bank Account — Savings (USD)',     4, 'asset', 'debit'),
+  ('1004', 'Bank Account — EUR',               4, 'asset', 'debit'),
+  ('1005', 'Bank Account — MXN',               4, 'asset', 'debit'),
+  ('1010', 'Cash Equivalents',                 4, 'asset', 'debit'),
+  ('1020', 'Short-term Investments',           4, 'asset', 'debit'),
+  ('1030', 'Cash Clearing / In Transit',       4, 'asset', 'debit');
+
+INSERT INTO core.items (sku, description, uom, costing_method, inventory_account_id, cogs_account_id)
+SELECT 'STL-2201', 'Steel Sheet — 2mm', 'EA', 'fifo_lot', a1.account_id, a2.account_id
+FROM ledger.accounts a1, ledger.accounts a2 WHERE a1.code = '1200' AND a2.code = '5000';
