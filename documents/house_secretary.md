@@ -94,17 +94,45 @@ it never reuses a number.
 **CHECK** — optional 2-char checksum over the preceding tokens, so a mistyped ID from a
 phone call is detectable. Also lets anyone validate an ID without a database.
 
-**The internal Xdoc reference is added *after* ingest — but not inside the ID.**
+**The ID is immutable. The Xdoc is a TAG, added after ingestion — never an ID rewrite.**
 
-> **Decision 1 (recommended):** the ID is immutable; the Xdoc reference is a separate
-> first-class field, displayed next to it: `IN-ACME-CEO-20260304-001 ▸ AP-INV-2026-0007`.
+> **Decision 1 — RESOLVED: immutable.** An ID gets printed on the paper, quoted in an
+> email, indexed in a register and written on a cheque stub. Appending to it later would
+> give one document two identities and break every earlier reference — the same mistake
+> as mutating a ledger row.
 >
-> Reason: an ID gets printed on the paper, quoted in an email, indexed in a register and
-> written on a cheque stub. Appending to it later means the same document has two
-> identities, and every earlier reference silently stops matching. That is the same
-> mistake as mutating ledger rows — corrections go in new records, never by rewriting.
-> If you want it visually "in the ID", the display form above gives you that without
-> breaking the key.
+> Every object in Pat carries a tag; a document is no different. After ingestion the
+> secretary tags it (see §3b). Display form: `IN-ACME-CEO-20260304-001 ▸ AP-INV-2026-0007`.
+
+### 3b. The Xdoc is a tag on the document
+
+After the ingestion process finishes, the document is tagged — the ID string never
+changes:
+
+```json
+{
+  "hs_id": "IN-ACME-CEO-20260304-001",
+  "tags": {
+    "xdoc":    "ADOC.PUR.INVOICE",
+    "xdoc_no": "AP-INV-2026-0007",
+    "event":   "vendor_invoice",
+    "party":   "Acme Metals",
+    "desk":    "FIN"
+  }
+}
+```
+
+Tags live in the same three places the system already uses for tagging:
+
+| Where | Field | Carries |
+|---|---|---|
+| Attachment section | `documents.tags` (new JSON column, same shape as the operations envelope) | `xdoc`, `xdoc_no`, `hs_id`, classification |
+| Secretary register | `hs_register.tags` | the same set, plus `desk` |
+| Ledger | `ledger.entries.tags` + `ledger.events.source_ref` | when the Xdoc posts |
+
+**Tagging is additive and versioned.** A re-tag (wrong Adoc, corrected number) appends a
+new `xdoc_tagged` trace event with `tag_version = n`; it never rewrites the previous tag.
+Every object keeps the full tag history, exactly like `pat_traces`.
 
 ## 4. Prerequisite: codes on the org chart
 
@@ -124,6 +152,31 @@ tolerate an empty org chart and fall back to `persons`. Until a code exists, the
 derives one deterministically (initials + 2-char suffix) and marks it `provisional`, so
 intake is never blocked by missing master data.
 
+## 4b. Xdoc ↔ event: every event is an Xdoc
+
+Verified against the posting engine (`server.js:855`, `postJournalEntry`): every posting
+inserts exactly **one `ledger.events` row plus N `ledger.entries` rows**, with
+`source_ref` already carrying the business reference and `entries.tags` carrying context
+(`vendor`, `customer`).
+
+So the relationship is fixed in both directions:
+
+| Direction | Rule |
+|---|---|
+| Xdoc → event | An Adoc/wrdoc posts **at most one** ledger event. `ledger.events.source_ref` = the Xdoc number; `event_type` = the type's `event_type`; `entries.tags` gains `{xdoc, xdoc_no, hs_id}` |
+| event → Xdoc | **Exactly one.** No ledger event may exist without an Xdoc behind it |
+| non-posting Xdoc | `XDOC.PO`, `XDOC.CONTRACT`, `WRDOC.TRANSFER`, `ADOC.RECON.BANK` create **no** event — they carry data (commitment, terms, location, reconciliation) but move no value |
+
+This means the catalog needs one more column when we build it: **`xdoc_types.event_type`**
+(`ADOC.PUR.INVOICE → vendor_invoice`, `ADOC.SAL.INVOICE → sales_invoice`,
+`ADOC.PAY.OUT → payment`, `WRDOC.GRN → goods_receipt`, …). The event vocabulary already
+exists in `ledger.events.event_type`; the catalog must name which one it produces rather
+than leaving the posting engine to infer it.
+
+**Outgoing correspondence that carries data is an Xdoc too** (decision 4): a purchase
+order, a sent invoice, a delivery notice, a letter that commits a term. A message that
+carries no data (a greeting, a scheduling note) is a message, not a document.
+
 ## 5. The register
 
 `hs_register` — one row per secretarial document.
@@ -136,12 +189,14 @@ intake is never blocked by missing master data.
 `from_code`, `to_code` | The tokens, kept denormalised so old IDs stay readable if master data changes |
 `to_person` / `to_department` / `to_company` | Resolved addressee (exactly one set) |
 `received_at` / `issued_at` | Timestamp + the `YYYYMMDD` used in the ID |
-`place` | `HQ`, `WH-North`, … (`hs_places`), for `out` the place of issue |
+`place` | `HQ`, `WH-North`, … from `hs_places` (immutable, §5b); for `out` the place of issue |
 `created_by_person`, `created_by_department` | Required for `out` |
 `subject` | Short human description (from the cover/envelope, then the extraction) |
 `document_id` | FK → `documents` (the original + artifacts). Null only between receipt and store. |
 `classification` | Source type (`invoice`, `contract`, …) |
 `xdoc_ref` | `ADOC.PUR.INVOICE` / `AP-INV-2026-0007` once emitted |
+`tags` | JSON tag set (§3b), versioned |
+`workflow_instance_id` | the workflow this document triggered (§6) — required before `filed` |
 `state` | §6 |
 `handling` | `auto_filed` / `forwarded` / `held` / `returned` |
 `rule_id`, `rule_version` | Which routing rule decided, so "why did it do that" is answerable |
@@ -151,14 +206,42 @@ intake is never blocked by missing master data.
 Supporting tables: `hs_places`, `hs_rules` (decision rules as data, versioned,
 HIL-approved), `hs_sequences` (`corridor`, `date`, `last_seq`), `hs_trace` (§8).
 
+### 5b. Places — dedicated, immutable
+
+`hs_places` is its own append-only table. There is no UPDATE and no DELETE:
+
+```sql
+place_code    TEXT,          -- HQ, WH-N, WH-S, PORT01
+name          TEXT,
+org_node_id   UUID,          -- optional link to the org chart
+valid_from    TIMESTAMPTZ,
+valid_to      TIMESTAMPTZ,   -- null = current
+superseded_by TEXT           -- set on the OLD row when a place is renamed
+```
+
+Renaming a place inserts a new row and closes the old one, so a document issued in 2026
+still resolves to the name the place had in 2026. The register stores `place_code`, never
+a free-text place.
+
 ## 6. Lifecycle
 
 ```
-received → identified → stored → ingested → linked → filed (auto)
-                                             ↘ forwarded → handled
+received → identified → stored → ingested → linked → workflow_open → closed
+                                             ↘ forwarded ────────────↗
                                              ↘ held ──→ forwarded | returned
                                              ↘ rejected (duplicate / malware / unreadable)
 ```
+
+**Every document triggers a workflow — no exceptions** (decision 7). Registration is
+refused unless the Xdoc type has a bound workflow, and the register row stores
+`workflow_instance_id`. Where a type has no skill yet (sales invoice, journal, shipment),
+a system-default **`Document Custody`** workflow is bound: *secretary registers → desk
+acknowledges → close*. The invariant holds even before the domain skills exist, and
+swapping in a real skill later is a catalog change, not a schema change.
+
+**A document is `closed` when its workflow finishes** — never by timeout and never by a
+manual "done". If the workflow is reopened, the document reopens (`reopened`) with the
+same `hs_id`; the ID is never reissued.
 
 | Transition | Trigger | Reversible |
 |---|---|---|
@@ -186,11 +269,11 @@ version that decided, so a rule change is auditable.
 |---|---|---|
 1 | checksum already in the register | `auto_filed` as duplicate · no new ID |
 2 | file fails validation, scan, or bounds | `rejected` |
-3 | addressee unresolved after markers + rules | `forwarded` → `PAT` (company desk), `held` |
-4 | new/unapproved vendor, or vendor mismatch | `forwarded` → Procurement (`PROC`) |
-5 | amount above the configured threshold | `forwarded` → Finance (`FIN`), `hil_required` |
-6 | no PO/GRN match for an invoice | `forwarded` → Procurement (`PROC`) |
-7 | validation passed and Xdoc unambiguous | `auto_filed` + linked (`AP-INV-…`) |
+| 3 | addressee unresolved after markers + rules | `forwarded` → `PAT` (company desk), `held` |
+| 4 | new/unapproved vendor, or vendor mismatch | `forwarded` → Procurement (`PROC`) |
+| 5 | amount above the configured threshold | `forwarded` → Finance (`FIN`), `hil_required` |
+| 6 | no PO/GRN match for an invoice | `forwarded` → Procurement (`PROC`) |
+| 7 | validation passed and Xdoc unambiguous | `auto_filed` + linked (`AP-INV-…`) |
 8 | bank statement | `auto_filed` → reconciliation queue (`FIN`) |
 9 | contract / legal | `forwarded` → CEO (`CEO`) |
 10 | anything else | `forwarded` → `PAT` |
@@ -199,9 +282,10 @@ version that decided, so a rule change is auditable.
 
 * allocates the ID, stores, dedupes, checksums;
 * classifies and resolves addresses;
-* links a validated Xdoc reference (a *link*, not a posting);
-* files it in the right custody folder;
-* notifies the receiving desk.
+* tags the validated Xdoc reference (§3b) — a tag, not a posting;
+* opens the triggering workflow and files it in the right custody folder;
+* **delivers the package** to the receiving desk: the Xdoc plus a copy of the original
+  as an attachment (§9), and notifies them.
 
 **Never automatic in v1:** proposing an Xdoc that would post, changing extracted values,
 resolving a review item, approving, or sending anything to a supplier. Those are always
@@ -225,6 +309,23 @@ Three questions this must answer months later:
 2. **Why did it go there?** → `rule_matched` with the rule version.
 3. **Has it been touched since arrival?** → chain verification; the original's checksum
    is compared to `documents.sha256` at every custody hand-off.
+
+## 8b. Delivery: the Xdoc plus a copy of the original
+
+When the secretary forwards or files a document, the recipient receives a **package**, not
+a pointer (decision 6):
+
+| Part | Content |
+|---|---|
+| 1. The Xdoc | type, payload, resolved legs, workflow reference, `hs_id` |
+| 2. A copy of the original | byte copy attached to the delivery, filename `<hs_id>.<ext>`, with **its own SHA-256** |
+| 3. The trace excerpt | who handled it, which rule fired, when |
+
+Each delivery is a row (`hs_deliveries`) recording recipient, timestamp, the copy's
+checksum and the trace hash at hand-off. Why a copy and not a link: the recipient's
+evidence must stay verifiable even if the custody store is later re-organised, and
+"what exactly did they receive" must be answerable years later — a link answers neither.
+The copy is immutable; it is a duplicate of the original, never a re-render.
 
 ## 9. Integration
 
@@ -293,15 +394,36 @@ outbound notification to suppliers.
 7. `GET /api/hs/trace/verify` reports an intact chain after any sequence of actions.
 8. The secretary cannot post to the ledger: its tools are scope `hs`, and no persona
    holds that scope.
+9. After ingestion the document carries an `xdoc` tag and the `hs_id` is byte-identical
+   to the one issued at receipt.
+10. No document can be registered without a bound workflow, and it is `closed` only when
+    that workflow completes.
+11. A delivery contains the Xdoc **and** a copy of the original whose SHA-256 matches the
+    custody record.
 
-## 13. Decisions needed
+## 13. Decisions — resolved
 
-| # | Decision | Recommended |
+| # | Decision | Resolution |
+|---|---|---|---|
+| 1 | ID mutability | **Immutable.** The Xdoc is a tag applied after ingestion (§3b); the ID is never rewritten |
+| 2 | Timezone | **Server time** — no `HS_TZ` |
+| 3 | Sequence scope | **Per corridor per day**, transactional, gap-free |
+| 4 | Do outgoing data-carrying messages count as documents? | **Yes** — if they carry data they are Xdocs. Verified: each event is an Xdoc, one event per Xdoc (§4b) |
+| 5 | Place codes | **A dedicated immutable SQL table** (`hs_places`), append-only (§5b) |
+| 6 | What the secretary hands over | **The Xdoc plus a copy of the original as an attachment** (§8b) |
+| 7 | When is a document closed | **When the workflow it triggered finishes.** Every document must trigger a workflow; unbound types get the `Document Custody` default (§6) |
+
+### Still open
+
+| # | Question | Recommendation |
 |---|---|---|
-1 | ID immutable, Xdoc ref as a link field vs appended inside the ID | **Immutable + link field** (§3) |
-2 | Timezone for the date token | Configured `HS_TZ`, default UTC |
-3 | Sequence scope | Per corridor per day, global (simple, monotonic, gap-free) |
-4 | Do outgoing emails/messages count as documents? | Only rendered artifacts (invoice, PO, letter, certificate) — not chat |
-5 | Where do place codes come from? | New `hs_places` seeded `HQ`, `WH-North`, … ; `core.org_nodes.location` later |
-6 | May the secretary auto-link an Xdoc that would post? | **No** — link only; posting is a proposal + approval (§7) |
-7 | Retention: when may a held/forwarded document be closed? | On hand-off to a person, or after an explicit `handled` event — never by timeout |
+| 8 | Does every Xdoc need a `ledger.events` row, or only ledger-bearing ones? | Only ledger-bearing. Non-posting Xdocs (PO, contract, transfer, reconciliation) exist as register + Xdoc records with their own trace |
+| 9 | Orders (Adsocs/`order`) use the same catalog, or a separate one? | Same catalog, `family: operations` — they are Xdocs that post nothing |
+
+## 14. Next
+
+The Adoc detail list you have prepared replaces/extends the 9 accounting defaults in
+`documents/xdoc-catalog.js`. When you hand it over I will diff it against the catalog and
+mark every difference explicitly (added type, changed required field, changed leg,
+different workflow binding) rather than silently overwriting — the catalog is seeded data,
+and a human-owned row is never clobbered.
