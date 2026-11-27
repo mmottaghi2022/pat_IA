@@ -173,10 +173,50 @@ Security posture is identical either way: bound to `127.0.0.1`, no cloud inferen
 remote URL fetching, and `documents/docling.js` refuses a non-private `DOCLING_URL`
 unless `PAT_ALLOW_REMOTE=1`.
 
+### What was verified against a running service (2026-11-27)
+
+`docling-serve 1.40.0` installed from PyPI (`pip install docling-serve`), started with
+`docling-serve run --host 127.0.0.1 --port 5001`:
+
+| Fact | Value |
+|---|---|
+Reported version | `1.40.0` (PyPI latest; the newest CPU **container** is `v1.1.0`) |
+Chosen endpoint | `POST /v1/convert/source/async` — JSON body, not multipart |
+Request body | `{ options, sources: [{ kind: "file", base64_string, filename }] }` |
+Task flow | `task_id` → `/v1/status/poll/{task_id}` → `/v1/result/{task_id}` |
+Result shape | `{ document: { md_content, json_content, … }, status, processing_time, confidence }` |
+API key | declared (`X-Api-Key`) but **not enforced** on a default local run |
+Auth headers | sent only if `DOCLING_API_KEY` is set **and** the service declares a scheme |
+Page count | `pages` is an **object** keyed by page number, not an array |
+Tables | `tables[].data.table_cells[]` with `start_row_offset_idx` / `start_col_offset_idx` |
+Evidence | every `texts[]` carries `prov[0].page_no` **and** `bbox` |
+
+Hard-won details, now encoded in `tests/docling-extraction.test.js`:
+
+* **Read the table, not the markdown.** Column meaning comes from the header row, so
+  `QTY | UOM | UNIT PRICE | AMOUNT` is unambiguous. Guessing from a line of numbers was
+  the source of the quantity/unit-price defects.
+* **A totals label never shares a line with its value.** Docling emits the labels as
+  one block group and the values as another (`"VAT"`, then `"EUR 0.00"`). An amount
+  pattern that allows `\s` across newlines pairs the VAT label with the *net* value —
+  which read 145,000.00 as the tax on a 175,450.00 invoice.
+* **The machine-readable footer collapses into one paragraph**, destroying line
+  anchors. Docling's `texts[]` keeps block boundaries, so the extractor uses those in
+  preference to the markdown.
+* **Markdown escapes underscores**: `Document type: supplier\_invoice`.
+
 ### Option C — cloud API
 
 Prohibited by the harness. `assertLocal()` in `documents/docling.js` rejects a
 non-loopback/private host before a single byte is sent.
+
+### Re-extraction after an extractor change
+
+Conversion is keyed on the file's SHA-256, so **re-uploading the same bytes returns the
+existing document and does not re-run extraction.** After a change to `extract.js`,
+already-ingested documents keep the model they were given. There is no re-extract
+endpoint yet; this is a known gap, not a workaround, and it is why verification runs use
+a perturbed copy of the file (a trailing comment changes the hash but not the content).
 
 ### Air-gap (either option)
 

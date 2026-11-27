@@ -197,7 +197,10 @@ async function run(name, args = {}, persona = { name: "pat" }) {
         if (!["markdown", "docling_json", "extraction"].includes(kind)) {
           return err("BAD_ARTIFACT_KIND", "kind must be one of: markdown, docling_json, extraction");
         }
-        const maxChars = Math.min(Number(args.max_chars) || 4000, 50000);
+        // The LLM-facing default stays small; a route serving an artifact may ask
+        // for the whole thing. Truncated JSON is worse than a refusal, so the cap is
+        // high and `truncated` is reported.
+        const maxChars = Math.min(Number(args.max_chars) || 4000, 4 * 1024 * 1024);
 
         let content;
         if (kind === "markdown") content = markdownArtifact(args.document_id);

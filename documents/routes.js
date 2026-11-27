@@ -401,7 +401,7 @@ function createRouter() {
       const result = await tools.run("get_document_artifact", {
         document_id: req.params.id,
         kind: req.params.kind,
-        max_chars: Number(req.query.max_chars) || 200000,
+        max_chars: Number(req.query.max_chars) || 4 * 1024 * 1024,
       });
       if (!result.success) return res.status(result.code === "NOT_FOUND" ? 404 : 400).json(result);
       if (req.params.kind === "docling_json" || req.params.kind === "extraction") {

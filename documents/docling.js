@@ -138,6 +138,25 @@ async function probe({ force = false } = {}) {
   // File-carrying field for form uploads.
   const fileField = ["files", "file", "document", "source"].find((n) => formFieldNames.includes(n)) || (mediaType === "multipart/form-data" ? "files" : null);
 
+  // JSON source bodies (docling-serve ~1.x): { options, sources: [{kind, base64_string, filename}] }.
+  // The field name and the required keys come from the schema, never from memory.
+  const sourcesField = ["sources", "source", "files"].find((n) => formFieldNames.includes(n)) || null;
+  let sourceKind = "file";
+  let sourceRequired = [];
+  if (sourcesField) {
+    const resolved = deref(body.schema, doc);
+    const arr = deref(resolved?.properties?.[sourcesField], doc) || {};
+    const items = deref(arr.items, doc) || {};
+    const variants = items.oneOf || items.anyOf || (items.properties ? [items] : []);
+    const fileVariant = variants
+      .map((v) => deref(v, doc))
+      .find((v) => v?.properties?.kind?.enum?.includes("file") || v?.properties?.base64_string);
+    if (fileVariant) {
+      sourceRequired = fileVariant.required || Object.keys(fileVariant.properties || {});
+      sourceKind = (fileVariant.properties?.kind?.enum || ["file"])[0];
+    }
+  }
+
   // Async task endpoints.
   const pollPath = pickPath(paths, ["/v1/status/poll/{task_id}", "/v1/status/poll/{taskId}"]);
   const resultPath = pickPath(paths, ["/v1/result/{task_id}", "/v1/result/{taskId}"]);
@@ -160,6 +179,9 @@ async function probe({ force = false } = {}) {
     fileField,
     optionKeys: Array.from(optionKeys),
     formFieldNames,
+    sourcesField,
+    sourceKind,
+    sourceRequired,
     isAsync,
     pollPath,
     resultPath,
@@ -247,11 +269,19 @@ function normalizeConversion(payload) {
     doc?.md_content ?? doc?.markdown ?? doc?.md ?? payload?.md_content ?? payload?.markdown ?? null;
   const json =
     doc?.json_content ?? doc?.json ?? doc?.docling_json ?? payload?.json_content ?? payload?.json ?? null;
-  const pages =
-    (Array.isArray(json?.pages) && json.pages.length) ||
-    (Array.isArray(doc?.pages) && doc.pages.length) ||
-    null;
-  return { markdown, json, pageCount: pages };
+  // docling-serve returns `pages` as an OBJECT keyed by page number (and older
+  // builds as an array). Counting only the array form silently gave null.
+  const pageCount = (() => {
+    for (const candidate of [json?.pages, doc?.pages]) {
+      if (Array.isArray(candidate)) return candidate.length || null;
+      if (candidate && typeof candidate === "object") {
+        const n = Object.keys(candidate).length;
+        if (n) return n;
+      }
+    }
+    return null;
+  })();
+  return { markdown, json, pageCount };
 }
 
 /**
@@ -264,22 +294,36 @@ async function convert(buffer, { filename, mime, documentId } = {}) {
   const started = Date.now();
   const built = buildOptions(info);
 
-  const form = new FormData();
-  const blob = new Blob([buffer], { type: mime || "application/octet-stream" });
-  form.append(info.fileField || "files", blob, filename || "document.pdf");
-
-  // Option fields: `options` is a nested object in Docling's own schema, so it
-  // is sent as a JSON part with the same media type the schema declares.
-  const body = new FormData();
-  for (const [k, v] of form.entries()) body.append(k, v);
-  body.append("options", new Blob([JSON.stringify(built.options)], { type: "application/json" }));
+  // Build the body the DEPLOYED schema asks for. docling-serve ≥1.x takes
+  // { options, sources: [{kind, base64_string, filename}] } as JSON; older
+  // builds take multipart. The field names were discovered in probe().
+  let body;
+  let extraHeaders = {};
+  if (info.mediaType === "application/json" && info.sourcesField) {
+    const source = { filename: filename || "document.pdf" };
+    for (const key of info.sourceRequired.length ? info.sourceRequired : ["base64_string", "filename"]) {
+      if (key === "filename") source.filename = filename || "document.pdf";
+      else if (key === "base64_string") source.base64_string = buffer.toString("base64");
+      else if (key === "kind") source.kind = info.sourceKind;
+      else if (key === "url") throw new DoclingError("HTTP_SOURCE_UNSUPPORTED", "this deployment only accepts file sources; refusing to send a URL");
+    }
+    source.kind = source.kind || info.sourceKind;
+    body = JSON.stringify({ options: built.options, [info.sourcesField]: [source] });
+    extraHeaders = { "Content-Type": "application/json" };
+  } else {
+    const form = new FormData();
+    const blob = new Blob([buffer], { type: mime || "application/octet-stream" });
+    form.append(info.fileField || "files", blob, filename || "document.pdf");
+    form.append("options", new Blob([JSON.stringify(built.options)], { type: "application/json" }));
+    body = form;
+  }
 
   let payload;
   if (info.isAsync && info.pollPath && info.resultPath) {
     const created = await requestJson(info.base + info.createPath, {
       method: "POST",
       body,
-      headers: authHeaders(),
+      headers: authHeaders(extraHeaders),
     }, Math.min(cfg.doclingTimeoutMs, 30000));
 
     const taskId = created?.task_id || created?.taskId;
@@ -305,7 +349,7 @@ async function convert(buffer, { filename, mime, documentId } = {}) {
     }
     payload = await requestJson(info.base + info.resultPath.replace(/\{[^}]+\}/, taskId), { method: "GET", headers: authHeaders() }, 60000);
   } else {
-    payload = await requestJson(info.base + info.createPath, { method: "POST", body, headers: authHeaders() }, cfg.doclingTimeoutMs);
+    payload = await requestJson(info.base + info.createPath, { method: "POST", body, headers: authHeaders(extraHeaders) }, cfg.doclingTimeoutMs);
   }
 
   return finish(payload, info, built, started);

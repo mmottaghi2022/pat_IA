@@ -214,9 +214,12 @@ function classify(ref, text) {
   // A document that declares its own type wins. The machine-readable block at the
   // foot of a document is the most reliable signal there is, and guessing against
   // it is how a proforma becomes a receivable (finding F6).
-  const declared = /document\s*type\s*[:=]\s*([a-z_]+)/i.exec(full);
-  if (declared && DOC_TYPES.includes(declared[1].toLowerCase())) {
-    return { type: declared[1].toLowerCase(), confidence: 0.99, scores: { declared: 1 } };
+  // Markdown-escaped and emphasised forms both occur in Docling's output:
+  // "Document type: supplier\_invoice", "**Document type:** invoice".
+  const declared = /document\s*type\s*[:=]?\s*[*_`]*\s*([a-z_\\*`]+)/i.exec(full);
+  const declaredType = declared ? declared[1].toLowerCase().replace(/[\\*`]/g, "") : null;
+  if (declaredType && DOC_TYPES.includes(declaredType)) {
+    return { type: declaredType, confidence: 0.99, scores: { declared: 1 } };
   }
 
   const t = `${ref} ${text}`.toLowerCase();
@@ -238,7 +241,10 @@ function classify(ref, text) {
   // A purchase order is a commitment, never a payable; a goods receipt is a
   // movement, never an invoice. Both were previously read as invoices (or as a
   // packing list) because the vocabulary had no slot for them.
-  if (has(/\bpurchase\s*order\b|\bcommitment to buy\b/)) score.purchase_order += 6;
+  if (has(/(^|\n)\s*#*\s*purchase\s*order\s*($|\n)/i) || has(/\bcommitment to buy\b/)) score.purchase_order += 5;
+  // "Purchase Order PO-2026-0151" appears in a GRN and in an invoice as a
+  // REFERENCE. It is a tie-breaker, never a decider.
+  if (has(/\bpurchase\s*order\b/)) score.purchase_order += 1;
   if (has(/\bgoods\s*receipt\b|\bgoods received\b|\bgrn\b/)) score.goods_receipt += 6;
   if (has(/\bsupplier\s*invoice\b/)) score.supplier_invoice += 5;
 
@@ -317,17 +323,25 @@ function scanFields(markdown, units) {
   // colon. Without this, "VAT NL8234.567.89.B01" reads 823456789.00 as the tax and
   // every real VAT invoice fails TAX_EXCEEDS_TOTAL. The label, then a currency
   // marker (symbol or ISO code) *or* a colon, then the number.
+  // Amounts live on ONE visual line. Docling emits a totals block as
+  // "Net Amount" / "VAT" / "Total Due" label blocks followed by their value
+  // blocks, so allowing \s across the match paired the VAT label with the NET
+  // value (145,000.00 read as tax). Horizontal whitespace only.
   const CUR = "(?:[€$£¥]|EUR|USD|GBP|CHF|CAD|AUD|MXN|JPY|CNY|INR)";
-  const INTRO = `(?:\\s*${CUR}\\s*|\\s*[:=]\\s*)`;
-  const NUM = "(-?\\s?\\d[\\d,.'’]*(?:\\s?[€$£¥]|\\s?(?:EUR|USD|GBP|CHF|CAD|AUD|MXN|JPY|CNY|INR))?)";
-  const amountRe = (label) => new RegExp(label + "\\s*" + INTRO + "\\s*" + NUM, "i");
+  const H = "[ \\t]*";
+  const INTRO = `(?:${H}${CUR}${H}|${H}[:=]${H})`;
+  const NUM = "(-?[ \\t]?\\d[\\d,.'’]*(?:[ \\t]?[€$£¥]|[ \\t]?(?:EUR|USD|GBP|CHF|CAD|AUD|MXN|JPY|CNY|INR))?)";
+  // "VAT amount", "Tax value" and "Net amount" are the labels invoices actually
+  // print; without the qualifier they never match a colon form.
+  const LABEL_Q = "(?:[ \\t]+(?:amount|value|total))?";
+  const amountRe = (label) => new RegExp(label + LABEL_Q + H + INTRO + H + NUM, "i");
 
   const amounts = [
-    ["subtotal", amountRe("(?:sub\\s*-?\\s*total|subtotal|net\\s*amount|net\\s*value|taxable\\s*amount)")],
-    ["tax", amountRe("(?:\\btax\\b|\\bvat\\b|\\bgst\\b|\\bsales\\s*tax)")],
-    ["total", amountRe("(?:grand\\s*total|total\\s*due|amount\\s*payable|total\\s*amount|\\btotal\\b|amount\\s*due|balance\\s*due)")],
-    ["opening_balance", amountRe("opening\\s*balance")],
-    ["closing_balance", amountRe("closing\\s*balance")],
+    ["subtotal", amountRe("(?:sub\\s*-?\\s*total|subtotal|net[ \\t]+amount|net[ \\t]+value|taxable[ \\t]+amount)")],
+    ["tax", amountRe("(?:\\btax\\b|\\bvat\\b|\\bgst\\b|sales[ \\t]+tax)")],
+    ["total", amountRe("(?:grand[ \\t]+total|total[ \\t]+due|amount[ \\t]+payable|total[ \\t]+amount|\\btotal\\b|amount[ \\t]+due|balance[ \\t]+due)")],
+    ["opening_balance", amountRe("opening[ \\t]+balance")],
+    ["closing_balance", amountRe("closing[ \\t]+balance")],
   ];
   for (const [key, re] of amounts) {
     const m = re.exec(markdown);
@@ -476,6 +490,129 @@ function scanLineItems(markdown, units) {
   return items.slice(0, 200);
 }
 
+
+// --- Docling table scanner ---------------------------------------------------
+// Docling gives real cells with row/column indices. Reading them is strictly
+// better than scanning markdown lines: column meaning comes from the header, not
+// from guessing which number is a unit price. This is the reason to depend on a
+// layout-aware converter at all.
+const COLUMN_PATTERNS = [
+  ["pos", /^(pos|#|no\.?|line)$/i],
+  ["item", /^(item|sku|part(\s*no)?)$/i],
+  ["description", /^(description|item description|goods)$/i],
+  ["object_id", /^(buyer\s*object\s*id|object\s*id)$/i],
+  ["qty_received", /^(received|accepted)$/i],
+  ["qty_ordered", /^(ordered|qty|quantity)$/i],
+  ["uom", /^(uom|unit)$/i],
+  ["unit_price", /^(unit\s*price|price|unit\s*cost|rate)$/i],
+  ["amount", /^(amount|value|total|line\s*total)$/i],
+];
+
+const TOTALS_LABEL = /^(net\s*amount|subtotal|sub\s*total|total(\s*due)?|vat|tax|receipt\s*value|amount\s*payable|balance\s*due)\b/i;
+
+function classifyHeader(cellText) {
+  const t = String(cellText || "").trim();
+  for (const [key, re] of COLUMN_PATTERNS) if (re.test(t)) return key;
+  return null;
+}
+
+/** Money out of a cell that may carry a currency or a percentage. */
+function cellMoney(text) {
+  const m = /(-?\d[\d,.'’]*\.\d{2})/.exec(String(text || ""));
+  return m ? normalizeAmount(m[1]) : null;
+}
+
+/**
+ * Build line items and totals from Docling's table structure.
+ * @returns {{items:object[], totals:object}}
+ */
+function scanDoclingTables(doclingJson) {
+  const tables = Array.isArray(doclingJson?.tables) ? doclingJson.tables : [];
+  const items = [];
+  const totals = {};
+
+  for (const table of tables) {
+    const cells = table?.data?.table_cells || [];
+    if (!cells.length) continue;
+    const page = table?.prov?.[0]?.page_no ?? null;
+
+    // grid[row][col] with merged cells filled across their span
+    const grid = [];
+    for (const c of cells) {
+      const r0 = c.start_row_offset_idx ?? 0;
+      const c0 = c.start_col_offset_idx ?? 0;
+      const rs = Math.max(1, c.row_span || 1);
+      const cs = Math.max(1, c.col_span || 1);
+      for (let r = r0; r < r0 + rs; r++) {
+        grid[r] = grid[r] || [];
+        for (let col = c0; col < c0 + cs; col++) grid[r][col] = r === r0 && col === c0 ? String(c.text ?? "") : "";
+      }
+    }
+    const rows = grid.filter((r) => Array.isArray(r) && r.some((x) => String(x || "").trim()));
+
+    // header row: the first row that maps at least three known columns
+    let headerIdx = -1;
+    let columns = {};
+    for (let i = 0; i < rows.length; i++) {
+      const mapping = {};
+      rows[i].forEach((text, idx) => {
+        const key = classifyHeader(text);
+        if (key && mapping[key] === undefined) mapping[key] = idx;
+      });
+      if (Object.keys(mapping).length >= 3) {
+        headerIdx = i;
+        columns = mapping;
+        break;
+      }
+    }
+    if (headerIdx === -1) continue;
+
+    for (let i = headerIdx + 1; i < rows.length; i++) {
+      const row = rows[i];
+      const cellAt = (key) => (columns[key] === undefined ? "" : String(row[columns[key]] || "").trim());
+
+      // A totals row is not a line item: it labels a column with a word.
+      const labelled = row.find((text) => TOTALS_LABEL.test(String(text || "").trim()));
+      if (labelled) {
+        const label = String(labelled).trim();
+        const value = row.map(cellMoney).find((v) => v != null);
+        if (value) {
+          if (/^(net\s*amount|subtotal|sub\s*total|receipt\s*value)/i.test(label)) totals.subtotal = totals.subtotal ?? value;
+          else if (/^(vat|tax)/i.test(label)) totals.tax = totals.tax ?? value;
+          else if (/total|amount\s*payable|balance\s*due/i.test(label)) totals.total = totals.total ?? value;
+        }
+        continue;
+      }
+
+      const amount = cellMoney(cellAt("amount"));
+      if (amount == null) continue;
+
+      const qtyRaw = cellAt("qty_received") || cellAt("qty_ordered");
+      const objectId = (cellAt("object_id").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || [])[0] || null;
+      const itemCell = cellAt("item");
+      const sku = (itemCell.match(/\b[A-Z]{2,}(?:-[A-Z0-9]{1,10}){1,4}\b/) || [])[0] || null;
+
+      items.push({
+        description:
+          (cellAt("description") || itemCell || "")
+            .replace(/\bHS\s*\d{4,10}\b/gi, " ")
+            .replace(/\bvendor(\s*part)?\s+\S+/gi, " ")
+            .replace(/\s+/g, " ")
+            .trim() || null,
+        quantity: qtyRaw ? normalizeQuantity(qtyRaw) : null,
+        uom: cellAt("uom") || null,
+        unit_price: cellMoney(cellAt("unit_price")),
+        amount,
+        identifiers: { object_ids: objectId ? [objectId] : [], skus: sku ? [sku] : [] },
+        evidence: page == null ? [] : [{ page, text: row.filter(Boolean).join(" | ").slice(0, 300), self_ref: table.self_ref || null }],
+        source: "docling_table",
+      });
+    }
+  }
+
+  return { items, totals };
+}
+
 // --- registry ---------------------------------------------------------------
 const extractors = new Map();
 
@@ -487,10 +624,29 @@ function registerExtractor(name, fn) {
 /** Built-in deterministic extractor. */
 function heuristicV1({ markdown, doclingJson, filename, pageCount }) {
   const units = buildTextIndex(doclingJson);
-  const text = sanitizeText(markdown || units.map((u) => u.text).join("\n"), 200000);
+
+  // Prefer Docling's BLOCKS over its markdown. Markdown collapses consecutive
+  // text blocks into one paragraph — the machine-readable footer became a single
+  // 400-character line, which destroys every line-anchored pattern. `texts[]`
+  // keeps one block per line, which is what the scanners were written for.
+  const blockText = units.length ? units.map((u) => u.text).join("\n") : "";
+  const text = sanitizeText(blockText || markdown || "", 200000);
   const cls = classify(filename || "", text);
   const fields = scanFields(text, units);
-  const line_items = scanLineItems(text, units);
+
+  // Structure beats regex: if the converter gave us tables, read the columns.
+  const fromTables = scanDoclingTables(doclingJson);
+  const line_items = fromTables.items.length ? fromTables.items : scanLineItems(text, units);
+
+  // Table totals are column-aligned, so they win over a regex hit — but only for
+  // the keys the table actually carries.
+  for (const key of ["subtotal", "tax", "total"]) {
+    if (fromTables.totals[key]) {
+      const tablePage = (doclingJson?.tables || []).find((t) => (t?.prov?.[0]?.page_no ?? null) != null)?.prov?.[0]?.page_no ?? null;
+      fields[key] = field(fromTables.totals[key], units, { currency: fields.currency?.value || null, evidenceText: `${key} row of the source table` });
+      if (tablePage != null) fields[key].evidence = [{ page: tablePage, text: `${key}: ${fromTables.totals[key]}`, self_ref: null }];
+    }
+  }
 
   // Cross-check: page count from Docling wins over the intake estimate.
   const docPages = pageCount || (Array.isArray(doclingJson?.pages) ? doclingJson.pages.length : null);
@@ -522,6 +678,8 @@ async function extract(input, { extractor = process.env.DOC_EXTRACTOR || "heuris
 
 module.exports = {
   extract,
+  scanDoclingTables,
+  scanLineItems,
   registerExtractor,
   heuristicV1,
   normalizeAmount,
