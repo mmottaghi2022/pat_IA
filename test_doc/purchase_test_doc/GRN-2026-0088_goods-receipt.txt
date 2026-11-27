@@ -1,0 +1,105 @@
+Pat
+Manufacturing
+B.V.
+Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands
+VAT NL8234.567.89.B01 · KvK 87654321
+IBAN NL91ABNA0417164300 · BIC ABNANL2A
+Tel +31 10 429 8800 · purchasing@patsystems.eu
+Goods Receipt No GRN-2026-0088
+Receipt date 2026-11-25
+Purchase Order PO-2026-0151
+Delivery note DNOTE-88421
+Carrier Rhein-Neckar
+Fracht
+Warehouse D
+·
+dock
+3
+GOODS
+RECEIPT
+NOTE
+RECEIPT AGAINST PURCHASE ORDER · DR 1200 INVENTORY / CR 2100 GOODS RECEIVED NOT INVOICED
+RECEIVED FROM
+Meridian
+Mobility
+Manufacturing
+GmbH
+Attn. Mr K. Brandt, Key Accounts
+Industriestraße 14 · 34117 Kassel · Germany
+VAT DE814729301
+Delivery note DNOTE-88421
+RECEIVED INTO
+Pat
+Manufacturing
+B.V.
+—
+Warehouse
+D
+Receiving desk · dock 3
+Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands
+VAT NL8234.567.89.B01
+Bin rows D-12 to D-18
+Quarantine bay Q-2 cleared
+ITEM DESCRIPTION BUYER
+OBJECT
+ID ORDERED RECEIVED ACCEPTED UNIT
+COST AMOUNT
+SC-S1-100 PAT Scooter S1 —
+Complete Vehicle
+(battery pack 48V
+30Ah included)
+vendor MM-S1/EU-
+2026
+4695fa1b-4fc3-4785-bb86-adc513329fba 200 200 200 1100.00 220000.00
+SC-CHG-54 Charger 54.6V 4A
+— EU plug
+vendor MM-CHG54-EU
+c99b0a61-876f-4f2d-a769-c0f71f68d118 200 200 200 61.00 12200.00
+Receipt value at cost EUR 232,200.00
+Rejections none
+Received
+value EUR
+232,200.00
+CONDITION
+AND
+INSPECTION
+Packaging intact on all 208 packages; no
+transit damage recorded.
+QC sample check 10 units: serial numbers
+readable, chargers plug-tested, batteries
+at 62% SoC.
+Batch codes: S1-2611-A (vehicles), CHG-
+2611-B (chargers).
+QUANTITIES
+Packages received: 208 (200 crates + 8
+cartons).
+Net weight: 15,840.0 kg · gross weight:
+17,500.0 kg.
+No shortfall, no over-delivery. No back-
+order remains open.
+MATCHING
+PO PO-2026-0151 — quantities match.
+Supplier invoice SINV-2026-0417 —
+MATCHED 3-WAY
+GRNI clears on invoice posting; price
+variance tolerance ±2%.
+This receipt creates the inventory and the GRNI liability at the receipt cost stated above. It does not create a payable: the payable arises when the supplier
+invoice is posted against this receipt.
+Warehouse copy · accounting copy · supplier copy (signed on request).
+RECEIVED BY (WAREHOUSE)
+Sam Okafor — 2026-11-25
+QC INSPECTION
+Lee Park — 2026-11-25
+POSTED TO LEDGER (ACCOUNTING)
+Priya Nair — 2026-11-25
+Document type: goods_receipt
+Document number: GRN-2026-0088
+Document date: 2026-11-25
+Currency: EUR
+Net amount: 232,200.00
+Purchase order: PO-2026-0151
+Delivery note: DNOTE-88421
+Supplier: Meridian Mobility Manufacturing GmbH
+Object SC-S1-100 = 4695fa1b-4fc3-4785-bb86-adc513329fba
+Object SC-CHG-54 = c99b0a61-876f-4f2d-a769-c0f71f68d118
+Pat Manufacturing B.V. · VAT NL8234.567.89.B01 · KvK 87654321 GRN-2026-0088 · page 1 of 1

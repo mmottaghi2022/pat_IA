@@ -15,7 +15,11 @@
 const { sanitizeText } = require("./intake");
 
 const EXTRACTOR_VERSION = "1.0.0";
-const DOC_TYPES = ["invoice", "proforma_invoice", "packing_list", "receipt", "bank_statement", "contract", "report", "unknown"];
+const DOC_TYPES = [
+  "invoice", "supplier_invoice", "purchase_order", "goods_receipt",
+  "proforma_invoice", "packing_list", "receipt", "bank_statement",
+  "contract", "report", "unknown",
+];
 
 // --- money ------------------------------------------------------------------
 /**
@@ -218,6 +222,9 @@ function classify(ref, text) {
   const t = `${ref} ${text}`.toLowerCase();
   const score = {
     invoice: 0,
+    supplier_invoice: 0,
+    purchase_order: 0,
+    goods_receipt: 0,
     proforma_invoice: 0,
     packing_list: 0,
     receipt: 0,
@@ -228,6 +235,13 @@ function classify(ref, text) {
   const has = (re) => re.test(t);
 
   // F6: a proforma is an OFFER, not a receivable; a packing list carries no money.
+  // A purchase order is a commitment, never a payable; a goods receipt is a
+  // movement, never an invoice. Both were previously read as invoices (or as a
+  // packing list) because the vocabulary had no slot for them.
+  if (has(/\bpurchase\s*order\b|\bcommitment to buy\b/)) score.purchase_order += 6;
+  if (has(/\bgoods\s*receipt\b|\bgoods received\b|\bgrn\b/)) score.goods_receipt += 6;
+  if (has(/\bsupplier\s*invoice\b/)) score.supplier_invoice += 5;
+
   if (has(/\bpro\s*-?\s*forma\b/)) score.proforma_invoice += 6;
   if (has(/\bnot an invoice\b|creates no receivable|must not be posted/)) score.proforma_invoice += 3;
   if (has(/\bpacking\s*(list|slip)\b|\bdispatch documents\b/)) score.packing_list += 6;
@@ -251,6 +265,8 @@ function classify(ref, text) {
   // "PROFORMA INVOICE" and "PACKING LIST ... invoice reference" both contain the
   // word invoice; the distinguishing signal has to outweigh it.
   if (score.proforma_invoice > 0) score.invoice = Math.max(0, score.invoice - 4);
+  if (score.purchase_order > 0) score.invoice = Math.max(0, score.invoice - 4);
+  if (score.goods_receipt > 0) score.invoice = Math.max(0, score.invoice - 4);
   if (score.packing_list > 0) score.invoice = Math.max(0, score.invoice - 4);
 
   const ranked = Object.entries(score).sort((a, b) => b[1] - a[1]);
@@ -366,30 +382,79 @@ function scanLineItems(markdown, units) {
     if (amounts.length < 2) {
       // Not a line item — but it may describe the next one.
       const isCaption = /^(sub\s*total|grand\s*total|net amount|total|tax|vat|amount payable|balance due)\b/i.test(trimmed);
+      // "vendor part MM-S1/EU-2026" is the SUPPLIER's part number, printed between
+      // the item's SKU and its description. Treating it as the description is how
+      // a line ends up called "vendor /EU-".
+      if (/^vendor(\s*part)?\b/i.test(trimmed)) continue;
+
+      // Column headers ("ID ORDERED RECEIVED ACCEPTED UNIT COST AMOUNT") and
+      // part-number fragments ("S1/EU-2026", "CHG54-EU") are structure, not
+      // description. An all-caps line with no lowercase letters is a header.
+      // …but an all-caps line carrying a SKU is the item line, not a header.
+      const carriesSku = /\b[A-Z]{2,}(?:-[A-Z0-9]{1,10}){1,4}\b/.test(trimmed);
+      if (!/[a-z]/.test(trimmed) && !carriesSku) continue;
+      if (/^[A-Z0-9]+[-\/.][A-Z0-9\/.-]*$/.test(trimmed)) continue;
       if (!isCaption && /[A-Za-z]/.test(trimmed) && !/^HS\s*\d{4,10}$/i.test(trimmed)) {
         pendingLines.push(trimmed);
-        if (pendingLines.length > 3) pendingLines.shift();
+        if (pendingLines.length > 6) pendingLines.shift();
       }
       continue;
     }
 
     const qtyMatch = QTY_RE.exec(trimmed);
-    const quantity = qtyMatch ? normalizeQuantity(qtyMatch[1]) : null;
-    const uom = qtyMatch ? qtyMatch[2].toUpperCase() : null;
+    let quantity = qtyMatch ? normalizeQuantity(qtyMatch[1]) : null;
+    let uom = qtyMatch ? qtyMatch[2].toUpperCase() : null;
+
+    // GRN/warehouse layouts often print bare counts ("ORDERED RECEIVED ACCEPTED"
+    // -> "200 200 200 1100.00") with no UOM token. Take the first integer token
+    // before the first money column as the quantity — it is a count, and a line
+    // item without one is unusable for a receipt.
+    if (quantity == null) {
+      // Strip UUIDs, SKUs and HS codes first: their digit groups look like counts
+      // (a UUID segment "4785" became a quantity of 4785 on a GRN).
+      const beforeMoney = trimmed
+        .slice(0, amounts[0].index)
+        .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, " ")
+        .replace(/\b[A-Z]{2,}(?:-[A-Z0-9]{1,10}){1,4}\b/g, " ")
+        .replace(/\bHS\s*\d{4,10}\b/gi, " ");
+      const bare = /\b(\d[\d,]*)\b(?!\.\d)/.exec(beforeMoney);
+      if (bare) quantity = normalizeQuantity(bare[1]);
+    }
 
     const uuids = trimmed.match(UUID_RE) || [];
-    const skuSource = `${trimmed} ${pendingLines.join(" ")}`;
+    const skuSource = `${trimmed} ${pendingLines.filter((l) => !/^vendor\s*part\b/i.test(l)).join(" ")}`;
     const skus = (skuSource.match(SKU_RE) || []).filter((c) => !/^[A-Z]{2,}-\d{6}$/.test(c));
 
-    // Prefer the buffered line that carries an SKU; otherwise the longest one.
-    const skuLike = pendingLines.find((l) => /\b[A-Z]{2,}(?:-[A-Z0-9]{1,10}){1,4}\b/.test(l));
-    const source = skuLike || pendingLines.slice().sort((a, b) => b.length - a.length)[0] || trimmed;
+    // Anchor the description to the SKU line. A rolling window of arbitrary lines
+    // is a weak heuristic: it drifts into addresses and delivery notes. The block
+    // that describes an item starts at the line carrying its SKU and ends at the
+    // numeric row.
+    const uuidsForAnchor = trimmed.match(UUID_RE) || [];
+    const skuSourceForAnchor = `${trimmed} ${pendingLines.filter((l) => !/^vendor(\s*part)?\b/i.test(l)).join(" ")}`;
+    const skusForAnchor = [...new Set(skuSourceForAnchor.match(SKU_RE) || [])];
+
+    // Anchor on the LAST SKU-bearing line before the row, not the first: a
+    // document number like "DNOTE-88421" earlier in the buffer looks like a SKU
+    // and would drag the delivery-note header into the description.
+    let anchor = -1;
+    for (let i = 0; i < pendingLines.length; i++) {
+      if (skusForAnchor.some((sku) => pendingLines[i].includes(sku))) anchor = i;
+    }
+    const block = anchor >= 0 ? pendingLines.slice(anchor) : pendingLines.slice(-2);
+    const source = (block.length ? block : [pendingLines[pendingLines.length - 1] || trimmed])
+      .map((l) => l.replace(/^\d+\s+/, ""))
+      .join(" ");
     let description = source;
     if (qtyMatch) description = description.replace(qtyMatch[0], " ");
     for (const a of amounts) description = description.replace(a.raw, " ");
     for (const u of uuids) description = description.replace(u, " ");
     for (const sku of skus) description = description.replace(sku, " ");
-    description = description.replace(/\bHS\s*\d{6,10}\b/gi, " ").replace(/[|·]/g, " ").replace(/\s{2,}/g, " ").trim();
+    description = description
+      .replace(/\bvendor\s*part\s+\S+/gi, " ")
+      .replace(/\bHS\s*\d{6,10}\b/gi, " ")
+      .replace(/[|·]/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim();
 
     pendingLines = [];
     const last = amounts[amounts.length - 1];

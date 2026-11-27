@@ -421,3 +421,44 @@ it would have blocked the ordinary case while looking rigorous.
 Coverage: **44 covered · 20 partial · 27 missing · 4 n/a · weighted 59.3%**.
 Layer 5: 13 covered / 3 partial / 8 missing.
 Catalog: 61 types across five families.
+
+
+---
+
+## Second real-document round: the purchase bench
+
+`test_doc/purchase_test_doc/` — three purchase documents (PO → GRN → supplier invoice,
+232,200.00 EUR, reverse charge) found the same class of defect as the first round, one layer
+deeper: the vocabulary had no slots for the documents' own declared types.
+
+| Document | Declared | Was classified as | Now |
+|---|---|---|---|
+`PO-2026-0151` | `purchase_order` | invoice (0.44) — a commitment looked like a payable | `XDOC.PO`, posts nothing |
+`GRN-2026-0088` | `goods_receipt` | packing_list (0.50) | `WRDOC.GRN`, Dr 1200 / Cr 2100 |
+`SINV-2026-0417` | `supplier_invoice` | invoice (0.88) — right answer, wrong reason | `ADOC.PUR.INVOICE` |
+
+Migration 009 widens the taxonomy again (same rebuild choreography as 008: disarm the two
+evidence triggers, park five child tables, rebuild, restore, re-arm). `REQUIRED_FIELDS` now
+has entries for the three types — notably a purchase order needs a value but **not** an
+invoice date, which is what previously made a PO fail as a broken invoice.
+
+Two extraction defects surfaced, both from the same root cause — guessing from a rolling
+window of lines:
+
+* **Description drifted into addresses and delivery-note headers.** Fixed by anchoring the
+  description block to the **last SKU-bearing line before the numeric row** — not the first
+  (a document number like `DNOTE-88421` looks like a SKU) and not "the longest line" (which
+  returned the fragment "Complete Vehicle (battery"). Column headers, `vendor part …` lines
+  and part-number fragments are filtered; an all-caps line carrying a SKU is kept as content.
+* **Quantities were null on receipts.** Warehouse layouts print bare counts
+  (`ORDERED RECEIVED ACCEPTED` → `200 200 200 1100.00`) with no `EA` token. A bare-count
+  fallback now takes the first integer before the first money column — after stripping
+  UUIDs, SKUs and HS codes, because the first attempt read a UUID segment as a quantity of
+  **4785**.
+
+All three now: declared type at 0.99, both line items resolved to the object master,
+`232,200.00` EUR agreed across the chain, validation PASS.
+
+**Lesson worth keeping:** both rounds failed the same way — real documents declare their type
+in a machine-readable block, and the system must either honour that declaration or have a
+slot for it. Classification heuristics are the fallback, never the primary signal.

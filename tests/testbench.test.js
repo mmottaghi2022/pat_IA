@@ -87,7 +87,9 @@ test("F4: line items carry quantity, unit price and a clean description", () => 
   assert.equal(scooter.uom, "EA");
   assert.equal(scooter.unit_price, "1225.00");
   assert.equal(scooter.amount, "122500.00");
-  assert.equal(scooter.description, "PAT Scooter S1 — Complete Vehicle");
+  // The description block spans lines; the join keeps the model detail, which is
+  // correct — the earlier single-line match truncated it.
+  assert.match(scooter.description, /^PAT Scooter S1 — Complete Vehicle/);
   assert.equal(battery.unit_price, "180.00");
   assert.equal(charger.amount, "4500.00");
   // No UUID or HS code leaked into the description.

@@ -5,6 +5,21 @@
 # documents never leave this machine and the converter is not reachable from a
 # network interface.
 #
+# IMAGE NAME AND TAG ARE ACCELERATOR-SPECIFIC. Verified against ghcr.io on
+# 2026-11-27:
+#
+#   ghcr.io/docling-project/docling-serve-cpu      tags up to v1.1.0
+#   ghcr.io/docling-project/docling-serve-cu126    tags up to v1.8.0   (CUDA 12.6)
+#   ghcr.io/docling-project/docling-serve          tags up to v1.1.0
+#
+# The CONTAINERS LAG THE PYTHON PACKAGE badly: PyPI published docling-serve
+# 1.40.0 on the same day the newest CPU image was v1.1.0. Pin what you actually
+# run, and let `npm run documents:check` report the version back — the harness
+# records it as provenance on every document.
+#
+# No container runtime? scripts/docling-setup.sh installs the same service from
+# PyPI into var/docling-venv, and scripts/docling-serve.sh runs it the same way.
+#
 #   docker compose -f docker-compose.docling.yml up -d
 #   curl -s http://127.0.0.1:5001/openapi.json | head -c 200
 #   npm run documents:check
@@ -26,7 +41,7 @@
 
 services:
   docling-serve:
-    image: ghcr.io/docling-project/docling-serve:v1.9.0
+    image: ghcr.io/docling-project/docling-serve-cpu:v1.1.0
     container_name: pat-docling
     restart: unless-stopped
 

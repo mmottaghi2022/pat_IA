@@ -122,6 +122,81 @@ you may register it alongside Pat. It is *not* required: the harness talks to Do
 Serve over its REST API, so Pat keeps working with no extra subprocess. When adding one,
 point it at the same loopback URL and keep the tool surface read-only.
 
+## 3b. How to run Docling — the only external dependency
+
+Pat has no PDF text layer of its own. It needs a local Docling Serve on loopback.
+There are two supported ways to get one, and **one prohibited way** (any cloud/API
+offering — documents must not leave the machine).
+
+### Option A — Docker (preferred: reproducible, capped, air-gappable)
+
+```bash
+docker compose -f docker-compose.docling.yml up -d
+npm run documents:check      # reads /openapi.json, prints the mapping, exits 0
+```
+
+**The image name and tag are accelerator-specific and the containers lag PyPI badly.**
+Verified against `ghcr.io` on 2026-11-27:
+
+| Image | Newest tag | Notes |
+|---|---|---|
+`docling-project/docling-serve-cpu` | `v1.1.0` | CPU; what the compose file pins |
+`docling-project/docling-serve-cu126` | `v1.8.0` | CUDA 12.6 |
+`docling-project/docling-serve` | `v1.1.0` | generic/default |
+
+On the same day PyPI published **docling-serve 1.40.0**. So the container is roughly a
+year of releases behind the package — pin whichever you actually run, and never trust a
+tag you have not pulled:
+
+```bash
+docker pull ghcr.io/docling-project/docling-serve-cpu:v1.1.0
+```
+
+`npm run documents:check` prints the version the running service reports, and that version
+is written into every document's provenance, so a silent image change is visible later.
+
+### Option B — venv (machines with no container runtime)
+
+```bash
+./scripts/docling-setup.sh                 # venv + pinned PyPI version
+./scripts/docling-serve.sh start           # 127.0.0.1:5001
+./scripts/docling-serve.sh status
+npm run documents:check
+```
+
+Cost: several GB, because `docling-serve` hard-requires `docling-jobkit[azure,gcloudstorage,gdrive,ray,rq,vlm]`
+plus torch. That is inherent to the package (every version from 1.9 onward pulls some
+subset of it), not something to trim — stripping it would leave a service that is not
+Docling Serve.
+
+Security posture is identical either way: bound to `127.0.0.1`, no cloud inference, no
+remote URL fetching, and `documents/docling.js` refuses a non-private `DOCLING_URL`
+unless `PAT_ALLOW_REMOTE=1`.
+
+### Option C — cloud API
+
+Prohibited by the harness. `assertLocal()` in `documents/docling.js` rejects a
+non-loopback/private host before a single byte is sent.
+
+### Air-gap (either option)
+
+```bash
+# Docker
+docker pull ghcr.io/docling-project/docling-serve-cpu:v1.1.0
+docker save ghcr.io/docling-project/docling-serve-cpu:v1.1.0 -o docling-serve.tar
+# …copy… then:
+docker load -i docling-serve.tar
+
+# venv
+pip download "docling-serve==1.40.0" -d wheels/          # on a connected host
+pip install --no-index --find-links wheels/ "docling-serve==1.40.0"
+```
+
+Models come with the image, or with the `docling` package's own download step. Once
+installed, set `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` (already in the compose
+file) so nothing reaches out at runtime.
+
+
 ---
 
 ## 4. Data model (SQLite `pat.db`, migration `001_documents.sql`)

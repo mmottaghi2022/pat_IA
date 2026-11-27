@@ -11,7 +11,11 @@
     "fixtures": "node tests/fixtures/make-fixtures.js",
     "eval:retrieval": "node scripts/eval-retrieval.js",
     "corpus": "node scripts/make-corpus.js",
-    "registry:sync": "node scripts/parse-registry.js"
+    "registry:sync": "node scripts/parse-registry.js",
+    "docling:setup": "bash scripts/docling-setup.sh",
+    "docling:start": "bash scripts/docling-serve.sh start",
+    "docling:stop": "bash scripts/docling-serve.sh stop",
+    "docling:status": "bash scripts/docling-serve.sh status"
   },
   "keywords": [],
   "author": "",

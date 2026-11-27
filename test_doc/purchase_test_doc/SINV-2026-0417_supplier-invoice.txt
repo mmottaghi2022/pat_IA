@@ -1,0 +1,109 @@
+Meridian
+Mobility
+Manufacturing
+GmbH
+Attn. Mr K. Brandt, Key Accounts
+Industriestraße 14 · 34117 Kassel · Germany
+VAT DE814729301 · HRB 4417 Amtsgericht Kassel
+IBAN DE89370400440532013000 · BIC COBADEFFXXX
+Tel +49 561 7004 118 · orders@meridian-mobility.de
+Invoice No SINV-2026-0417
+Invoice Date 2026-11-26
+Delivery date 2026-11-25
+Due Date 2026-12-26
+Purchase Order PO-2026-0151
+Delivery note DNOTE-88421
+Your reference PO-2026-0151
+INVOICE
+COMMERCIAL INVOICE · INTRA-COMMUNITY SUPPLY · REVERSE CHARGE (ART 196, DIR. 2006/112/EC)
+INVOICE TO
+Pat
+Manufacturing
+B.V.
+Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands
+VAT NL8234.567.89.B01
+CoC 87654321
+SHIP TO
+Pat
+Manufacturing
+B.V.
+—
+Warehouse
+D
+Receiving desk · dock 3
+Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands
+VAT NL8234.567.89.B01
+Delivery note DNOTE-88421
+POS ITEM DESCRIPTION BUYER
+OBJECT
+ID QTY UOM UNIT
+PRICE AMOUNT
+1 SC-S1-100
+vendor MM-
+S1/EU-2026
+PAT Scooter S1 —
+Complete Vehicle (battery
+pack 48V 30Ah included)
+HS 87116000
+4695fa1b-4fc3-4785-bb86-adc513329fba 200 EA 1100.00 220000.00
+2 SC-CHG-54
+vendor MM-
+CHG54-EU
+Charger 54.6V 4A — EU
+plug
+HS 85044055
+c99b0a61-876f-4f2d-a769-c0f71f68d118 200 EA 61.00 12200.00
+Net Amount EUR 232,200.00
+VAT EUR 0.00 (0.00%, reverse charge)
+Total
+Due EUR
+232,200.00
+Amount in words: Two
+hundred
+thirty-two
+thousand
+two
+hundred
+euro
+DELIVERY
+Delivery term: DAP Rotterdam, Waalhaven
+Z.z. 21 (Incoterms® 2020)
+Delivery date: 2026-11-25
+Delivery note: DNOTE-88421 · 208
+packages · 17,500.0 kg gross
+PAYMENT
+Payment terms: 30 days net
+Due date: 2026-12-26
+IBAN DE89370400440532013000 · BIC
+COBADEFFXXX
+Payment reference: SINV-2026-0417
+TAX
+NOTES
+REVERSE CHARGE
+Intra-Community supply exempt under Art
+138; VAT to be accounted for by the
+recipient under Art 196.
+Supplier VAT ID DE814729301 · recipient
+VAT ID NL8234.567.89.B01
+Supply exempt from VAT — no VAT is charged by the supplier. The recipient self-assesses acquisition VAT and deducts it in the same period, subject to the
+right of deduction.
+Payment of this invoice implies acceptance of the goods received under DNOTE-88421.
+Document type: supplier_invoice
+Document number: SINV-2026-0417
+Document date: 2026-11-26
+Currency: EUR
+Net amount: 232,200.00
+VAT amount: 0.00
+Total due: 232,200.00
+Chargeable event date: 2026-11-25
+Delivery date: 2026-11-25
+Delivery term: DAP Rotterdam, Waalhaven Z.z. 21 (Incoterms® 2020)
+Payment due date: 2026-12-26
+Payment terms: 30 days net
+Purchase order: PO-2026-0151
+Delivery note: DNOTE-88421
+Supplier: Meridian Mobility Manufacturing GmbH
+Vendor part no: MM-S1/EU-2026 / MM-CHG54-EU
+Object SC-S1-100 = 4695fa1b-4fc3-4785-bb86-adc513329fba
+Object SC-CHG-54 = c99b0a61-876f-4f2d-a769-c0f71f68d118
+Pat Manufacturing B.V. · VAT NL8234.567.89.B01 · KvK 87654321 SINV-2026-0417 · page 1 of 1

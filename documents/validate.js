@@ -19,6 +19,13 @@ const REQUIRED_FIELDS = {
   proforma_invoice: ["document_number", "total", "currency"],
   // A packing list carries quantities and weights, no money at all.
   packing_list: ["document_number"],
+  // A purchase order is a commitment: it has a value and a supplier, but no
+  // invoice date — requiring one is what made a PO look like a broken invoice.
+  purchase_order: ["document_number", "total", "currency"],
+  // A receipt must name the order it received against; that reference is the
+  // whole point of the GRNI bridge.
+  goods_receipt: ["document_number", "po_number"],
+  supplier_invoice: ["invoice_number", "invoice_date", "vendor_name", "total", "currency"],
   receipt: ["vendor_name", "total", "currency"],
   bank_statement: ["account_number", "opening_balance", "closing_balance", "currency"],
   contract: ["vendor_name"],

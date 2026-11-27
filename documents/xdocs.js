@@ -962,6 +962,10 @@ const SOURCE_BINDINGS = {
   // two receivables for one shipment.
   proforma_invoice: ["XDOC.PROFORMA"],
   packing_list: ["WRDOC.PACKING"],
+  // The purchase cycle, in the order the documents arrive.
+  purchase_order: ["XDOC.PO"],
+  goods_receipt: ["WRDOC.GRN"],
+  supplier_invoice: ["ADOC.PUR.INVOICE"],
   receipt: ["ADOC.CASH.EXPENSE", "ADOC.PAY.OUT"],
   bank_statement: ["ADOC.RECON.BANK", "ADOC.PAY.IN", "ADOC.PAY.OUT"],
   contract: ["XDOC.CONTRACT"],

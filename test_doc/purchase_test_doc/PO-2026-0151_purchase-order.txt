@@ -1,0 +1,118 @@
+Pat
+Manufacturing
+B.V.
+Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands
+VAT NL8234.567.89.B01 · KvK 87654321
+IBAN NL91ABNA0417164300 · BIC ABNANL2A
+Tel +31 10 429 8800 · purchasing@patsystems.eu
+Purchase Order No PO-2026-0151
+Order Date 2026-11-02
+Conﬁrmation due 2026-11-06
+Quotation reference Q-2026-311
+Required delivery date 2026-11-25
+Delivery term DAP
+Rotterdam
+PURCHASE
+ORDER
+COMMITMENT TO BUY · POSTS NO LEDGER ENTRY UNTIL GOODS AND INVOICE ARRIVE
+SUPPLIER
+Meridian
+Mobility
+Manufacturing
+GmbH
+Attn. Mr K. Brandt, Key Accounts
+Industriestraße 14 · 34117 Kassel · Germany
+VAT DE814729301
+USt-IdNr. DE814729301
+Payment terms: 30 days net
+DELIVER TO
+Pat
+Manufacturing
+B.V.
+—
+Warehouse
+D
+Receiving desk · dock 3
+Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands
+VAT NL8234.567.89.B01
+Receiving hours: Mon–Fri 07:00–15:00 CET
+Dock 3 · gate B
+POS ITEM DESCRIPTION BUYER
+OBJECT
+ID QTY UOM UNIT
+PRICE AMOUNT
+1 SC-S1-100
+Vendor part MM-
+S1/EU-2026
+PAT Scooter S1 —
+Complete Vehicle (battery
+pack 48V 30Ah included)
+HS 87116000
+4695fa1b-4fc3-4785-bb86-adc513329fba 200 EA 1100.00 220000.00
+2 SC-CHG-54
+Vendor part MM-
+CHG54-EU
+Charger 54.6V 4A — EU
+plug
+HS 85044055
+c99b0a61-876f-4f2d-a769-c0f71f68d118 200 EA 61.00 12200.00
+Net Amount EUR 232,200.00
+VAT EUR 0.00 (reverse charge)
+Total
+Due EUR
+232,200.00
+Amount in words: Two
+hundred
+thirty-two
+thousand
+two
+hundred
+euro
+DELIVERY
+Delivery term: DAP Rotterdam, Waalhaven
+Z.z. 21 (Incoterms® 2020)
+Required delivery date: 2026-11-25
+Carrier: Rhein-Neckar Fracht GmbH ·
+trailer KAS-4417
+Partial deliveries and over-shipments are
+not permitted.
+PAYMENT
+Payment terms: 30 days net from the later
+of invoice date and receipt of goods.
+Invoice to: Pat Manufacturing B.V., 3089
+JH Rotterdam
+Every invoice must quote PO-2026-0151
+and the delivery note number.
+TAX
+Intra-Community acquisition of goods;
+VAT to be accounted for by the recipient
+(Art 200).
+Vendor VAT ID DE814729301 · buyer VAT
+ID NL8234.567.89.B01
+Prices in EUR, exclusive of VAT.
+Supplier conﬁrms acceptance by signing and returning this order within 3 working days; delivery of the goods is deemed acceptance of these terms. Goods
+remain the buyer's property on delivery; title passes on payment of the purchase price.
+Line 1 includes one battery pack per vehicle. Batteries are not shipped as separate line items.
+PROCUREMENT
+pip — 2026-11-02
+APPROVED (CEO)
+Alex Morgan — 2026-11-02
+SUPPLIER CONFIRMATION
+name, date, stamp
+Document type: purchase_order
+Document number: PO-2026-0151
+Document date: 2026-11-02
+Currency: EUR
+Net amount: 232,200.00
+VAT amount: 0.00
+Total due: 232,200.00
+Expected delivery date: 2026-11-25
+Delivery term: DAP Rotterdam, Waalhaven Z.z. 21 (Incoterms® 2020)
+Payment terms: 30 days net
+Supplier: Meridian Mobility Manufacturing GmbH
+Seller: Meridian Mobility Manufacturing GmbH
+Customer: Pat Manufacturing B.V.
+Quotation reference: Q-2026-311
+Object SC-S1-100 = 4695fa1b-4fc3-4785-bb86-adc513329fba
+Object SC-CHG-54 = c99b0a61-876f-4f2d-a769-c0f71f68d118
+Pat Manufacturing B.V. · VAT NL8234.567.89.B01 · KvK 87654321 PO-2026-0151 · page 1 of 1

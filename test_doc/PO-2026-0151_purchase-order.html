@@ -1,0 +1,153 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Purchase Order PO-2026-0151</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm 12mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 8.6pt;
+         color: #16181d; line-height: 1.38; margin: 0; }
+  h1 { font-size: 16pt; letter-spacing: .01em; margin: 3mm 0 1.5mm 0; font-weight: 700; }
+  .sub { font-size: 7.2pt; letter-spacing: .04em; color: #6b7280; text-transform: uppercase; }
+  .top { display: flex; justify-content: space-between; gap: 8mm; align-items: flex-start;
+         border-bottom: 1.4pt solid #16181d; padding-bottom: 3mm; }
+  .seller { font-size: 8pt; flex: 0 0 86mm; }
+  .seller .name { font-weight: 700; font-size: 9.6pt; }
+  .meta { text-align: right; flex: 1; }
+  .meta table { margin-left: auto; border-collapse: collapse; }
+  .meta td { padding: .5mm 0 .5mm 3mm; vertical-align: top; font-size: 8pt; }
+  .meta td.k { color: #6b7280; text-align: right; white-space: nowrap; }
+  .meta td.v { font-weight: 600; text-align: right; white-space: nowrap; }
+  .party { display: flex; gap: 8mm; margin: 3mm 0 2mm 0; }
+  .party > div { flex: 1; border: .6pt solid #d6dae1; border-radius: 1.2mm; padding: 2.4mm 3mm; }
+  .party .label { font-size: 6.8pt; letter-spacing: .04em; text-transform: uppercase; color: #6b7280; margin-bottom: 1mm; }
+  .party .name { font-weight: 700; font-size: 9pt; }
+  table.lines { width: 100%; border-collapse: collapse; margin-top: 1.5mm; }
+  table.lines th { background: #16181d; color: #fff; font-size: 6.9pt; text-transform: uppercase;
+                   letter-spacing: .02em; padding: 1.8mm 1.6mm; text-align: left; font-weight: 600; }
+  table.lines td { padding: .95mm 1.5mm; border-bottom: .5pt solid #e3e6ea; vertical-align: top; }
+  table.lines tr:nth-child(even) td { background: #f7f8fa; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mono { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 7pt; color: #374151; }
+  td.oid { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 6.1pt; color: #111827; white-space: nowrap; }
+  .sku { font-weight: 700; font-size: 8.2pt; white-space: nowrap; }
+  .totals { margin-top: 2mm; display: flex; justify-content: flex-end; }
+  .totals table { border-collapse: collapse; min-width: 80mm; }
+  .totals td { padding: 1.3mm 2mm; font-size: 8.6pt; }
+  .totals td.k { color: #4b5563; text-align: right; white-space: nowrap; }
+  .totals td.v { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .totals tr.grand td { border-top: 1.2pt solid #16181d; font-weight: 700; font-size: 10.5pt; }
+  .grid { display: flex; gap: 5mm; margin-top: 2.2mm; }
+  .grid > div { flex: 1; }
+  .block { border-top: .6pt solid #d6dae1; padding-top: 1.8mm; }
+  .block h3 { font-size: 7pt; letter-spacing: .02em; text-transform: uppercase; color: #6b7280;
+              margin: 0 0 1.2mm 0; font-weight: 700; }
+  .block p { margin: 0 0 1mm 0; }
+  .words { margin-top: 2mm; font-size: 8pt; color: #374151; }
+  .note { margin-top: 1.6mm; font-size: 7.3pt; color: #4b5563; border-left: 1.6pt solid #c7cdd6;
+          padding-left: 2.6mm; }
+  .note p { margin: 0 0 .8mm 0; }
+  .flag { display: inline-block; border: .8pt solid #b42318; color: #b42318; border-radius: 1mm;
+          padding: .3mm 1.6mm; font-size: 6.6pt; letter-spacing: .06em; text-transform: uppercase; }
+  .ok { display: inline-block; border: .8pt solid #067647; color: #067647; border-radius: 1mm;
+        padding: .3mm 1.6mm; font-size: 6.6pt; letter-spacing: .06em; text-transform: uppercase; }
+  .sign { margin-top: 2mm; display: flex; gap: 8mm; }
+  .sign > div { flex: 1; border-top: .6pt solid #16181d; padding-top: 1.2mm; font-size: 7.4pt; }
+  .sign .role { color: #6b7280; font-size: 6.6pt; text-transform: uppercase; letter-spacing: .04em; }
+  .footer { margin-top: 1.4mm; border-top: 1.4pt solid #16181d; padding-top: 1.2mm;
+            display: flex; justify-content: space-between; font-size: 6.6pt; color: #6b7280; }
+  .data { margin-top: 1.4mm; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 6pt;
+          color: #4b5563; line-height: 1.18; }
+</style></head><body>
+  <div class="top">
+    <div class="seller">
+    <div class="name">Pat Manufacturing B.V.</div>
+    
+    <div>Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands</div>
+    <div>VAT NL8234.567.89.B01 · KvK 87654321</div>
+    <div>IBAN NL91ABNA0417164300 · BIC ABNANL2A</div>
+    <div>Tel +31 10 429 8800 · purchasing@patsystems.eu</div>
+  </div>
+    <div class="meta"><table><tr><td class="k">Purchase Order No</td><td class="v">PO-2026-0151</td></tr><tr><td class="k">Order Date</td><td class="v">2026-11-02</td></tr><tr><td class="k">Confirmation due</td><td class="v">2026-11-06</td></tr><tr><td class="k">Quotation reference</td><td class="v">Q-2026-311</td></tr><tr><td class="k">Required delivery date</td><td class="v">2026-11-25</td></tr><tr><td class="k">Delivery term</td><td class="v">DAP Rotterdam</td></tr></table></div>
+  </div>
+  <h1>PURCHASE ORDER</h1>
+  <div class="sub">Commitment to buy · posts no ledger entry until goods and invoice arrive</div>
+  <div class="party">
+    <div>
+    <div class="label">Supplier</div>
+    <div class="name">Meridian Mobility Manufacturing GmbH</div>
+    <div>Attn. Mr K. Brandt, Key Accounts</div>
+    <div>Industriestraße 14 · 34117 Kassel · Germany</div>
+    <div>VAT DE814729301</div>
+    <div>USt-IdNr. DE814729301</div><div>Payment terms: 30 days net</div>
+  </div>
+    <div>
+    <div class="label">Deliver to</div>
+    <div class="name">Pat Manufacturing B.V. — Warehouse D</div>
+    <div>Receiving desk · dock 3</div>
+    <div>Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands</div>
+    <div>VAT NL8234.567.89.B01</div>
+    <div>Receiving hours: Mon–Fri 07:00–15:00 CET</div><div>Dock 3 · gate B</div>
+  </div>
+  </div>
+  <table class="lines">
+    <colgroup><col style="width:8mm"><col style="width:30mm"><col style="width:52mm"><col style="width:44mm"><col style="width:11mm"><col style="width:9mm"><col style="width:17mm"><col style="width:20mm"></colgroup>
+    <thead><tr><th class="num">Pos</th><th>Item</th><th>Description</th><th>Buyer object ID</th><th class="num">Qty</th><th>UOM</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead>
+    <tbody><tr>
+      <td class="num">1</td>
+      <td><span class="sku">SC-S1-100</span><div class="mono">Vendor part MM-S1/EU-2026</div></td>
+      <td>PAT Scooter S1 — Complete Vehicle (battery pack 48V 30Ah included)<div class="mono">HS 87116000</div></td>
+      <td class="oid">4695fa1b-4fc3-4785-bb86-adc513329fba</td>
+      <td class="num">200</td>
+      <td>EA</td>
+      <td class="num">1100.00</td>
+      <td class="num">220000.00</td>
+    </tr><tr>
+      <td class="num">2</td>
+      <td><span class="sku">SC-CHG-54</span><div class="mono">Vendor part MM-CHG54-EU</div></td>
+      <td>Charger 54.6V 4A — EU plug<div class="mono">HS 85044055</div></td>
+      <td class="oid">c99b0a61-876f-4f2d-a769-c0f71f68d118</td>
+      <td class="num">200</td>
+      <td>EA</td>
+      <td class="num">61.00</td>
+      <td class="num">12200.00</td>
+    </tr></tbody>
+  </table>
+  <div class="totals"><table>
+    <tr><td class="k">Net Amount</td><td class="v">EUR 232,200.00</td></tr>
+    <tr><td class="k">VAT</td><td class="v">EUR 0.00 (reverse charge)</td></tr>
+    <tr class="grand"><td class="k">Total Due</td><td class="v">EUR 232,200.00</td></tr>
+  </table></div>
+  <div class="words">Amount in words: <b>Two hundred thirty-two thousand two hundred euro</b></div>
+  <div class="grid">
+    <div class="block"><h3>Delivery</h3>
+      <p>Delivery term: DAP Rotterdam, Waalhaven Z.z. 21 (Incoterms® 2020)</p>
+      <p>Required delivery date: 2026-11-25</p>
+      <p>Carrier: Rhein-Neckar Fracht GmbH · trailer KAS-4417</p>
+      <p>Partial deliveries and over-shipments are not permitted.</p>
+    </div>
+    <div class="block"><h3>Payment</h3>
+      <p>Payment terms: 30 days net from the later of invoice date and receipt of goods.</p>
+      <p>Invoice to: Pat Manufacturing B.V., 3089 JH Rotterdam</p>
+      <p>Every invoice must quote PO-2026-0151 and the delivery note number.</p>
+    </div>
+    <div class="block"><h3>Tax</h3>
+      <p>Intra-Community acquisition of goods; VAT to be accounted for by the recipient (Art 200).</p>
+      <p>Vendor VAT ID DE814729301 · buyer VAT ID NL8234.567.89.B01</p>
+      <p>Prices in EUR, exclusive of VAT.</p>
+    </div>
+  </div>
+  <div class="note">
+    <p>Supplier confirms acceptance by signing and returning this order within 3 working days; delivery
+    of the goods is deemed acceptance of these terms. Goods remain the buyer's property on delivery;
+    title passes on payment of the purchase price.</p>
+    <p>Line 1 includes one battery pack per vehicle. Batteries are not shipped as separate line items.</p>
+  </div>
+  <div class="sign">
+    <div><div class="role">Procurement</div>pip — 2026-11-02</div>
+    <div><div class="role">Approved (CEO)</div>Alex Morgan — 2026-11-02</div>
+    <div><div class="role">Supplier confirmation</div>name, date, stamp</div>
+  </div>
+  <div class="data">Document type: purchase_order<br>Document number: PO-2026-0151<br>Document date: 2026-11-02<br>Currency: EUR<br>Net amount: 232,200.00<br>VAT amount: 0.00<br>Total due: 232,200.00<br>Expected delivery date: 2026-11-25<br>Delivery term: DAP Rotterdam, Waalhaven Z.z. 21 (Incoterms® 2020)<br>Payment terms: 30 days net<br>Supplier: Meridian Mobility Manufacturing GmbH<br>Seller: Meridian Mobility Manufacturing GmbH<br>Customer: Pat Manufacturing B.V.<br>Quotation reference: Q-2026-311<br>Object SC-S1-100 = 4695fa1b-4fc3-4785-bb86-adc513329fba<br>Object SC-CHG-54 = c99b0a61-876f-4f2d-a769-c0f71f68d118</div>
+  <div class="footer">
+    <div>Pat Manufacturing B.V. · VAT NL8234.567.89.B01 · KvK 87654321</div>
+    <div>PO-2026-0151 · page 1 of 1</div>
+  </div>
+</body></html>
