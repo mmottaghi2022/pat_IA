@@ -16,11 +16,22 @@
 // of accounts — never from an LLM.
 // ============================================================================
 
+const crypto = require("crypto");
 const { db, getConfig } = require("./config");
 const { CATALOG, CATALOG_VERSION, ACCOUNT_CODES } = require("./xdoc-catalog");
 const { toMinor, fromMinor, SUPPORTED_CURRENCIES } = require("./validate");
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// M2: which envelope fields each family must carry. A warehouse movement has no
+// VAT tax point; a VAT declaration has no tax point of its own (its period_key
+// does that job). Everything carries a sequential number and a posting period.
+const FAMILY_ENVELOPE = {
+  accounting: ["posting_period", "doc_number", "tax_point_date"],
+  warehouse: ["posting_period", "doc_number"],
+  operations: ["doc_number"],
+  tax: ["posting_period", "doc_number"],
+};
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const FAMILIES = ["accounting", "warehouse", "operations", "tax"];
@@ -428,6 +439,50 @@ function validate(typeCode, payload = {}) {
     }
   }
 
+
+  // ---- M2 envelope integrity -------------------------------------------
+  for (const field of FAMILY_ENVELOPE[type.family] || []) {
+    const v = data[field];
+    if (v === undefined || v === null || v === "") {
+      failures.push({
+        code: "MISSING_ENVELOPE_FIELD",
+        field,
+        message: `${field} is required for the ${type.family} family (M2 envelope)`,
+      });
+    }
+  }
+
+  // IAS 21.21: an amount in a foreign currency is unverifiable without the rate
+  // and the date it was taken.
+  const functional = getConfig().functionalCurrency;
+  if (data.currency && String(data.currency).toUpperCase() !== functional) {
+    for (const field of ["fx_rate", "fx_rate_date"]) {
+      if (data[field] === undefined || data[field] === null || data[field] === "") {
+        failures.push({
+          code: "FX_RATE_MISSING",
+          field,
+          message: `${field} is required when currency ${data.currency} != functional currency ${functional} (IAS 21.21)`,
+        });
+      }
+    }
+  }
+
+  // The tax point decides the VAT period, so it must fall inside the posting period.
+  if (data.tax_point_date && data.posting_period && String(data.tax_point_date).slice(0, 7) !== String(data.posting_period)) {
+    failures.push({
+      code: "TAX_POINT_OUTSIDE_PERIOD",
+      field: "tax_point_date",
+      message: `tax point ${data.tax_point_date} falls outside posting period ${data.posting_period} (Art 226(7))`,
+    });
+  }
+
+  // A document hash, once present, must be a SHA-256 hex digest.
+  if (data.document_hash !== undefined && data.document_hash !== null && data.document_hash !== "") {
+    if (!/^[0-9a-f]{64}$/i.test(String(data.document_hash))) {
+      failures.push({ code: "HASH_FORMAT", field: "document_hash", message: "document_hash must be a 64-character SHA-256 hex digest" });
+    }
+  }
+
   return {
     ok: failures.length === 0,
     type: type.type_code,
@@ -520,6 +575,19 @@ function checkFilingGate(typeCode, payload) {
   return { ok: failures.length === 0, failures };
 }
 
+
+/**
+ * SHA-256 of the canonical payload, excluding the hash and approval fields
+ * themselves. The house secretary sets this at emission; a later mismatch means
+ * the stored document no longer matches what was issued.
+ */
+function computeDocumentHash(payload) {
+  const { document_hash, approved_by, ...rest } = payload || {};
+  void document_hash;
+  void approved_by;
+  return crypto.createHash("sha256").update(JSON.stringify(rest, Object.keys(rest).sort())).digest("hex");
+}
+
 module.exports = {
   seed,
   list,
@@ -531,6 +599,8 @@ module.exports = {
   unlockPeriod,
   getPeriodLock,
   checkFilingGate,
+  computeDocumentHash,
+  FAMILY_ENVELOPE,
   SOURCE_BINDINGS,
   FAMILIES,
   _multiply: multiply,

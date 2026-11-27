@@ -36,7 +36,7 @@ ESL retirement under ViDA (§10.8).
 
 ---
 
-## M2 — Fix the field-level defects in the existing 18
+## M2 — Fix the field-level defects in the existing 18  ✅ done
 
 The registry §7 is blunt about these, and they are cheap now / expensive later:
 
@@ -51,8 +51,18 @@ The registry §7 is blunt about these, and they are cheap now / expensive later:
 * `ADOC.SAL.INVOICE` is under-specified for Art 226: quantity/nature, discounts per line,
   VAT category codes, exemption reason, ViDA 226(16)(17).
 
-**Exit:** every Adoc carries tax point + FX + hash + reversal linkage; validation refuses a
-correction without `corrects_invoice_id`.
+**Exit (met):** every Xdoc inherits the envelope (asserted for all 30 types); Adoc carry
+`tax_point_date` + `posting_period` + `doc_number`; a foreign-currency document without
+`fx_rate` **and** `fx_rate_date` is refused (`FX_RATE_MISSING`); the tax point must fall in
+the posting period; `document_hash` must be a SHA-256 digest and `computeDocumentHash()` is
+canonical (key-order independent); corrections are refused without `corrects_invoice_id`;
+journals are refused without `reason_code`; and `ADOC.SAL.INVOICE` now carries the Art 226 /
+ViDA content fields.
+
+**Defect found while implementing:** `TYPE()` composed `fields` before spreading the type,
+so `...t` overwrote it — the whole `COMMON` envelope had been silently dropped for every
+type since the catalog was created. `doc_date` and `currency` were never enforced. Fixed,
+with a regression test across all 30 types.
 
 ## M3 — The missing statutory types (blockers, in the registry's priority order)
 

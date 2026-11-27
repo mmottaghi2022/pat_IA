@@ -351,6 +351,13 @@ test("a validated document proposes a typed Xdoc with resolved double-entry legs
     po_reference: "PO-2026-0001",
     grn_reference: "GRN-2026-0001",
     line_items: [{ description: "Steel bracket 40mm", quantity: "100", unit_price: "4.00", amount: "400.00" }],
+    // M2 envelope: posting period, sequential number, VAT tax point, and the
+    // purchase-invoice regime/match fields.
+    tax_point_date: "2026-03-04",
+    posting_period: "2026-03",
+    doc_number: "AP-INV-2026-0007",
+    reverse_charge: "none",
+    match_result: "matched",
   };
 
   const ok = await tools.run("propose_document_action", {

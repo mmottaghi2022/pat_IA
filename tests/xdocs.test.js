@@ -87,7 +87,10 @@ test("every declared workflow resolves to a real skill", () => {
 });
 
 // --- Adoc: purchase invoice ------------------------------------------------
+const ENV = { tax_point_date: "2026-03-04", posting_period: "2026-03", doc_number: "DOC-2026-0001" };
+
 const invoicePayload = {
+  ...ENV,
   doc_date: "2026-03-04",
   currency: "USD",
   supplier_name: "Acme Metals",
@@ -100,6 +103,8 @@ const invoicePayload = {
   po_reference: "PO-2026-0001",
   grn_reference: "GRN-2026-0001",
   line_items: [{ description: "Steel bracket 40mm", quantity: "100", unit_price: "4.00", amount: "400.00" }],
+  reverse_charge: "none",
+  match_result: "matched",
 };
 
 test("a conformant purchase invoice validates and balances", () => {
@@ -150,6 +155,7 @@ test("an unbalanced template is refused, never silently corrected", () => {
 // --- Adoc: payment (the user's example) ------------------------------------
 test("an outgoing payment debits payables and credits the bank account used", () => {
   const payload = {
+    ...ENV,
     doc_date: "2026-03-06",
     currency: "USD",
     payee_name: "Acme Metals",
@@ -166,7 +172,7 @@ test("an outgoing payment debits payables and credits the bank account used", ()
 
 test("a payment must say what it settles", () => {
   const r = xdocs.validate("ADOC.PAY.OUT", {
-    doc_date: "2026-03-06", currency: "USD", payee_name: "Acme Metals",
+    ...ENV, doc_date: "2026-03-06", currency: "USD", payee_name: "Acme Metals",
     bank_account_code: "1002", amount: "1000.00", value_date: "2026-03-06", method: "bank_transfer",
   });
   assert.equal(r.ok, false);
@@ -176,6 +182,7 @@ test("a payment must say what it settles", () => {
 // --- wrdoc: goods receipt ---------------------------------------------------
 test("a goods receipt creates inventory and the GRNI liability, and expects an invoice", () => {
   const payload = {
+    ...ENV,
     doc_date: "2026-03-02",
     currency: "USD",
     item_id: "11111111-2222-3333-4444-555555555555",
@@ -206,7 +213,7 @@ test("operations and non-value movements post nothing", () => {
 
 test("a warehouse transfer validates without producing legs", () => {
   const r = xdocs.validate("WRDOC.TRANSFER", {
-    doc_date: "2026-03-05",
+    ...ENV, doc_date: "2026-03-05",
     currency: "USD",
     item_id: "11111111-2222-3333-4444-555555555555",
     quantity: "10",
@@ -219,7 +226,7 @@ test("a warehouse transfer validates without producing legs", () => {
 });
 
 test("a journal entry must balance or it is refused", () => {
-  const base = { doc_date: "2026-03-31", currency: "USD", description: "FX revaluation", period: "2026-03" };
+  const base = { ...ENV, doc_date: "2026-03-31", currency: "USD", description: "FX revaluation", period: "2026-03", reason_code: "fx_revaluation" };
   const balanced = xdocs.validate("ADOC.JRNL.ADJ", { ...base, lines: [{ account_code: "1004", side: "debit", amount: "10.00" }, { account_code: "7100", side: "credit", amount: "10.00" }] });
   assert.equal(balanced.ok, true, JSON.stringify(balanced.failures));
 
@@ -264,6 +271,7 @@ test("re-seeding never overwrites a type a human has taken over", () => {
 // taxdoc family (registry part 10) — declarations, not transactions
 // ===========================================================================
 const vatReturn = (over = {}) => ({
+  ...ENV,
   doc_date: "2026-04-15",
   currency: "USD",
   tax_jurisdiction: "IE",
@@ -346,6 +354,7 @@ test("INVARIANT TAX-1: a taxdoc may never post to a P&L account", () => {
   pat.prepare("INSERT INTO xdoc_legs (type_code, leg_no, side, account_code, amount_expr) VALUES ('TAXDOC.VAT.OSS','9','debit','4000','output_tax_declared')").run();
   try {
     const r = xdocs.validate("TAXDOC.VAT.OSS", {
+      ...ENV,
       doc_date: "2026-04-15",
       currency: "USD",
       scheme: "union",
@@ -372,6 +381,7 @@ test("a declaration that moves no tax balance posts nothing", () => {
   assert.deepEqual(esl.legs, []);
 
   const r = xdocs.validate("TAXDOC.VAT.ESL", {
+    ...ENV,
     doc_date: "2026-04-15",
     currency: "USD",
     vat_id: "IE1234567X",
@@ -389,6 +399,7 @@ test("a declaration that moves no tax balance posts nothing", () => {
 
 test("an ESL line without the customer's VAT id is refused", () => {
   const r = xdocs.validate("TAXDOC.VAT.ESL", {
+    ...ENV,
     doc_date: "2026-04-15", currency: "USD", vat_id: "IE1234567X", period_key: "2026-03",
     lines: [{ customer_country: "FR", goods_value: "500.00", services_value: "0.00" }],
     total_goods_value: "500.00", total_services_value: "0.00",
@@ -400,7 +411,7 @@ test("an ESL line without the customer's VAT id is refused", () => {
 
 test("an Intrastat commodity code must be CN8", () => {
   const base = {
-    doc_date: "2026-04-15", currency: "USD", flow: "dispatches", period_key: "2026-03",
+    ...ENV, doc_date: "2026-04-15", currency: "USD", flow: "dispatches", period_key: "2026-03",
     vat_id: "IE1234567X", total_statistical_value: "500.00",
     due_date: "2026-04-30", ledger_extract_hash: "x", population_count: 1,
   };
@@ -473,4 +484,101 @@ test("migration 004 preserves a human-owned type's fields and legs", () => {
   assert.equal(seeded.created, 12, "only the 12 tax types are new");
   assert.equal(db2.prepare("SELECT count(*) c FROM xdoc_types WHERE family='tax'").get().c, 12);
   documents.configure({ pat });
+});
+
+// ===========================================================================
+// M2 — envelope integrity (registry §7 field-level defects)
+// ===========================================================================
+
+test("REGRESSION: every type inherits the COMMON envelope", () => {
+  // The TYPE() helper used to compose fields before spreading the type, so the
+  // whole envelope was silently dropped for every type that declared fields —
+  // i.e. all of them. doc_date and currency were never actually required.
+  const required = ["doc_date", "currency", "doc_number", "posting_period", "tax_point_date", "fx_rate", "fx_rate_date", "document_hash", "reverses_id", "approved_by"];
+  for (const t of xdocs.list()) {
+    const names = xdocs.get(t.type_code).fields.map((f) => f.field);
+    for (const f of required) assert.ok(names.includes(f), `${t.type_code} lost envelope field ${f}`);
+  }
+});
+
+test("an Adoc without its tax point is refused", () => {
+  const { tax_point_date, ...withoutTaxPoint } = invoicePayload;
+  void tax_point_date;
+  const r = xdocs.validate("ADOC.PUR.INVOICE", withoutTaxPoint);
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((x) => x.code === "MISSING_ENVELOPE_FIELD" && x.field === "tax_point_date"), JSON.stringify(r.failures));
+});
+
+test("a warehouse movement needs a posting period and a number, not a tax point", () => {
+  const grn = {
+    doc_date: "2026-03-02", currency: "USD", posting_period: "2026-03", doc_number: "GRN-2026-0001",
+    item_id: "11111111-2222-3333-4444-555555555555", quantity: "1", uom: "EA",
+    warehouse_id: "66666666-7777-8888-9999-000000000000", received_date: "2026-03-02",
+    po_reference: "PO-1", condition: "ok", unit_cost: "9.25",
+  };
+  const r = xdocs.validate("WRDOC.GRN", grn);
+  assert.equal(r.ok, true, JSON.stringify(r.failures));
+});
+
+test("a foreign-currency document without a rate and rate date is unverifiable", () => {
+  const r = xdocs.validate("ADOC.PUR.INVOICE", { ...invoicePayload, currency: "EUR" });
+  assert.equal(r.ok, false);
+  const codes = r.failures.filter((f) => f.code === "FX_RATE_MISSING").map((f) => f.field).sort();
+  assert.deepEqual(codes, ["fx_rate", "fx_rate_date"]);
+
+  const withRate = xdocs.validate("ADOC.PUR.INVOICE", { ...invoicePayload, currency: "EUR", fx_rate: "1.0850", fx_rate_date: "2026-03-04" });
+  assert.equal(withRate.ok, true, JSON.stringify(withRate.failures));
+});
+
+test("the tax point must fall inside the posting period", () => {
+  const r = xdocs.validate("ADOC.PUR.INVOICE", { ...invoicePayload, posting_period: "2026-04" });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "TAX_POINT_OUTSIDE_PERIOD"), JSON.stringify(r.failures));
+});
+
+test("a document hash must be a SHA-256 digest, and is computed canonically", () => {
+  const bad = xdocs.validate("ADOC.PUR.INVOICE", { ...invoicePayload, document_hash: "not-a-hash" });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.failures.some((f) => f.code === "HASH_FORMAT"));
+
+  const h1 = xdocs.computeDocumentHash({ a: 1, b: 2 });
+  const h2 = xdocs.computeDocumentHash({ b: 2, a: 1 });
+  assert.equal(h1, h2, "key order must not change the hash");
+  assert.equal(h1.length, 64);
+  assert.notEqual(h1, xdocs.computeDocumentHash({ a: 1, b: 3 }));
+  // Excluded from its own hash, so setting it cannot change it.
+  assert.equal(xdocs.computeDocumentHash({ a: 1, b: 2, document_hash: "x" }), h1);
+
+  const ok = xdocs.validate("ADOC.PUR.INVOICE", { ...invoicePayload, document_hash: h1 });
+  assert.equal(ok.ok, true, JSON.stringify(ok.failures));
+});
+
+test("a correction without the document it corrects is refused", () => {
+  const creditNote = {
+    ...ENV, doc_date: "2026-03-10", currency: "USD",
+    customer_name: "Northwind Co", original_invoice_number: "AR-1",
+    reason: "return", net_amount: "100.00", tax_amount: "8.00", gross_amount: "108.00",
+  };
+  const missing = xdocs.validate("ADOC.SAL.CREDIT_NOTE", creditNote);
+  assert.equal(missing.ok, false);
+  assert.ok(missing.failures.some((f) => f.field === "corrects_invoice_id"), JSON.stringify(missing.failures));
+
+  const fixed = xdocs.validate("ADOC.SAL.CREDIT_NOTE", { ...creditNote, corrects_invoice_id: "ADOC.SAL.INVOICE:AR-1" });
+  assert.equal(fixed.ok, true, JSON.stringify(fixed.failures));
+});
+
+test("a journal must state why it exists", () => {
+  const { reason_code, ...withoutReason } = { ...ENV, doc_date: "2026-03-31", currency: "USD", description: "x", period: "2026-03", reason_code: "accrual", lines: [] };
+  void reason_code;
+  const r = xdocs.validate("ADOC.JRNL.ADJ", { ...withoutReason, lines: [{ account_code: "1004", side: "debit", amount: "1.00" }, { account_code: "7100", side: "credit", amount: "1.00" }] });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.field === "reason_code"), JSON.stringify(r.failures));
+});
+
+test("a sales invoice carries the Art 226 / ViDA category and buyer reference", () => {
+  const fields = xdocs.get("ADOC.SAL.INVOICE").fields.map((f) => f.field);
+  for (const f of ["vat_category_code", "buyer_reference", "exemption_reason"]) assert.ok(fields.includes(f), f);
+  const required = xdocs.get("ADOC.SAL.INVOICE").fields.filter((f) => f.required).map((f) => f.field);
+  assert.ok(required.includes("vat_category_code"));
+  assert.ok(required.includes("buyer_reference"));
 });

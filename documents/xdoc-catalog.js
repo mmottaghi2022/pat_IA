@@ -52,11 +52,24 @@ const ACCOUNT_CODES = {
 const CATALOG_VERSION = 1;
 
 // Common envelope every Xdoc inherits.
+// The envelope every Xdoc inherits. Requiredness is applied per family in
+// xdocs.validate() (FAMILY_ENVELOPE): a warehouse movement has no VAT tax point,
+// but every document carries a sequential number and a posting period.
 const COMMON = [
   { field: "doc_date", data_type: "date", required: 1, notes: "Document date (not the posting date)", standard_ref: "IAS 1 presentation" },
   { field: "currency", data_type: "currency", required: 1, notes: "ISO 4217; all amounts are decimal strings in this currency", standard_ref: "IAS 21" },
   { field: "source_document_id", data_type: "uuid", required: 0, notes: "The `documents` row (evidence) this Xdoc was derived from" },
   { field: "reference", data_type: "string", required: 0, notes: "External reference: invoice no., PO no., statement line id" },
+
+  // --- M2 envelope (registry §7 field-level defects) ---------------------
+  { field: "tax_point_date", data_type: "date", required: 0, notes: "Date the VAT charge becomes due. The tax point — not doc_date — decides the VAT period", standard_ref: "VAT Dir. Art 226(7)" },
+  { field: "posting_period", data_type: "string", required: 0, notes: "YYYY-MM accounting period the document is posted in", standard_ref: "IAS 1; VAT Dir. Art 252" },
+  { field: "doc_number", data_type: "string", required: 0, notes: "Sequential unique number from the type's numbering scheme, allocated by the house secretary", standard_ref: "VAT Dir. Art 226(2); 2013/34 Art 6" },
+  { field: "fx_rate", data_type: "decimal", required: 0, notes: "Rate to the functional currency; mandatory when currency differs", standard_ref: "IAS 21.21" },
+  { field: "fx_rate_date", data_type: "date", required: 0, notes: "Date the rate was taken (spot, or an average for a period)", standard_ref: "IAS 21.22-23" },
+  { field: "document_hash", data_type: "string", required: 0, notes: "SHA-256 of the canonical payload, set at emission — makes the document layer tamper-evident", standard_ref: "Project rule 3 (immutability)" },
+  { field: "reverses_id", data_type: "string", required: 0, notes: "The Xdoc this one reverses; a reversal is always a new document", standard_ref: "Project rule 2 (append-only)" },
+  { field: "approved_by", data_type: "string", required: 0, notes: "Who approved; required before status = posted", standard_ref: "HIL gate; signature identity" },
 ];
 
 const TYPE = (t) => ({
@@ -65,9 +78,12 @@ const TYPE = (t) => ({
   status: "approved",
   requires_ledger: 1,
   proves_transaction: t.family === "accounting" ? 1 : 0,
+  ...t,
+  // NOTE: fields/legs are composed AFTER the spread. When they were composed
+  // before it, `...t` overwrote them and the whole COMMON envelope was silently
+  // dropped for every type that declared its own fields — which was all of them.
   fields: [...COMMON, ...(t.fields || [])],
   legs: t.legs || [],
-  ...t,
 });
 
 const CATALOG = [
@@ -95,7 +111,9 @@ const CATALOG = [
       { field: "tax_amount", data_type: "decimal", required: 1, notes: "Input tax; 0.00 when not taxable", standard_ref: "VAT directive" },
       { field: "gross_amount", data_type: "decimal", required: 1, notes: "net + tax", standard_ref: "VAT invoice content" },
       { field: "po_reference", data_type: "string", required: 1, notes: "Three-way match: PO ↔ GRN ↔ invoice", standard_ref: "procurement control" },
-      { field: "line_items", data_type: "array", required: 1, notes: "[{description, quantity, unit_price, tax_rate, amount}]" },
+      { field: "line_items", data_type: "array", required: 1, notes: "[{description, quantity, unit_price, discount, tax_rate, vat_category_code, amount}]" },
+      { field: "reverse_charge", data_type: "enum", required: 1, enum_values: ["none", "domestic_reverse_charge", "intra_eu_b2b", "import"], notes: "Drives whether input tax is self-assessed", standard_ref: "VAT Dir. Art 194, 196, 178(e)" },
+      { field: "match_result", data_type: "enum", required: 1, enum_values: ["matched", "price_variance", "quantity_variance", "unmatched"], notes: "Three-way match outcome; anything but matched opens a review", standard_ref: "Procurement control (registry SD-27)" },
     ],
     legs: [
       { leg_no: 1, side: "debit", account_code: "2100", amount_expr: "net_amount", condition: "grn_reference" },
@@ -119,6 +137,7 @@ const CATALOG = [
     standard_ref: "IAS 2 measurement; debit note practice",
     fields: [
       { field: "supplier_name", data_type: "string", required: 1 },
+      { field: "corrects_invoice_id", data_type: "string", required: 1, notes: "The Xdoc/document being corrected — a correction without its original is not a document, it is a claim", standard_ref: "VAT Dir. Art 226(16); ViDA" },
       { field: "original_invoice_number", data_type: "string", required: 1, notes: "The invoice being corrected" },
       { field: "reason", data_type: "enum", required: 1, enum_values: ["price_correction", "quantity_shortfall", "return", "discount", "other"] },
       { field: "net_amount", data_type: "decimal", required: 1 },
@@ -152,6 +171,9 @@ const CATALOG = [
       { field: "method", data_type: "enum", required: 1, enum_values: ["bank_transfer", "card", "cheque", "cash", "direct_debit"] },
       { field: "settles", data_type: "array", required: 1, notes: "[{xdoc_id or invoice_number, amount}] — a payment must say what it settles" },
       { field: "bank_reference", data_type: "string", required: 0, notes: "Bank transaction reference for reconciliation" },
+      { field: "discount_taken", data_type: "decimal", required: 0, notes: "Early-settlement discount deducted; must be posted separately, never netted silently", standard_ref: "IAS 21; supplier terms" },
+      { field: "wht_withheld", data_type: "decimal", required: 0, notes: "Tax withheld from the payment; pairs with TAXDOC.WHT.DECLARATION", standard_ref: "IRC 1441; national WHT" },
+      { field: "bank_recon_ref", data_type: "string", required: 0, notes: "The ADOC.RECON.BANK line that matched this payment", standard_ref: "IAS 7.45" },
     ],
     legs: [
       { leg_no: 1, side: "debit", account_code: "2000", amount_expr: "amount" },
@@ -203,6 +225,9 @@ const CATALOG = [
       { field: "tax_amount", data_type: "decimal", required: 1 },
       { field: "gross_amount", data_type: "decimal", required: 1 },
       { field: "performance_reference", data_type: "string", required: 0, notes: "Shipment/delivery that triggered recognition", standard_ref: "IFRS 15" },
+      { field: "vat_category_code", data_type: "enum", required: 1, enum_values: ["S", "Z", "E", "AE", "K", "G", "O", "L", "M"], notes: "EN 16931 VAT category: S standard, Z zero-rated, E exempt, AE reverse charge, K intra-community, G export, O outside scope, L/M IGIC/IPSI", standard_ref: "VAT Dir. Art 226(16)(17) as amended by ViDA (Dir. 2025/516)" },
+      { field: "exemption_reason", data_type: "string", required: 0, notes: "Required when vat_category_code is E (exempt) — Art 226(11)", standard_ref: "VAT Dir. Art 226(11)" },
+      { field: "buyer_reference", data_type: "string", required: 1, notes: "Buyer's reference / order number as required by the buyer", standard_ref: "VAT Dir. Art 226(6) (ViDA)" },
     ],
     legs: [
       { leg_no: 1, side: "debit", account_code: "1100", amount_expr: "gross_amount" },
@@ -223,6 +248,7 @@ const CATALOG = [
     standard_ref: "IFRS 15 variable consideration; credit note practice",
     fields: [
       { field: "customer_name", data_type: "string", required: 1 },
+      { field: "corrects_invoice_id", data_type: "string", required: 1, notes: "The Xdoc/document being corrected", standard_ref: "VAT Dir. Art 226(16)" },
       { field: "original_invoice_number", data_type: "string", required: 1 },
       { field: "reason", data_type: "enum", required: 1, enum_values: ["return", "price_correction", "discount", "dispute", "other"] },
       { field: "net_amount", data_type: "decimal", required: 1 },
@@ -274,7 +300,8 @@ const CATALOG = [
       { field: "description", data_type: "string", required: 1 },
       { field: "period", data_type: "string", required: 1, notes: "YYYY-MM" },
       { field: "lines", data_type: "array", required: 1, notes: "[{account_code, side, amount, memo}] — debits must equal credits" },
-      { field: "reason", data_type: "enum", required: 0, enum_values: ["accrual", "reclass", "depreciation", "fx_revaluation", "correction", "other"] },
+      { field: "reason_code", data_type: "enum", required: 1, enum_values: ["accrual", "reclass", "depreciation", "fx_revaluation", "tax_provision", "correction", "cutoff", "other"], notes: "Mandatory: every journal must say why it exists", standard_ref: "ISA 230; 2013/34 Art 6" },
+      { field: "reverses_entry_id", data_type: "string", required: 0, notes: "For reversals, the entry being reversed — never an edit", standard_ref: "Project rule 2 (append-only)" },
     ],
     legs: [], // lines are supplied by the payload and checked for balance
   }),
@@ -297,6 +324,8 @@ const CATALOG = [
       { field: "closing_balance", data_type: "decimal", required: 1 },
       { field: "matched_lines", data_type: "array", required: 1, notes: "[{statement_line, xdoc_id|null, amount}]" },
       { field: "unmatched_lines", data_type: "array", required: 1, notes: "Every unmatched line must be explained here, not silently dropped" },
+      { field: "statement_line_id", data_type: "string", required: 1, notes: "The bank's own line identifier (camt.053 entry reference / MT940 :61:)", standard_ref: "ISO 20022 camt.053" },
+      { field: "match_type", data_type: "enum", required: 1, enum_values: ["auto_exact", "auto_tolerance", "manual"], notes: "How the line was matched — an audit question, so it must be recorded", standard_ref: "IAS 7.45" },
     ],
     legs: [],
   }),

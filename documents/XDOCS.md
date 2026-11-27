@@ -108,6 +108,47 @@ Required data is a row in `xdoc_fields`, with the standard that demands it:
 * **Contract** — counterparty, effective date, term, payment terms, penalty,
   termination notice. *(IFRS 15 contract existence; IAS 37)*
 
+## The envelope every Xdoc carries
+
+Composed from `COMMON` in `xdoc-catalog.js`. Requiredness is applied **per family**
+(`FAMILY_ENVELOPE` in `xdocs.js`), because a warehouse movement has no VAT tax point and
+a VAT return's `period_key` does its own period work.
+
+| Field | Required for | Standard |
+|---|---|---|
+`doc_date` | all | IAS 1 presentation |
+`currency` | all | IAS 21 |
+`doc_number` | all | VAT Dir. Art 226(2) — sequential unique number, allocated by the house secretary |
+`posting_period` | accounting, warehouse, tax | IAS 1; Art 252 |
+`tax_point_date` | accounting | **Art 226(7)** — the tax point, not the invoice date, decides the VAT period |
+`fx_rate` + `fx_rate_date` | when `currency` ≠ functional | **IAS 21.21** — a foreign-currency amount is unverifiable without both |
+`document_hash` | on emission | project rule 3 — SHA-256 of the canonical payload (`computeDocumentHash`) |
+`reverses_id` | on a reversal | project rule 2 — a reversal is a new document, never an edit |
+`approved_by` | before `posted` | HIL gate |
+
+Deterministic envelope rules: `MISSING_ENVELOPE_FIELD`, `FX_RATE_MISSING`,
+`TAX_POINT_OUTSIDE_PERIOD` (the tax point must fall inside the posting period),
+`HASH_FORMAT`, `TAXDOC_FX`.
+
+> **Fixed defect:** `TYPE()` used to compose `fields` *before* spreading the type, so
+> `...t` overwrote it and the entire `COMMON` envelope was dropped for every type that
+> declared its own fields — which was all of them. `doc_date` and `currency` were never
+> actually required until M2. `tests/xdocs.test.js` now asserts every type inherits the
+> envelope, so it cannot regress silently again.
+
+### Content added in M2
+
+* **`ADOC.SAL.INVOICE`** — `vat_category_code` (EN 16931 S/Z/E/AE/K/G/O/L/M),
+  `exemption_reason`, `buyer_reference` (Art 226(6)/(11)/(16)(17) as amended by ViDA).
+* **`ADOC.PUR.INVOICE`** — `reverse_charge` (none / domestic / intra-EU B2B / import) and
+  `match_result` (matched / price_variance / quantity_variance / unmatched).
+* **`ADOC.SAL.CREDIT_NOTE` / `ADOC.PUR.DEBIT_NOTE`** — `corrects_invoice_id` is **required**:
+  a correction that cannot name its original is a claim, not a document.
+* **`ADOC.PAY.OUT`** — `discount_taken`, `wht_withheld`, `bank_recon_ref`.
+* **`ADOC.RECON.BANK`** — `statement_line_id` (camt.053 entry reference) and `match_type`
+  (auto_exact / auto_tolerance / manual): how a line was matched is an audit question.
+* **`ADOC.JRNL.ADJ`** — `reason_code` is mandatory and `reverses_entry_id` records linkage.
+
 ## Validation (deterministic, no LLM)
 
 `xdocs.validate(type_code, payload)` returns `{ok, failures[], legs[], next_move, workflow}`.
