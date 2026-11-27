@@ -118,7 +118,7 @@ test("coverage totals add up and the weighted score is sane", () => {
 
 test("the headline gaps are the ones the registry calls blockers", () => {
   const gaps = registry.coverage().gaps.map((g) => g.registry_id);
-  for (const id of ["SD-09", "SD-28", "BE-01", "GL-09", "FS-06", "TX-US-01"]) {
+  for (const id of ["SD-09", "SD-28", "BE-05", "GL-09", "FS-06", "TX-US-01"]) {
     assert.ok(gaps.includes(id), `${id} should be an open gap`);
   }
   // SD-22 stays partial on purpose: M2 added the Art 226 fields but the invoice
@@ -127,7 +127,7 @@ test("the headline gaps are the ones the registry calls blockers", () => {
   assert.ok(gaps.includes("SD-22"));
 
   // The things M1–M3 actually closed must not appear as gaps.
-  for (const id of ["SD-11", "SD-27", "TX-EU-01", "GL-03", "GL-06", "TX-EU-02"]) {
+  for (const id of ["SD-11", "SD-27", "TX-EU-01", "GL-03", "GL-06", "TX-EU-02", "BE-01", "BE-09"]) {
     assert.ok(!gaps.includes(id), `${id} was closed and must not appear as a gap`);
   }
 });

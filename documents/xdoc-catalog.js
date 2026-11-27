@@ -1396,6 +1396,96 @@ const CATALOG = [
     ],
     legs: [],
   }),
+
+  // ==========================================================================
+  // BE — books of prime entry (Layer 2). Registers are DERIVED LISTINGS whose job
+  // is to be reconciled: a VAT return is only checkable if a per-line register
+  // stands behind it, and an aging only means something if it meets its control
+  // account. They post nothing.
+  // ==========================================================================
+  TYPE({
+    type_code: "REG.VAT.SALES",
+    family: "reporting",
+    proves_transaction: 0,
+    short_name: "VAT output register (sales daybook)",
+    purpose: "Per-line listing of output VAT by tax point and category. The population the VAT return declares, reconciled to the 2300 movement.",
+    numbering: "BS-{YYYY}-{MM}",
+    requires_ledger: 0,
+    approval_gate: "accounting",
+    standard_ref: "VAT Dir. Art 226, 250; Dir. 2013/34 Art 6 (registry BE-01)",
+    fields: [
+      { field: "entity", data_type: "string", required: 1 },
+      { field: "vat_id", data_type: "string", required: 1 },
+      { field: "lines", data_type: "array", required: 1, notes: "[{reference, tax_point_date, party, vat_category_code, rate, base_amount, tax_amount}] — tax must equal base x rate per line", standard_ref: "Art 226(7)(16)" },
+      { field: "totals", data_type: "object", required: 1, notes: "{base_amount, tax_amount, gross_amount, line_count}" },
+      { field: "gl_tax_account_code", data_type: "string", required: 1, notes: "2300 for output VAT" },
+      { field: "gl_tax_movement", data_type: "decimal", required: 1, notes: "The 2300 movement for the period; the register must equal it" },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "REG.VAT.PURCHASE",
+    family: "reporting",
+    proves_transaction: 0,
+    short_name: "VAT input register (purchase daybook)",
+    purpose: "Per-line listing of deductible input VAT, including reverse-charge lines. The population the return deducts, reconciled to the 2200 movement.",
+    numbering: "BP-{YYYY}-{MM}",
+    requires_ledger: 0,
+    approval_gate: "accounting",
+    standard_ref: "VAT Dir. Art 178, 250; Dir. 2013/34 Art 6 (registry BE-02)",
+    fields: [
+      { field: "entity", data_type: "string", required: 1 },
+      { field: "vat_id", data_type: "string", required: 1 },
+      { field: "lines", data_type: "array", required: 1, notes: "[{reference, tax_point_date, party, vat_category_code, rate, base_amount, tax_amount, reverse_charge}]" },
+      { field: "totals", data_type: "object", required: 1 },
+      { field: "gl_tax_account_code", data_type: "string", required: 1, notes: "2200 for input VAT" },
+      { field: "gl_tax_movement", data_type: "decimal", required: 1 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "REG.AR.AGING",
+    family: "reporting",
+    proves_transaction: 0,
+    short_name: "AR sub-ledger + aging",
+    purpose: "Customer balances by aging bucket, reconciled to the receivables control account. Makes IFRS 9 provisioning and cash forecasting possible.",
+    numbering: "AR-AGE-{YYYY}-{MM}",
+    requires_ledger: 0,
+    approval_gate: "accounting",
+    standard_ref: "IFRS 9 (ECL); ASC 326; registry BE-09, project rule 4",
+    fields: [
+      { field: "entity", data_type: "string", required: 1 },
+      { field: "as_of_date", data_type: "date", required: 1 },
+      { field: "parties", data_type: "array", required: 1, notes: "[{party, current, d1_30, d31_60, d61_90, d90_plus, total}]" },
+      { field: "totals", data_type: "object", required: 1, notes: "{current, d1_30, d31_60, d61_90, d90_plus, total}" },
+      { field: "control_account_code", data_type: "string", required: 1, notes: "1100 Trade Receivables" },
+      { field: "control_balance", data_type: "decimal", required: 1 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "REG.AP.AGING",
+    family: "reporting",
+    proves_transaction: 0,
+    short_name: "AP sub-ledger + aging",
+    purpose: "Supplier balances by aging bucket, reconciled to the payables control account. The evidence behind payment prioritisation and GRNI clearing.",
+    numbering: "AP-AGE-{YYYY}-{MM}",
+    requires_ledger: 0,
+    approval_gate: "accounting",
+    standard_ref: "IAS 1.60; ASC 405; registry BE-10, project rule 4",
+    fields: [
+      { field: "entity", data_type: "string", required: 1 },
+      { field: "as_of_date", data_type: "date", required: 1 },
+      { field: "parties", data_type: "array", required: 1 },
+      { field: "totals", data_type: "object", required: 1 },
+      { field: "control_account_code", data_type: "string", required: 1, notes: "2000 Trade Payables" },
+      { field: "control_balance", data_type: "decimal", required: 1 },
+    ],
+    legs: [],
+  }),
 ];
 
 module.exports = { CATALOG, CATALOG_VERSION, ACCOUNT_CODES, COMMON };

@@ -16,6 +16,7 @@ const search = require("./search");
 const xdocs = require("./xdocs");
 const registry = require("./registry");
 const statements = require("./statements");
+const registers = require("./registers");
 const audit = require("./audit");
 const pipeline = require("./pipeline");
 const tools = require("./tools");
@@ -87,6 +88,7 @@ module.exports = {
   xdocs,
   registry,
   statements,
+  registers,
   audit,
   pipeline,
   tools,

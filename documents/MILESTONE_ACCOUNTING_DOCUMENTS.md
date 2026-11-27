@@ -86,6 +86,9 @@ discovered during an audit.
 
 ## M5 — Layer 4: financial statements  ✅ done
 
+> Layer-2 registers (BE-01/02/09/10) landed before M6, as the seam fix both M5 and the
+> coverage map called for. See "Layer-2 registers" at the end of this document.
+
 `FS-*` generation from the GL: statement of financial position, P&L/OCI, equity, cash flow,
 notes. Each line traces to the accounts and events that produced it (IAS 1 / 2013/34
 Annex III–VI / ASC 205–235).
@@ -229,3 +232,34 @@ Layer 4: 2 covered / 3 partial / 5 missing (up from 0/0/10).
 `dependencies(4)` still reports **23 upstream gaps** — daybooks, AR/AP sub-ledgers and
 aging among them. That number is the honest caveat on every statement produced today, and
 it is recorded inside each statement rather than in a footnote.
+
+
+---
+
+## Layer-2 registers (BE-01, BE-02, BE-09, BE-10)
+
+The seam M4 exposed: Layer 5 was better covered than the registers feeding it, so a VAT
+return had nothing per-line behind it and an aging did not exist at all.
+
+| Type | Registry | Reconciles to |
+|---|---|---|
+`REG.VAT.SALES` | BE-01 sales daybook / VAT output register | 2300 movement |
+`REG.VAT.PURCHASE` | BE-02 purchase daybook / VAT input register | 2200 movement |
+`REG.AR.AGING` | BE-09 AR sub-ledger + aging | 1100 control account |
+`REG.AP.AGING` | BE-10 AP sub-ledger + aging | 2000 control account |
+
+`documents/registers.js` derives them; `render_register` returns a validated payload.
+
+Rules: `VAT_LINE_TAX_MISMATCH` (tax ≠ base × rate per line, rounded at the minor unit —
+two 33.33 lines total 13.34, not 13.33), `VAT_LINE_MISSING_TAX_POINT`,
+`VAT_LINE_MISSING_CATEGORY`, `VAT_REGISTER_DOES_NOT_RECONCILE`,
+`AGING_BUCKETS_MISMATCH`, `AGING_CONTROL_MISMATCH`, `AGING_TOTAL_MISMATCH`.
+
+Aging buckets are computed from `as_of_date` − `due_date` and are inclusive at the
+boundary (exactly 90 days is `d61_90`, 91 is `d90_plus`). An item with no due date is
+reported as unbucketed, never silently placed in "current".
+
+Coverage after this: **36 covered · 19 partial · 36 missing · 4 n/a · weighted 50.0%**.
+Layer 2 went from 3/5/6 to **7 covered / 5 partial / 2 missing**. The two remaining
+Layer-2 gaps are BE-05 (sales returns register) and BE-15 (tax register), both recorded
+with reasons.

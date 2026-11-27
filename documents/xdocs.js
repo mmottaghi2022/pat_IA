@@ -391,6 +391,22 @@ const TYPE_RULES = {
     statutoryGaps(data, add);
   },
 
+  "REG.VAT.SALES"(data, add) {
+    vatRegister(data, add);
+  },
+
+  "REG.VAT.PURCHASE"(data, add) {
+    vatRegister(data, add);
+  },
+
+  "REG.AR.AGING"(data, add) {
+    agingRegister(data, add);
+  },
+
+  "REG.AP.AGING"(data, add) {
+    agingRegister(data, add);
+  },
+
   "ADOC.RECON.VAT"(data, add) {
     const ret = scaled(data.vat_return_amount);
     const out = scaled(data.gl_2300_movement) ?? 0n;
@@ -426,6 +442,84 @@ function statutoryGaps(data, add) {
 function statutoryComparatives(data, add) {
   if (data.presentation_basis && data.presentation_basis !== "management" && !data.comparative_period) {
     add("COMPARATIVE_MISSING", `a ${data.presentation_basis} statement requires comparative_period (IAS 1.38)`);
+  }
+}
+
+
+/**
+ * A VAT register is only useful if the lines are individually defensible and the
+ * total meets the GL movement it claims to represent. All three checks are
+ * deterministic; a failure means the register cannot back a return.
+ */
+function vatRegister(data, add) {
+  const lines = Array.isArray(data.lines) ? data.lines : [];
+  let bad = 0;
+  let noTaxPoint = 0;
+  let noCategory = 0;
+
+  for (const l of lines) {
+    if (!l) continue;
+    if (!l.tax_point_date) noTaxPoint++;
+    if (!l.vat_category_code) noCategory++;
+    const base = toMinor(l.base_amount);
+    const tax = toMinor(l.tax_amount);
+    if (base == null || tax == null) {
+      bad++;
+      continue;
+    }
+    if (l.rate != null) {
+      const bp = toMinor(l.rate);
+      if (bp != null) {
+        const expected = (base * bp + 5000n) / 10000n;
+        if (expected !== tax) bad++;
+      }
+    }
+  }
+
+  if (noTaxPoint) add("VAT_LINE_MISSING_TAX_POINT", `${noTaxPoint} register line(s) have no tax_point_date (Art 226(7))`);
+  if (noCategory) add("VAT_LINE_MISSING_CATEGORY", `${noCategory} register line(s) have no vat_category_code (Art 226(16))`);
+  if (bad) add("VAT_LINE_TAX_MISMATCH", `${bad} register line(s) where tax != base x rate, or an amount is not a decimal string`);
+
+  const declared = toMinor(data.totals?.tax_amount);
+  const movement = toMinor(data.gl_tax_movement);
+  if (declared != null && movement != null && declared !== movement) {
+    add(
+      "VAT_REGISTER_DOES_NOT_RECONCILE",
+      `register tax ${fromMinor(declared)} != GL movement ${fromMinor(movement)} (difference ${fromMinor(declared - movement)}) — the return cannot rest on this register`
+    );
+  }
+}
+
+/**
+ * An aging is a claim that the sub-ledger equals its control account, by bucket.
+ * Both halves are checked: the buckets must add to the total per party, and the
+ * total must equal the control balance.
+ */
+function agingRegister(data, add) {
+  const parties = Array.isArray(data.parties) ? data.parties : [];
+  const bucketKeys = ["current", "d1_30", "d31_60", "d61_90", "d90_plus"];
+
+  let mismatched = 0;
+  let computed = 0n;
+  for (const p of parties) {
+    if (!p) continue;
+    const sum = bucketKeys.reduce((s, k) => s + (toMinor(p[k]) ?? 0n), 0n);
+    const stated = toMinor(p.total);
+    if (stated != null && sum !== stated) mismatched++;
+    computed += sum;
+  }
+  if (mismatched) add("AGING_BUCKETS_MISMATCH", `${mismatched} party row(s) whose buckets do not sum to the stated total`);
+
+  const control = toMinor(data.control_balance);
+  const declaredTotal = toMinor(data.totals?.total);
+  if (control != null && declaredTotal != null && control !== declaredTotal) {
+    add(
+      "AGING_CONTROL_MISMATCH",
+      `aging total ${fromMinor(declaredTotal)} != control account ${data.control_account_code || "?"} ${fromMinor(control)} (difference ${fromMinor(declaredTotal - control)})`
+    );
+  }
+  if (declaredTotal != null && computed !== declaredTotal && !mismatched) {
+    add("AGING_TOTAL_MISMATCH", `sum of buckets ${fromMinor(computed)} != stated total ${fromMinor(declaredTotal)}`);
   }
 }
 

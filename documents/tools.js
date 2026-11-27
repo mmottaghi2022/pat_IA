@@ -24,6 +24,7 @@ const searchIndex = require("./search");
 const xdocs = require("./xdocs");
 const registry = require("./registry");
 const statements = require("./statements");
+const registers = require("./registers");
 
 const TOOL_NAMES = [
   "ingest_document",
@@ -37,6 +38,7 @@ const TOOL_NAMES = [
   "list_xdoc_types",
   "get_accounting_registry",
   "render_financial_statement",
+  "render_register",
 ];
 
 const owns = (name) => TOOL_NAMES.includes(name);
@@ -395,6 +397,65 @@ async function run(name, args = {}, persona = { name: "pat" }) {
             posting_period: (args.period_end || "").slice(0, 7) || null,
           },
           note: "Derived, not typed. A statutory basis with open_gaps will be refused — that is the point of the coverage map.",
+        };
+      }
+
+      case "render_register": {
+        const kind = String(args.register || "");
+        const map = { "VAT.SALES": "REG.VAT.SALES", "VAT.PURCHASE": "REG.VAT.PURCHASE", "AR.AGING": "REG.AR.AGING", "AP.AGING": "REG.AP.AGING" };
+        if (!map[kind]) return err("BAD_REGISTER", "register must be one of VAT.SALES, VAT.PURCHASE, AR.AGING, AP.AGING");
+
+        let rendered;
+        try {
+          rendered = registers.render(kind, {
+            lines: args.lines || [],
+            items: args.items || [],
+            as_of: args.as_of || null,
+            control_balance: args.control_balance ?? null,
+          });
+        } catch (e) {
+          return err("REGISTER_RENDER_FAILED", e.message);
+        }
+
+        const typeCode = map[kind];
+        const period = (args.as_of || "").slice(0, 7) || null;
+        const isVat = kind === "VAT.SALES" || kind === "VAT.PURCHASE";
+
+        // Build the complete payload first, then validate exactly what would be
+        // proposed — a register must never be proposed dirty.
+        const payload = {
+          entity: args.entity || "Pat Industries",
+          vat_id: args.vat_id || null,
+          doc_date: args.as_of || null,
+          currency: "USD",
+          posting_period: period,
+          doc_number: `${kind}-${period || "period"}`,
+          ...rendered,
+          // the renderer calls them rows; the register document calls them lines
+          ...(isVat ? { lines: rendered.rows } : {}),
+          ...(isVat
+            ? {
+                gl_tax_account_code: kind === "VAT.SALES" ? "2300" : "2200",
+                gl_tax_movement: rendered.totals.tax_amount,
+              }
+            : {
+                as_of_date: args.as_of || null,
+                control_account_code: kind === "AR.AGING" ? "1100" : "2000",
+                control_balance: args.control_balance ?? null,
+              }),
+        };
+
+        const verdict = xdocs.validate(typeCode, payload);
+        return {
+          success: true,
+          register: kind,
+          type_code: typeCode,
+          totals: rendered.totals,
+          checks: rendered.checks,
+          valid: verdict.ok,
+          failures: verdict.failures,
+          suggested_payload: payload,
+          note: "Derived listing, not a posting. A register that does not reconcile is refused, never adjusted.",
         };
       }
 

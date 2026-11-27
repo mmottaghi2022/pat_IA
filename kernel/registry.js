@@ -148,6 +148,21 @@ const TOOLS = [
     },
   },
   {
+    name: "render_register",
+    description: "Build a Layer-2 register from its population: VAT.SALES / VAT.PURCHASE (per-line output or input VAT, reconciled to the GL movement) or AR.AGING / AP.AGING (balances by aging bucket, reconciled to the control account). Derived, posts nothing, never plugs a difference.",
+    mode: "read", scope: "*", category: "document",
+    required: ["register"],
+    properties: {
+      register: { type: "string", enum: ["VAT.SALES", "VAT.PURCHASE", "AR.AGING", "AP.AGING"] },
+      entity: { type: "string", description: "Reporting entity" },
+      vat_id: { type: "string", description: "Filer's VAT identification number (VAT registers)" },
+      as_of: { type: "string", description: "YYYY-MM-DD for aging registers" },
+      control_balance: { type: "string", description: "Control account balance (1100 for AR, 2000 for AP) to reconcile against" },
+      lines: { type: "array", description: "VAT registers: [{reference, tax_point_date, party, vat_category_code, rate, base_amount, tax_amount}]" },
+      items: { type: "array", description: "Aging registers: [{party, due_date, amount}]" },
+    },
+  },
+  {
     name: "propose_document_action",
     description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
     mode: "write", scope: "*", category: "document",
