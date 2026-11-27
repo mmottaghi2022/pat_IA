@@ -24,8 +24,23 @@ documents (evidence, pages)  →    Xdoc (typed, validated)     →    ledger.en
 | `accounting` (Adoc) | **proves** a transaction | yes (except reconciliation) | supplier invoice, payment, credit note, journal entry |
 | `warehouse` (wrdoc) | **describes** a movement | yes (except transfers) | goods receipt, issue to production, shipment, stock adjustment |
 | `operations` (Xdoc) | **commits** or approves | no | purchase order, object approval, contract |
+| `tax` (taxdoc) | **declares** a population to an authority | yes, tax balances only | VAT return, ESL, Intrastat, WHT, 1099/941, CbCR, DAC6, GIR, audit file |
 
-## The system defaults (18)
+### The taxdoc invariant (TAX-1)
+
+A taxdoc is not a transaction: it declares something to an authority about a population
+that Adoc/wrdoc documents **already produced**. Its numbers must equal a ledger extract,
+not create new economics — so `validate()` refuses any taxdoc leg that targets a P&L
+account. A taxdoc may post only to the tax clearing accounts **2200, 2300, 2400, 2420**;
+it may net, reclassify and settle tax balances, never recognise revenue, cost, expense or
+inventory. Corollaries: every taxdoc names its population (`ledger_extract_hash` +
+`population_count`); an amended return is a new document with `supersedes_doc_id` and
+deltas (TAX-3); a declaration that moves no tax balance posts nothing (TAX-4 — ESL,
+Intrastat, CbCR, DAC6, GIR, audit file); duty and import VAT enter through
+`ADOC.CUSTOMS.IMPORT`, because duty is inventory cost (TAX-5). Full specification:
+`documents/ACCOUNTING_DOCUMENTS_REGISTRY.md` part 10.
+
+## The system defaults (30)
 
 ### Adoc — accounting
 
@@ -51,6 +66,23 @@ documents (evidence, pages)  →    Xdoc (typed, validated)     →    ledger.en
 `WRDOC.SHIP` | goods out to a customer | Dr 5000 COGS / Cr 1220 | `ADOC.SAL.INVOICE` (automatic) | — |
 `WRDOC.TRANSFER` | stock moved between warehouses | **none** — location ≠ value | — | — |
 `WRDOC.ADJUST` | count variance / shrinkage / scrap | Dr 5100 / Cr 1200 | — | — |
+
+### taxdoc — tax declarations
+
+| Type | Declares | Ledger | Standard |
+|---|---|---|---|
+`TAXDOC.VAT.RETURN` | output vs deductible input tax, payable or reclaimable | Dr 2300 / Cr 2200 / Cr 2400 | VAT Dir. Art 250, 252 |
+`TAXDOC.VAT.OSS` | VAT due per Member State of consumption | Dr 2300 / Cr 2400 | Art 369g |
+`TAXDOC.VAT.ESL` | intra-Community supplies per customer | none | Art 262–264 |
+`TAXDOC.INTRASTAT` | dispatches/arrivals by CN8 and partner | none | Reg. 2019/2152 |
+`TAXDOC.WHT.DECLARATION` | withheld tax reclassified to a liability | Dr 2000 / Cr 2420 | national WHT; IRC 1441/1446 |
+`TAXDOC.US.INFO_RETURN` | 1099 / 1042-S per recipient | none | IRC 6041, 6050W, 1441 |
+`TAXDOC.US.PAYROLL.RETURN` | 941 / 940 / 945 | none | IRC 31, 3301, 3402 |
+`TAXDOC.US.INCOME.RETURN` | 1120 / 1120-S / 1065 filed position | none | IRC 6012, 6031, 6037 |
+`TAXDOC.CBCR.FILING` | group data per jurisdiction | none | Dir. 2016/881 |
+`TAXDOC.DAC6.DISCLOSURE` | reportable cross-border arrangement | none | Dir. 2018/822 |
+`TAXDOC.PILLAR2.GIR` | GloBE top-up tax per jurisdiction | none | Dir. 2022/2523 |
+`TAXDOC.AUDIT.FILE` | SAF-T / FEC / GoBD export, hashed | none | OECD SAF-T; GoBD |
 
 ### Xdoc — operations
 

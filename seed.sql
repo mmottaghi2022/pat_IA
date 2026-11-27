@@ -24,6 +24,10 @@ INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VA
   -- balance-sheet accounts, never expense. Referenced by ADOC.PUR.INVOICE legs.
   ('2200', 'Input Tax Receivable (VAT)',           4, 'asset',     'debit'),
   ('2300', 'Output Tax Payable (VAT)',             4, 'liability', 'credit'),
+  -- Added with the taxdoc family (migrations/004_taxdocs.sql): tax settlement
+  -- control accounts. A taxdoc may touch only these plus 2200/2300 (TAX-1).
+  ('2400', 'VAT Payable / (Receivable)',           4, 'liability', 'credit'),
+  ('2420', 'Withholding Tax Payable',              4, 'liability', 'credit'),
   ('3000', 'Retained Earnings',                   4, 'equity',    'credit'),
   ('3900', 'Revaluation Reserve',                 4, 'equity',    'credit'),
   ('4000', 'Product Sales',                       4, 'revenue',   'credit'),

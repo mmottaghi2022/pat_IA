@@ -9,7 +9,7 @@
 --                 in `documents`, addressable per object via owner_type/owner_id.
 --
 --   Xdocs       = INTERNAL DOCUMENTS. The typed business event a source document
---                 proves or describes. Three families:
+--                 proves or describes. Four families (tax added by 004):
 --                   Adoc  — accounting: proves a transaction (invoice, payment,
 --                           credit note, journal entry, bank reconciliation)
 --                   wrdoc — warehouse: describes a movement (receipt, issue,
@@ -17,6 +17,8 @@
 --                   Xdoc  — operations: commitments and approvals that move no
 --                           money and no stock yet (purchase order, object
 --                           approval, contract)
+--                   taxdoc— tax: declarations to an authority about a population
+--                           that Adoc/wrdoc already produced (see 004_taxdocs)
 --
 -- Every Xdoc type is a SYSTEM DEFAULT: seeded from the catalog below, versioned,
 -- and bound to the workflow that already exists for it (skills.skill_id) plus the

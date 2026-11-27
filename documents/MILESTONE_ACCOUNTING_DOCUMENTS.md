@@ -1,0 +1,99 @@
+# Milestone — Accounting Documents Registry
+
+Source of truth: `documents/ACCOUNTING_DOCUMENTS_REGISTRY.md` (v1.1, owner `cons_acc`).
+That registry defines ~100 documents across six layers (SD evidence, BE prime entry,
+GL ledger/control, FS statements, TX filings, RT retention) with field-level legal basis.
+
+This milestone is how we get from the 18 placeholder Xdocs to a book that can actually
+produce and receive statutory documents — without re-keying anything.
+
+**Cardinal rule carried from the registry:** a Layer-5 filing must be *derivable* from
+Layer 2–3 records. Any tax figure that cannot be traced to a `BE-*`/`GL-*` record is a
+defect, not a workaround.
+
+---
+
+## M1 — `taxdoc` family (implemented in this change)
+
+**Why first:** the registry's §7 lists the VAT return as blocker #1 — without it the return
+is an off-system spreadsheet and GL-06 reconciliation is impossible.
+
+| Deliverable | Detail |
+|---|---|
+| Fourth family | `family: 'tax'` added to the catalog CHECK via `migrations/004_taxdocs.sql` |
+| 12 types | VAT return, OSS, ESL, Intrastat, WHT, US info return, US payroll, US income, CbCR, DAC6, Pillar Two GIR, audit file |
+| TAX-1…TAX-5 invariants | A taxdoc may never touch a P&L account (only 2200/2300/2400/2420); it names its population; it never rewrites history; a declaration that moves no tax balance posts nothing; duty/import VAT enters via `ADOC.CUSTOMS.IMPORT`, not taxdoc |
+| Period lock | `period_locks` in `pat.db`: a return can only be filed against a locked period whose `extract_hash` matches |
+| Deterministic rules | `TAXDOC_PNL_LEG`, `PERIOD_NOT_LOCKED`, `EXTRACT_HASH_MISMATCH`, `AMENDED_WITHOUT_ORIGINAL`, `PAYABLE_AND_RECEIVABLE`, `RETURN_DOES_NOT_BALANCE`, `ESL_LINE_WITHOUT_VAT_ID`, `INTRASTAT_CN_NOT_8`, `INFO_RETURN_TIN_MISSING`, `TAXDOC_FX` |
+| Chart of accounts | `2400 VAT Payable/(Receivable)`, `2420 Withholding Tax Payable` |
+
+**Exit criteria (from §10.9):** 004 applies cleanly on a fresh DB *and* an existing one;
+`xdocs.list({family:'tax'}).length === 12`, total 30, other counts unchanged; TAX-1 guard
+plus the nil/amended cases enforced; negative `TAXDOC_PNL_LEG` test passes; docs updated.
+
+**Deliberately not in M1:** customs, BOI, tax computation, national VAT box models,
+ESL retirement under ViDA (§10.8).
+
+---
+
+## M2 — Fix the field-level defects in the existing 18
+
+The registry §7 is blunt about these, and they are cheap now / expensive later:
+
+* `COMMON` has `doc_date` but **no `tax_point_date`** (VAT Dir. Art 226(7)) and no
+  `posting_period` split — the tax point, not the invoice date, drives the period.
+* `currency` is required but there is **no FX rate + rate date** (IAS 21.21), so a
+  multi-currency posting is unverifiable.
+* No `document_hash`, `reverses_id`, `approved_by` on the envelope → the immutability rule
+  is unenforceable at the document layer.
+* `reference` is optional free text; VAT requires the sequential unique number, and a
+  correction requires the corrected invoice number **as a structured field**.
+* `ADOC.SAL.INVOICE` is under-specified for Art 226: quantity/nature, discounts per line,
+  VAT category codes, exemption reason, ViDA 226(16)(17).
+
+**Exit:** every Adoc carries tax point + FX + hash + reversal linkage; validation refuses a
+correction without `corrects_invoice_id`.
+
+## M3 — The missing statutory types (blockers, in the registry's priority order)
+
+1. `ADOC.CUSTOMS.IMPORT` — import VAT receivable + capitalisable duty (IAS 2.11)
+2. `ADOC.PAY.ROLL` + employee master (payroll is entirely absent today)
+3. `ADOC.FA.*` — capitalisation, depreciation run, disposal, impairment (IAS 16)
+4. `ADOC.REV.CONTRACT` — IFRS 15 contract asset/liability roll-forward
+5. `ADOC.LEASE.*` — IFRS 16 / ASC 842
+6. `ADOC.FX.REVAL` — per monetary item, producing 7100
+7. `ADOC.WHT` — withholding (pairs with `TAXDOC.WHT.DECLARATION`)
+8. `ADOC.INTERCO.*` — intercompany invoice/recharge/elimination
+9. `ADOC.STOCK.VALUATION` — period-end valuation + NRV write-down
+10. `ADOC.RECON.SUBLEDGER` / `ADOC.RECON.VAT` — gives project rule 4 a document
+
+## M4 — Registry as data
+
+Parse §2's master index into `registry_documents` (id, name, layer, legal basis,
+retention, mapped xdoc_type, coverage status). Today "which documents are missing" is prose
+in §7; after M4 it is a query, and coverage gaps are visible in the dashboard instead of
+discovered during an audit.
+
+## M5 — Layer 4: financial statements
+
+`FS-*` generation from the GL: statement of financial position, P&L/OCI, equity, cash flow,
+notes. Each line traces to the accounts and events that produced it (IAS 1 / 2013/34
+Annex III–VI / ASC 205–235).
+
+## M6 — Layer 6: retention and audit trail
+
+Immutability enforcement at the document layer, retention schedule per `RT-*`, period
+freeze, machine-readable audit export (SAF-T / FEC / GoBD) — the `TAXDOC.AUDIT.FILE` type
+already records that an export happened and what its hash was.
+
+---
+
+## Ordering rule
+
+M1 → M2 → M3 in that order. M3 items each need their own approval because several create
+new accounts (payroll tax payable, income tax payable, deferred tax), and a dead account is
+worse than a missing one — the registry is explicit about that.
+
+M4 can run in parallel with M3 at any time (it is metadata only). M5 is the first phase that
+depends on M3 being materially complete, because a balance sheet is a claim about the
+completeness of everything before it.

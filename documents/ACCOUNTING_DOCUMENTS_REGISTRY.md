@@ -885,3 +885,647 @@ entity cannot operate without, and every one of them is fully specified above:
 
 *End of registry v1.0. Owner: `cons_acc`. Any change to §7 must be reviewed against the
 ledger rules 1–5 before implementation.*
+
+---
+
+# PART 10 — `taxdoc`: the fourth Xdoc family (implementation spec)
+
+**Added:** v1.1 · 2026-11-27 · for the `codewriter` agent to apply.
+This section closes §7 items 1–3 and adds the tax family the system is missing.
+It is written to be applied mechanically; file paths, SQL and JS are exact.
+
+## 10.1 Why a fourth family, and the invariant that makes it safe
+
+Adoc proves a transaction, wrdoc describes a movement, Xdoc commits. A tax document is
+neither: it is a **declaration made to an authority about a population that other documents
+already produced**. Its numbers must equal a ledger extract, not create new economics.
+
+So the family carries one hard invariant, and it is the only thing that keeps the chart of
+accounts honest:
+
+> **INVARIANT TAX-1 — a `taxdoc` may never touch a P&L account.**
+> A taxdoc may post only to tax clearing accounts (`2200`, `2300`, `2400`, `2420`).
+> It may net, reclassify and settle tax balances produced by Adoc/wrdoc events.
+> It may never recognise revenue, cost, expense, or inventory.
+
+Corollaries (enforce these in `validate()`, see §10.6):
+
+- **TAX-2 — every taxdoc names its population.** `ledger_extract_hash` + `population_count`
+  are required, so "the return equals the books" is provable, not asserted.
+- **TAX-3 — a taxdoc never rewrites history.** An amended return is a *new* taxdoc with
+  `supersedes_doc_id` set and **delta** amounts; it does not edit or repost the original.
+- **TAX-4 — a declaration posts nothing unless it moves a tax balance.** ESL, Intrastat,
+  CbCR, DAC6, GIR, SAF-T/FEC and information returns are `requires_ledger: 0`.
+- **TAX-5 — inputs that are costs enter through Adoc, never through taxdoc.** Customs duty
+  and import VAT on goods are `ADOC.CUSTOMS.IMPORT` (§7 item 10), because duty is
+  capitalisable inventory cost (IAS 2.11) and import VAT is a receivable — that is
+  transaction accounting, not a filing.
+
+## 10.2 The family at a glance (12 types)
+
+| # | Type | Pri | Posts | Ledger effect | Filing obligation |
+|---|---|---|---|---|---|
+| 1 | `TAXDOC.VAT.RETURN` | P1 | **yes** | net `2300`/`2200` → `2400` | EU VAT return, Art 250 |
+| 2 | `TAXDOC.VAT.OSS` | P1 | **yes** | `2300` → `2400` | OSS/IOSS, Art 369g |
+| 3 | `TAXDOC.VAT.ESL` | P1 | no | — | Recapitulative statement, Art 262–264 |
+| 4 | `TAXDOC.INTRASTAT` | P1 | no | — | Reg. 2019/2152 / 2020/1197 |
+| 5 | `TAXDOC.WHT.DECLARATION` | P2 | **yes** | `2000` → `2420` | national WHT, US 1042/945 |
+| 6 | `TAXDOC.US.INFO_RETURN` | P1 | no | — | 1099-NEC/MISC/K, 1042-S, 1096 |
+| 7 | `TAXDOC.US.PAYROLL.RETURN` | P1 | no | — | 941, 940, 945 |
+| 8 | `TAXDOC.US.INCOME.RETURN` | P2 | no | — | 1120, 1120-S, 1065 |
+| 9 | `TAXDOC.CBCR.FILING` | P2 | no | — | Dir. 2016/881 Annex III |
+| 10 | `TAXDOC.DAC6.DISCLOSURE` | P2 | no | — | Dir. 2018/822 Art 8ab(14) |
+| 11 | `TAXDOC.PILLAR2.GIR` | P3 | no | — | Dir. 2022/2523 Art 44 |
+| 12 | `TAXDOC.AUDIT.FILE` | P1 | no | — | SAF-T / FEC / GoBD export |
+
+P1 = needed for the first real filing cycle · P2 = next · P3 = when group size triggers it.
+
+## 10.3 New chart-of-accounts rows (required — legs reference them)
+
+Only two accounts are added now. `2430 Income tax payable` and `2440 Payroll tax payable`
+are **deliberately not added yet**: their posting types (tax provision journal, payroll
+journal) do not exist, and a dead account is worse than a missing one.
+
+`seed.sql` — add inside the existing `INSERT INTO ledger.accounts` block, after `2300`:
+
+```sql
+  -- Added with the taxdoc family (migrations/004_taxdocs.sql): tax settlement
+  -- control accounts. A taxdoc may touch only these plus 2200/2300 (TAX-1).
+  ('2400', 'VAT Payable / (Receivable)',           4, 'liability', 'credit'),
+  ('2420', 'Withholding Tax Payable',              4, 'liability', 'credit'),
+```
+
+`documents/xdoc-catalog.js` — add to `ACCOUNT_CODES`:
+
+```js
+  "2400": "VAT Payable / (Receivable)",
+  "2420": "Withholding Tax Payable",
+```
+
+`tests/xdocs.test.js:64` asserts every leg code appears in `seed.sql` as `('CODE'` — these
+two rows satisfy it. `2400` carries a debit balance when the return is reclaimable; that is
+normal for a settlement control account and does **not** change the account type.
+
+## 10.4 Migration `migrations/004_taxdocs.sql`
+
+SQLite cannot alter a `CHECK`; the table must be rebuilt. Two traps specific to this
+repo, both handled below:
+
+1. `migrations/index.js` runs each file inside `pat.transaction(...)`, so
+   `PRAGMA foreign_keys = OFF` inside the file is **silently ignored**. The usual SQLite
+   12-step rebuild recipe therefore does not apply as written.
+2. better-sqlite3 enables foreign keys by default, so `DROP TABLE xdoc_types` performs an
+   implicit `DELETE FROM` that fires `ON DELETE CASCADE` on `xdoc_fields` / `xdoc_legs`.
+   `documents/index.js` re-seeds system defaults afterwards, but `seed()` deliberately
+   **skips** types a human edited (`is_system_default = 0` or `status != 'approved'`) — so
+   a cascade would silently destroy custom types' fields and legs.
+
+Hence: copy the children to temp tables first, restore them at the end. No PRAGMA needed,
+no data loss, works inside the runner's transaction.
+
+```sql
+-- ============================================================================
+-- 004_taxdocs.sql — add the `tax` family to the Xdoc catalog.
+--
+-- A taxdoc declares something to an authority about a population that Adoc/wrdoc
+-- documents already produced. INVARIANT TAX-1: a taxdoc may only post to tax
+-- clearing accounts (2200, 2300, 2400, 2420) — never to a P&L account.
+--
+-- The children are copied aside because dropping the parent fires ON DELETE
+-- CASCADE under better-sqlite3's default foreign_keys=ON, and seed() does not
+-- rebuild types a human has edited.
+-- ============================================================================
+
+CREATE TEMP TABLE _f AS SELECT * FROM xdoc_fields;
+CREATE TEMP TABLE _l AS SELECT * FROM xdoc_legs;
+
+CREATE TABLE xdoc_types_new (
+  type_code          TEXT PRIMARY KEY,
+  family             TEXT NOT NULL CHECK (family IN ('accounting','warehouse','operations','tax')),
+  short_name         TEXT NOT NULL,
+  purpose            TEXT NOT NULL,
+  proves_transaction INTEGER NOT NULL DEFAULT 0,
+  requires_ledger    INTEGER NOT NULL DEFAULT 1,
+  numbering          TEXT,
+  movement_type      TEXT,
+  movement_context   TEXT,
+  next_move_type     TEXT,
+  next_move_trigger  TEXT CHECK (next_move_trigger IN ('automatic','awaiting_external','hil_required','none')),
+  approval_gate      TEXT NOT NULL DEFAULT 'accounting' CHECK (approval_gate IN ('hil','accounting','ceo','none')),
+  workflow_skill_id  TEXT,
+  workflow_step      TEXT,
+  standard_ref       TEXT,
+  catalog_version    INTEGER NOT NULL DEFAULT 1,
+  is_system_default  INTEGER NOT NULL DEFAULT 1,
+  status             TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('approved','proposed','deprecated')),
+  created_at         TEXT DEFAULT (datetime('now')),
+  updated_at         TEXT DEFAULT (datetime('now'))
+);
+
+INSERT INTO xdoc_types_new SELECT * FROM xdoc_types;
+DROP TABLE xdoc_types;
+ALTER TABLE xdoc_types_new RENAME TO xdoc_types;
+
+-- Restore children whatever the cascade did (idempotent: DELETE then copy back).
+DELETE FROM xdoc_fields;
+INSERT INTO xdoc_fields SELECT * FROM _f;
+DELETE FROM xdoc_legs;
+INSERT INTO xdoc_legs SELECT * FROM _l;
+
+DROP TABLE _f;
+DROP TABLE _l;
+
+CREATE INDEX IF NOT EXISTS idx_xdoc_types_family ON xdoc_types(family);
+```
+
+`migrations/index.js` runs files in lexical order — 004 lands after 003. `INSERT INTO
+xdoc_types_new SELECT *` relies on column order, which this rebuild preserves exactly; if
+anyone later adds a column to `xdoc_types`, they must write an explicit column list instead.
+Verification after migrating: `SELECT count(*) FROM xdoc_fields;` and `... xdoc_legs;` must
+be unchanged from before (`xdoc_fields` currently holds 4 envelope fields × 18 types plus
+type-specific fields).
+
+## 10.5 Catalog entries — paste into `documents/xdoc-catalog.js`
+
+Add a new section **after** the `XDOC.*` block and before the closing `];`:
+
+```js
+  // ==========================================================================
+  // taxdoc — tax documents: these DECLARE to an authority a population that
+  // Adoc/wrdoc already produced. INVARIANT TAX-1: legs may reference ONLY the
+  // tax clearing accounts 2200 / 2300 / 2400 / 2420 — never a P&L account.
+  // A declaration that moves no tax balance is requires_ledger: 0.
+  // ==========================================================================
+  TYPE({
+    type_code: "TAXDOC.VAT.RETURN",
+    family: "tax",
+    short_name: "VAT return",
+    purpose: "Periodic VAT declaration: nets output tax against deductible input tax and establishes the VAT payable to (or reclaimable from) the authority.",
+    numbering: "VAT-{YYYY}-{MM}",
+    requires_ledger: 1,
+    next_move_type: "ADOC.PAY.OUT",
+    next_move_trigger: "hil_required",
+    approval_gate: "hil",
+    standard_ref: "Dir. 2006/112/EC Art 250, 252; national VAT return",
+    fields: [
+      { field: "tax_jurisdiction", data_type: "string", required: 1, notes: "ISO 3166-1 alpha-2 of the filing country", standard_ref: "Art 250" },
+      { field: "vat_id", data_type: "string", required: 1, notes: "Filer's VAT identification number", standard_ref: "Art 214, 250" },
+      { field: "period_key", data_type: "string", required: 1, notes: "YYYY-MM for monthly/bi-monthly, YYYY-Qn for quarterly", standard_ref: "Art 252" },
+      { field: "period_start", data_type: "date", required: 1 },
+      { field: "period_end", data_type: "date", required: 1 },
+      { field: "return_type", data_type: "enum", required: 1, enum_values: ["standard", "amended", "annual", "nil"] },
+      { field: "output_tax_declared", data_type: "decimal", required: 1, notes: "Total output tax declared for the period, net of credit notes and including any prior-period adjustment; must equal the 2300 movement", standard_ref: "Art 250" },
+      { field: "input_tax_deductible", data_type: "decimal", required: 1, notes: "Total deductible input tax incl. import VAT; must equal the 2200 movement", standard_ref: "Art 250, 178" },
+      { field: "partial_exemption_pct", data_type: "decimal", required: 0, notes: "Pro-rata coefficient where deduction is partial", standard_ref: "Art 173-175" },
+      { field: "vat_payable", data_type: "decimal", required: 0, notes: "output - input when positive", standard_ref: "Art 250" },
+      { field: "vat_receivable", data_type: "decimal", required: 0, notes: "input - output when positive (credit carried forward)", standard_ref: "Art 250" },
+      { field: "due_date", data_type: "date", required: 1, standard_ref: "Art 252 (<= 2 months after period end)" },
+      { field: "filing_reference", data_type: "string", required: 0, notes: "Authority acknowledgement / submission id; required before status=filed" },
+      { field: "supersedes_doc_id", data_type: "string", required: 0, notes: "Amended returns: the doc being corrected (post deltas only)", standard_ref: "TAX-3" },
+      { field: "ledger_extract_hash", data_type: "string", required: 1, notes: "Hash of the GL extract the figures came from", standard_ref: "TAX-2" },
+      { field: "population_count", data_type: "integer", required: 1, notes: "Number of Adoc/wrdoc events in the extract", standard_ref: "TAX-2" },
+    ],
+    legs: [
+      { leg_no: 1, side: "debit", account_code: "2300", amount_expr: "output_tax_declared" },
+      { leg_no: 2, side: "credit", account_code: "2200", amount_expr: "input_tax_deductible" },
+      { leg_no: 3, side: "credit", account_code: "2400", amount_expr: "vat_payable", condition: "vat_payable>0" },
+      { leg_no: 4, side: "debit", account_code: "2400", amount_expr: "vat_receivable", condition: "vat_receivable>0" },
+    ],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.VAT.OSS",
+    family: "tax",
+    short_name: "OSS / IOSS return",
+    purpose: "One-stop-shop declaration of VAT due per Member State of consumption on distance sales of goods and services.",
+    numbering: "OSS-{YYYY}-{Qn}",
+    requires_ledger: 1,
+    next_move_type: "ADOC.PAY.OUT",
+    next_move_trigger: "hil_required",
+    approval_gate: "hil",
+    standard_ref: "Dir. 2006/112/EC Art 369g",
+    fields: [
+      { field: "scheme", data_type: "enum", required: 1, enum_values: ["union", "non_union", "ioss"] },
+      { field: "vat_id", data_type: "string", required: 1, notes: "Registration in the Member State of identification", standard_ref: "Art 369d" },
+      { field: "member_state_of_identification", data_type: "string", required: 1 },
+      { field: "period_key", data_type: "string", required: 1 },
+      { field: "lines", data_type: "array", required: 1, notes: "[{member_state_of_consumption, goods_value, services_value, vat_rate, vat_due, dispatch_member_state?, dispatch_vat_id?}]", standard_ref: "Art 369g(1)-(2)" },
+      { field: "total_vat_due", data_type: "decimal", required: 1 },
+      { field: "output_tax_declared", data_type: "decimal", required: 1, notes: "Must equal total_vat_due; source figure inside 2300", standard_ref: "Art 369g" },
+      { field: "due_date", data_type: "date", required: 1 },
+      { field: "filing_reference", data_type: "string", required: 0 },
+      { field: "ledger_extract_hash", data_type: "string", required: 1, standard_ref: "TAX-2" },
+      { field: "population_count", data_type: "integer", required: 1 },
+    ],
+    legs: [
+      { leg_no: 1, side: "debit", account_code: "2300", amount_expr: "output_tax_declared" },
+      { leg_no: 2, side: "credit", account_code: "2400", amount_expr: "output_tax_declared" },
+    ],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.VAT.ESL",
+    family: "tax",
+    short_name: "EC Sales List / recapitulative statement",
+    purpose: "Per-customer declaration of intra-Community supplies of goods and services. Retires when ViDA digital reporting applies (Art 271a/271b).",
+    numbering: "ESL-{YYYY}-{MM}",
+    requires_ledger: 0,
+    next_move_type: null,
+    next_move_trigger: "none",
+    approval_gate: "hil",
+    standard_ref: "Dir. 2006/112/EC Art 262-264 (abolished by Dir. (EU) 2025/516 from the DMR start date)",
+    fields: [
+      { field: "vat_id", data_type: "string", required: 1, notes: "Filer's VAT ID in the Member State of filing", standard_ref: "Art 264(1)(a)" },
+      { field: "period_key", data_type: "string", required: 1 },
+      { field: "lines", data_type: "array", required: 1, notes: "[{customer_vat_id, customer_country, goods_value, services_value, transfer_value, adjustment_amount}]", standard_ref: "Art 264(1)(b)-(f)" },
+      { field: "total_goods_value", data_type: "decimal", required: 1, standard_ref: "Art 264(1)(d)" },
+      { field: "total_services_value", data_type: "decimal", required: 1, standard_ref: "Art 264(1)(d)" },
+      { field: "due_date", data_type: "date", required: 1, notes: "Monthly, <= 1 month after period end (quarterly option <= EUR 50 000 goods)", standard_ref: "Art 263" },
+      { field: "filing_reference", data_type: "string", required: 0 },
+      { field: "ledger_extract_hash", data_type: "string", required: 1, standard_ref: "TAX-2" },
+      { field: "population_count", data_type: "integer", required: 1 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.INTRASTAT",
+    family: "tax",
+    short_name: "Intrastat declaration",
+    purpose: "Statistical declaration of intra-EU dispatches and arrivals of goods by commodity and partner Member State.",
+    numbering: "INTRA-{YYYY}-{MM}",
+    requires_ledger: 0,
+    next_move_type: null,
+    next_move_trigger: "none",
+    approval_gate: "hil",
+    standard_ref: "Reg. (EU) 2019/2152; Impl. Reg. (EU) 2020/1197 Annex V Tables 34-35",
+    fields: [
+      { field: "flow", data_type: "enum", required: 1, enum_values: ["arrivals", "dispatches"] },
+      { field: "period_key", data_type: "string", required: 1 },
+      { field: "vat_id", data_type: "string", required: 1, notes: "Reporting entity identifier", standard_ref: "2020/1197 Annex V" },
+      { field: "lines", data_type: "array", required: 1, notes: "[{commodity_code (CN8), partner_member_state, country_of_origin, nature_of_transaction, mode_of_transport?, net_mass_kg, supplementary_units?, statistical_value, invoice_value, delivery_terms}]", standard_ref: "Annex V Table 34 breakdowns" },
+      { field: "total_statistical_value", data_type: "decimal", required: 1 },
+      { field: "due_date", data_type: "date", required: 1, notes: "National calendar; data transmitted to Eurostat T+70D", standard_ref: "Annex V Table 34" },
+      { field: "filing_reference", data_type: "string", required: 0 },
+      { field: "ledger_extract_hash", data_type: "string", required: 1, standard_ref: "TAX-2" },
+      { field: "population_count", data_type: "integer", required: 1 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.WHT.DECLARATION",
+    family: "tax",
+    short_name: "Withholding tax declaration",
+    purpose: "Reclassifies tax withheld from a payment out of trade payables into the withholding-tax liability, and declares it to the authority.",
+    numbering: "WHT-{YYYY}-{MM}",
+    requires_ledger: 1,
+    next_move_type: "ADOC.PAY.OUT",
+    next_move_trigger: "hil_required",
+    approval_gate: "hil",
+    standard_ref: "IRC 1441/1446 (US); national WHT regimes; Dir. 2011/96/EU and treaty rates",
+    fields: [
+      { field: "tax_jurisdiction", data_type: "string", required: 1 },
+      { field: "tax_id", data_type: "string", required: 1, notes: "Withholding agent's tax identification number" },
+      { field: "regime", data_type: "enum", required: 1, enum_values: ["domestic", "treaty", "eu_parent_subsidiary", "eu_interest_royalty", "us_chapter3", "us_chapter4"] },
+      { field: "period_key", data_type: "string", required: 1 },
+      { field: "wht_base", data_type: "decimal", required: 1, notes: "Gross amount subject to withholding" },
+      { field: "wht_rate", data_type: "decimal", required: 1, notes: "Percentage, e.g. 15.00" },
+      { field: "wht_amount", data_type: "decimal", required: 1 },
+      { field: "beneficiary_count", data_type: "integer", required: 1 },
+      { field: "due_date", data_type: "date", required: 1 },
+      { field: "filing_reference", data_type: "string", required: 0 },
+      { field: "ledger_extract_hash", data_type: "string", required: 1, standard_ref: "TAX-2" },
+      { field: "population_count", data_type: "integer", required: 1 },
+    ],
+    legs: [
+      { leg_no: 1, side: "debit", account_code: "2000", amount_expr: "wht_amount" },
+      { leg_no: 2, side: "credit", account_code: "2420", amount_expr: "wht_amount" },
+    ],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.US.INFO_RETURN",
+    family: "tax",
+    short_name: "US information return",
+    purpose: "One form per recipient: 1099-NEC/MISC/K/INT/DIV/B/R/S or 1042-S, with its federal and state amounts.",
+    numbering: "IR-{YYYY}-{seq}",
+    requires_ledger: 0,
+    next_move_type: null,
+    next_move_trigger: "none",
+    approval_gate: "hil",
+    standard_ref: "IRC 6041, 6041A, 6050W, 6042, 6045, 1441; IRS forms W-9/W-8, 1096",
+    fields: [
+      { field: "form_code", data_type: "enum", required: 1, enum_values: ["1099_NEC", "1099_MISC", "1099_K", "1099_INT", "1099_DIV", "1099_B", "1099_R", "1099_S", "1042_S"] },
+      { field: "tax_year", data_type: "integer", required: 1 },
+      { field: "payer_name", data_type: "string", required: 1 },
+      { field: "payer_tin", data_type: "string", required: 1, notes: "EIN" },
+      { field: "recipient_name", data_type: "string", required: 1 },
+      { field: "recipient_tin", data_type: "string", required: 0, notes: "Absent => backup withholding / 24% WHT path; never silently blank" },
+      { field: "recipient_country", data_type: "string", required: 0 },
+      { field: "account_number", data_type: "string", required: 0 },
+      { field: "reportable_amount", data_type: "decimal", required: 1, notes: "1099-NEC box 1a, 1099-MISC boxes 1-3/5-15 by type, 1099-K gross, 1042-S box 2" },
+      { field: "federal_tax_withheld", data_type: "decimal", required: 0, notes: "1099-NEC box 4, 1042-S box 7a" },
+      { field: "income_code", data_type: "string", required: 0, notes: "1042-S box 1" },
+      { field: "chapter_indicator", data_type: "enum", required: 0, enum_values: ["3", "4"] },
+      { field: "treaty_rate", data_type: "decimal", required: 0 },
+      { field: "state_lines", data_type: "array", required: 0, notes: "[{state, payer_state_no, state_tax_withheld, state_income}]" },
+      { field: "is_correction", data_type: "integer", required: 1, notes: "0 or 1 (corrected return)" },
+      { field: "source_payment_doc_ids", data_type: "array", required: 1, notes: "The ADOC.PAY.OUT events aggregated into this form", standard_ref: "TAX-2" },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.US.PAYROLL.RETURN",
+    family: "tax",
+    short_name: "US payroll return",
+    purpose: "Employer filing of withheld income tax, Social Security and Medicare (941 quarterly, 940 annual FUTA, 945 annual).",
+    numbering: "941-{YYYY}-{Qn}",
+    requires_ledger: 0,
+    next_move_type: null,
+    next_move_trigger: "none",
+    approval_gate: "hil",
+    standard_ref: "IRC 31, 3301, 3402; IRS Forms 941, 940, 945",
+    fields: [
+      { field: "form_code", data_type: "enum", required: 1, enum_values: ["941", "940", "945"] },
+      { field: "tax_year", data_type: "integer", required: 1 },
+      { field: "quarter", data_type: "enum", required: 0, enum_values: ["1", "2", "3", "4", "annual"] },
+      { field: "ein", data_type: "string", required: 1 },
+      { field: "employee_count", data_type: "integer", required: 0 },
+      { field: "taxable_wages", data_type: "decimal", required: 1 },
+      { field: "federal_income_tax_withheld", data_type: "decimal", required: 1 },
+      { field: "ss_wages", data_type: "decimal", required: 0 },
+      { field: "ss_tax", data_type: "decimal", required: 0 },
+      { field: "medicare_wages", data_type: "decimal", required: 0 },
+      { field: "medicare_tax", data_type: "decimal", required: 0 },
+      { field: "total_tax", data_type: "decimal", required: 1 },
+      { field: "deposits", data_type: "decimal", required: 1 },
+      { field: "balance_due", data_type: "decimal", required: 1 },
+      { field: "filing_reference", data_type: "string", required: 0 },
+      { field: "ledger_extract_hash", data_type: "string", required: 1, standard_ref: "TAX-2" },
+      { field: "population_count", data_type: "integer", required: 1 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.US.INCOME.RETURN",
+    family: "tax",
+    short_name: "US income tax return",
+    purpose: "1120 / 1120-S / 1065 declaration. Establishes the return position; the tax liability itself is recognised by a tax-provision journal (ADOC.JRNL.ADJ, reason tax_provision).",
+    numbering: "1120-{YYYY}",
+    requires_ledger: 0,
+    next_move_type: null,
+    next_move_trigger: "none",
+    approval_gate: "hil",
+    standard_ref: "IRC 6012, 6031, 6037; Reg. S-X 210.5; IRC 6001 records",
+    fields: [
+      { field: "form_code", data_type: "enum", required: 1, enum_values: ["1120", "1120_S", "1065"] },
+      { field: "tax_year", data_type: "integer", required: 1 },
+      { field: "ein", data_type: "string", required: 1 },
+      { field: "accounting_method", data_type: "enum", required: 1, enum_values: ["cash", "accrual", "other"] },
+      { field: "gross_receipts", data_type: "decimal", required: 1 },
+      { field: "cogs", data_type: "decimal", required: 0, notes: "Form 1125-A" },
+      { field: "deductions_total", data_type: "decimal", required: 1 },
+      { field: "taxable_income", data_type: "decimal", required: 1 },
+      { field: "total_tax", data_type: "decimal", required: 1 },
+      { field: "payments_and_credits", data_type: "decimal", required: 1 },
+      { field: "balance_due", data_type: "decimal", required: 1 },
+      { field: "provision_journal_ref", data_type: "string", required: 0, notes: "The ADOC.JRNL.ADJ that booked current tax (IAS 12.12 / ASC 740)" },
+      { field: "filed_date", data_type: "date", required: 0 },
+      { field: "filing_reference", data_type: "string", required: 0 },
+      { field: "ledger_extract_hash", data_type: "string", required: 1, standard_ref: "TAX-2" },
+      { field: "population_count", data_type: "integer", required: 1 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.CBCR.FILING",
+    family: "tax",
+    short_name: "Country-by-Country Report",
+    purpose: "MNE group filing per tax jurisdiction. Filed within 12 months of the reporting fiscal year end.",
+    numbering: "CBCR-{YYYY}",
+    requires_ledger: 0,
+    next_move_type: null,
+    next_move_trigger: "none",
+    approval_gate: "hil",
+    standard_ref: "Dir. (EU) 2016/881 Annex III Tables 1-3; OECD CbC XML schema",
+    fields: [
+      { field: "reporting_fiscal_year", data_type: "integer", required: 1 },
+      { field: "mne_group_name", data_type: "string", required: 1 },
+      { field: "ultimate_parent_jurisdiction", data_type: "string", required: 1 },
+      { field: "filing_role", data_type: "enum", required: 1, enum_values: ["ultimate_parent", "surrogate", "local"] },
+      { field: "table1_jurisdictions", data_type: "array", required: 1, notes: "[{jurisdiction, revenues_unrelated, revenues_related, revenues_total, profit_before_tax, tax_paid_cash, tax_accrued_current, stated_capital, accumulated_earnings, employees, tangible_assets, data_source}]", standard_ref: "Annex III Table 1" },
+      { field: "table2_entities", data_type: "array", required: 1, notes: "[{entity_name, jurisdiction, tax_id, main_activity_codes}]", standard_ref: "Annex III Table 2" },
+      { field: "table3_additional_info", data_type: "object", required: 0, standard_ref: "Annex III Table 3" },
+      { field: "xml_payload_ref", data_type: "string", required: 1, notes: "document_id of the submitted XML" },
+      { field: "due_date", data_type: "date", required: 1 },
+      { field: "filing_reference", data_type: "string", required: 0 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.DAC6.DISCLOSURE",
+    family: "tax",
+    short_name: "DAC6 reportable arrangement",
+    purpose: "Disclosure of a cross-border arrangement carrying an Annex IV hallmark.",
+    numbering: "DAC6-{YYYY}-{seq}",
+    requires_ledger: 0,
+    next_move_type: null,
+    next_move_trigger: "none",
+    approval_gate: "hil",
+    standard_ref: "Dir. (EU) 2018/822 Art 8ab(14)(a)-(h), Annex IV",
+    fields: [
+      { field: "arrangement_name", data_type: "string", required: 1 },
+      { field: "hallmark_codes", data_type: "array", required: 1, notes: "Annex IV codes engaged (A/B/C/D/E categories)" },
+      { field: "first_step_date", data_type: "date", required: 1, standard_ref: "Art 8ab(14)(d)" },
+      { field: "national_provisions", data_type: "string", required: 1, standard_ref: "Art 8ab(14)(e)" },
+      { field: "arrangement_value", data_type: "decimal", required: 1, standard_ref: "Art 8ab(14)(f)" },
+      { field: "concerned_member_states", data_type: "array", required: 1, standard_ref: "Art 8ab(14)(g)" },
+      { field: "intermediaries", data_type: "array", required: 1, notes: "[{name, birth_date, birth_place, tax_residence, tin}]", standard_ref: "Art 8ab(14)(a)" },
+      { field: "relevant_taxpayers", data_type: "array", required: 1, standard_ref: "Art 8ab(14)(a)" },
+      { field: "summary", data_type: "string", required: 1, notes: "Abstract description; no trade secrets", standard_ref: "Art 8ab(14)(c)" },
+      { field: "filing_reference", data_type: "string", required: 0 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.PILLAR2.GIR",
+    family: "tax",
+    short_name: "GloBE Information Return",
+    purpose: "Pillar Two top-up tax computation and allocation per jurisdiction.",
+    numbering: "GIR-{YYYY}",
+    requires_ledger: 0,
+    next_move_type: null,
+    next_move_trigger: "none",
+    approval_gate: "hil",
+    standard_ref: "Council Dir. (EU) 2022/2523 Art 44; OECD GloBE Information Return schema",
+    fields: [
+      { field: "reporting_fiscal_year", data_type: "integer", required: 1 },
+      { field: "group_name", data_type: "string", required: 1 },
+      { field: "filing_entity", data_type: "string", required: 1 },
+      { field: "jurisdiction_results", data_type: "array", required: 1, notes: "[{jurisdiction, globe_income, adjusted_covered_taxes, etr, substance_exclusion, top_up_tax}]" },
+      { field: "total_top_up_tax", data_type: "decimal", required: 1 },
+      { field: "safe_harbours", data_type: "array", required: 0 },
+      { field: "xml_payload_ref", data_type: "string", required: 1 },
+      { field: "due_date", data_type: "date", required: 1 },
+      { field: "filing_reference", data_type: "string", required: 0 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "TAXDOC.AUDIT.FILE",
+    family: "tax",
+    short_name: "Tax audit file export",
+    purpose: "Machine-readable extract of the books for an authority: SAF-T, FEC or GoBD. The document is the export, hashed, so a later audit sees exactly what was handed over.",
+    numbering: "SAFT-{YYYY}-{seq}",
+    requires_ledger: 0,
+    next_move_type: null,
+    next_move_trigger: "none",
+    approval_gate: "accounting",
+    standard_ref: "OECD SAF-T; FR LPF Art A47 A-1 (FEC); DE GoBD; Dir. 2006/112/EC Art 247",
+    fields: [
+      { field: "standard", data_type: "enum", required: 1, enum_values: ["oecd_saft", "saft_pt", "saft_pl", "saft_at", "fec_fr", "gobd_de"] },
+      { field: "period_start", data_type: "date", required: 1 },
+      { field: "period_end", data_type: "date", required: 1 },
+      { field: "generated_at", data_type: "date", required: 1 },
+      { field: "file_hash", data_type: "string", required: 1 },
+      { field: "record_count", data_type: "integer", required: 1 },
+      { field: "requested_by", data_type: "string", required: 0, notes: "Authority / auditor reference" },
+    ],
+    legs: [],
+  }),
+```
+
+## 10.6 Code changes the catalog alone does not carry
+
+Four edits outside `xdoc-catalog.js`. Without them the family is cosmetic.
+
+**1. `documents/xdocs.js:26`** — the exported family list must include the new family:
+
+```js
+const FAMILIES = ["accounting", "warehouse", "operations", "tax"];
+```
+
+**2. `documents/xdocs.js` — `validate()`** — add the TAX-1 guard and the nil-return case.
+Insert **immediately before the `return { ok: failures.length === 0, ... }` statement**, i.e.
+*after* the balance `if/else` chain — not before it. The `NO_LEGS` failure is pushed inside
+that chain, so a guard placed earlier cannot remove it.
+
+```js
+  // INVARIANT TAX-1: a taxdoc may only move tax clearing balances. A leg that
+  // touches a P&L account is a modelling error, not a posting.
+  if (type.family === "tax") {
+    const TAX_ACCOUNTS = new Set(["2200", "2300", "2400", "2420"]);
+    for (const leg of legs || []) {
+      if (!TAX_ACCOUNTS.has(leg.account_code)) {
+        failures.push({ code: "TAXDOC_PNL_LEG", message: `${leg.side} ${leg.account_code} — a taxdoc may only post to 2200/2300/2400/2420 (TAX-1)` });
+      }
+    }
+    // A nil return legitimately posts nothing.
+    if (type.type_code === "TAXDOC.VAT.RETURN" && data.return_type === "nil") {
+      for (let i = failures.length - 1; i >= 0; i--) if (failures[i].code === "NO_LEGS") failures.splice(i, 1);
+    }
+    if (type.type_code === "TAXDOC.VAT.RETURN" && data.return_type === "amended" && !data.supersedes_doc_id) {
+      failures.push({ code: "AMENDED_WITHOUT_ORIGINAL", message: "an amended return must name supersedes_doc_id and carry delta amounts (TAX-3)" });
+    }
+  }
+```
+
+**3. Period lock (prerequisite, small).** A taxdoc must not be filed against an open
+period, otherwise the "return equals the books" invariant is unfalsifiable. This control
+table belongs in **SQLite (`pat.db`)** with the rest of the Xdoc machinery — the ledger and
+chart of accounts are in Postgres `ledger` schema, and `extract_hash` is the join between
+the two:
+
+```sql
+CREATE TABLE IF NOT EXISTS period_locks (
+  period_key   TEXT PRIMARY KEY,          -- YYYY-MM
+  locked_at    TEXT DEFAULT (datetime('now')),
+  locked_by    TEXT NOT NULL,
+  extract_hash TEXT NOT NULL              -- hash of the ledger extract at lock time
+);
+```
+
+`TAXDOC.VAT.RETURN.period_key` must exist in `period_locks` before `status = 'filed'`, and
+`ledger_extract_hash` must equal `extract_hash` at that moment. If a later correction is
+needed, it un-locks, posts, re-locks, and the next return is an `amended` delta.
+
+**4. Tests — `tests/xdocs.test.js`** — the hard-coded counts change:
+
+| Assertion | Line | New value |
+|---|---|---|
+| `xdocs.list().length` | 45 | **30** (18 + 12) |
+| `byFamily("accounting").length` | 51 | 9 (unchanged) |
+| `byFamily("warehouse").length` | 52 | 6 (unchanged) |
+| `byFamily("operations").length` | 53 | 3 (unchanged) |
+| add `byFamily("tax").length` | — | **12** |
+
+New fixtures to add (same style as `invoicePayload`):
+
+- `vatReturnPayload` — 2300 movement 1 000.00, 2200 movement 400.00, payable 600.00 →
+  expects legs `debit 2300 1000.00 / credit 2200 400.00 / credit 2400 600.00`, balanced.
+- a reclaimable variant → `debit 2300 400.00 / debit 2400 100.00 / credit 2200 500.00`.
+- an ESL payload asserting `requires_ledger === false` and zero legs.
+- a **negative test**: a taxdoc whose leg target is `4000` must fail with `TAXDOC_PNL_LEG`
+  (this is the test that protects the invariant forever, so write it even if nothing else).
+
+Also update §1 of `documents/XDOCS.md` and the header comment of `migrations/003_xdocs.sql`
+to list four families — the docs are the contract other agents read.
+
+## 10.7 Deterministic validation rules to add (no LLM, per project rule)
+
+| Code | Rule | Blocking? |
+|---|---|---|
+| `TAXDOC_PNL_LEG` | legs ⊆ {2200, 2300, 2400, 2420} | yes |
+| `PERIOD_NOT_LOCKED` | `period_key` present in `ledger.period_locks` | yes (on `filed`) |
+| `EXTRACT_HASH_MISMATCH` | `ledger_extract_hash` ≠ current extract hash | yes |
+| `AMENDED_WITHOUT_ORIGINAL` | `return_type=amended` requires `supersedes_doc_id` | yes |
+| `PAYABLE_AND_RECEIVABLE` | both `vat_payable>0` and `vat_receivable>0` | yes |
+| `RETURN_DOES_NOT_BALANCE` | `output_tax_declared` ≠ `input_tax_deductible` + `vat_payable` − `vat_receivable` | yes |
+| `ESL_LINE_WITHOUT_VAT_ID` | an ESL line with no `customer_vat_id` | yes (Art 264(1)(b)) |
+| `INTRASTAT_CN_NOT_8` | `commodity_code` not 8 digits | yes (2020/1197 Annex V) |
+| `INFO_RETURN_TIN_MISSING` | 1099 without `recipient_tin` and no backup-withholding flag | warn → blocks filing, not creation |
+| `TAXDOC_FX` | taxdoc currency ≠ entity functional currency | yes |
+
+## 10.8 What NOT to build (explicitly out of scope for this change)
+
+- **No customs module inside taxdoc.** Duty/import VAT is `ADOC.CUSTOMS.IMPORT` (IAS 2.11,
+  VAT Dir. Art 178(e)), because it creates inventory cost and a receivable.
+- **No BOI / beneficial-ownership document.** FinCEN's final rule of 2026-08-11 exempts US
+  companies; storing BOI for US entities would be a data-protection liability with no
+  legal basis.
+- **No income-tax computation inside `TAXDOC.US.INCOME.RETURN`.** It records the filed
+  position and links to the provision journal; the computation belongs to the tax
+  workstream (ASC 740 / IAS 12), not to the document layer.
+- **No national VAT-return box model.** `TAXDOC.VAT.RETURN` stores the *economic* figures
+  (Art 250); boxes are a mapping table per country, added when the first country goes live.
+- **No re-implementation of ESL in 2030.** `TAXDOC.VAT.ESL` stays `approved` now; when the
+  ViDA digital reporting requirements start (Art 271a/271b), flip it to `deprecated` and
+  let `TAXDOC.VAT.RETURN` + the DMR transmission carry the data.
+
+## 10.9 Definition of done for the implementing agent
+
+1. `migrations/004_taxdocs.sql` applied; `family='tax'` rows seed without error on a clean DB
+   **and** on a DB that already has the 18 defaults (idempotent `seed()`).
+2. `seed.sql` has `2400` and `2420`; `ACCOUNT_CODES` matches; `tests/xdocs.test.js:59`
+   (every leg account exists in seed.sql) passes.
+3. `xdocs.js` `FAMILIES` includes `tax`; `validate()` enforces TAX-1 and the amended/nil
+   cases; the negative `TAXDOC_PNL_LEG` test exists and passes.
+4. `xdocs.list({ family: "tax" }).length === 12`; total 30; all other counts unchanged.
+5. `documents/tools.js` `list_xdocs` returns tax types with `family: "tax"` (it passes the
+   filter through — no change needed, but verify).
+6. `documents/XDOCS.md` documents four families and the TAX-1 invariant in one paragraph.
+7. A `TAXDOC.VAT.RETURN` for a test period produces a balanced entry
+   `Dr 2300 / Cr 2200 / Cr 2400` and its `next_move` is `ADOC.PAY.OUT` with
+   trigger `hil_required`.
+
+---
+
+*Part 10 added 2026-11-27. Owner: `cons_acc`. TAX-1…TAX-5 are hard constraints — a change
+to any of them is a chart-of-accounts decision, not an engineering one.*

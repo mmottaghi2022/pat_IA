@@ -16,14 +16,14 @@
 // of accounts — never from an LLM.
 // ============================================================================
 
-const { db } = require("./config");
+const { db, getConfig } = require("./config");
 const { CATALOG, CATALOG_VERSION, ACCOUNT_CODES } = require("./xdoc-catalog");
 const { toMinor, fromMinor, SUPPORTED_CURRENCIES } = require("./validate");
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-const FAMILIES = ["accounting", "warehouse", "operations"];
+const FAMILIES = ["accounting", "warehouse", "operations", "tax"];
 
 // --- decimal helpers (no floats anywhere) -----------------------------------
 const DEC_RE = /^-?\d+(\.\d{1,4})?$/;
@@ -57,7 +57,7 @@ function multiply(a, b) {
  * (is_system_default = 0, or status != 'approved') are left alone — the catalog
  * seeds defaults, it does not overwrite decisions.
  */
-function seed(pat = db()) {
+function seed(pat = db(), { families = null } = {}) {
   const exists = pat.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='xdoc_types'").get();
   if (!exists) throw new Error("xdoc_types missing — run migrations first");
 
@@ -91,8 +91,10 @@ function seed(pat = db()) {
   let updated = 0;
   let skipped = 0;
 
+  const wanted = families ? CATALOG.filter((t) => families.includes(t.family)) : CATALOG;
+
   const run = pat.transaction(() => {
-    for (const t of CATALOG) {
+    for (const t of wanted) {
       const row = {
         type_code: t.type_code,
         family: t.family,
@@ -226,6 +228,13 @@ function checkField(def, value) {
   }
 }
 
+/** Tolerant decimal → scaled integer for rule arithmetic inside validate(). */
+function scaled(value) {
+  if (value === undefined || value === null || value === "") return null;
+  return toScaled(value, 2);
+}
+const scoped = (data) => scaled(data.output_tax_declared) != null && scaled(data.input_tax_deductible) != null;
+
 /** Evaluate a leg condition against the payload ("field=value", "field>0", "field"). */
 function conditionHolds(condition, payload) {
   if (!condition) return true;
@@ -343,6 +352,82 @@ function validate(typeCode, payload = {}) {
     }
   }
 
+
+  // ---- tax family invariants (registry §10.1) ----------------------------
+  if (type.family === "tax") {
+    const TAX_ACCOUNTS = new Set(["2200", "2300", "2400", "2420"]);
+    for (const leg of legs || []) {
+      if (!TAX_ACCOUNTS.has(leg.account_code)) {
+        failures.push({
+          code: "TAXDOC_PNL_LEG",
+          message: `${leg.side} ${leg.account_code} — a taxdoc may only post to 2200/2300/2400/2420 (TAX-1)`,
+        });
+      }
+    }
+
+    // A nil return legitimately posts nothing.
+    if (type.type_code === "TAXDOC.VAT.RETURN" && data.return_type === "nil") {
+      for (let i = failures.length - 1; i >= 0; i--) {
+        if (failures[i].code === "NO_LEGS") failures.splice(i, 1);
+      }
+    }
+
+    // TAX-3: an amended return names its original and carries deltas.
+    if (type.type_code === "TAXDOC.VAT.RETURN" && data.return_type === "amended" && !data.supersedes_doc_id) {
+      failures.push({ code: "AMENDED_WITHOUT_ORIGINAL", message: "an amended return must name supersedes_doc_id and carry delta amounts (TAX-3)" });
+    }
+
+    // A return may be payable or reclaimable, never both.
+    if (scaled(data.vat_payable) > 0n && scaled(data.vat_receivable) > 0n) {
+      failures.push({ code: "PAYABLE_AND_RECEIVABLE", message: "vat_payable and vat_receivable cannot both be positive" });
+    }
+
+    // The declaration must reconcile to its own components, not just balance.
+    if (type.type_code === "TAXDOC.VAT.RETURN" && scoped(data)) {
+      const out = scaled(data.output_tax_declared);
+      const inp = scaled(data.input_tax_deductible);
+      const pay = scaled(data.vat_payable);
+      const rec = scaled(data.vat_receivable);
+      if (out != null && inp != null && (pay != null || rec != null) && out !== inp + (pay || 0n) - (rec || 0n)) {
+        failures.push({
+          code: "RETURN_DOES_NOT_BALANCE",
+          message: `output ${fromMinor(out)} != input ${fromMinor(inp)} + payable ${fromMinor(pay || 0n)} - receivable ${fromMinor(rec || 0n)}`,
+        });
+      }
+    }
+
+    // ESL: every reported line needs the customer's VAT id (Art 264(1)(b)).
+    if (type.type_code === "TAXDOC.VAT.ESL" && Array.isArray(data.lines)) {
+      for (const line of data.lines) {
+        if (!line?.customer_vat_id) {
+          failures.push({ code: "ESL_LINE_WITHOUT_VAT_ID", message: "an ESL line has no customer_vat_id (Art 264(1)(b))" });
+        }
+      }
+    }
+
+    // Intrastat: commodity code is CN8.
+    if (type.type_code === "TAXDOC.INTRASTAT" && Array.isArray(data.lines)) {
+      for (const line of data.lines) {
+        if (!/^\d{8}$/.test(String(line?.commodity_code ?? ""))) {
+          failures.push({ code: "INTRASTAT_CN_NOT_8", message: `commodity_code "${line?.commodity_code}" is not 8 digits (Annex V)` });
+        }
+      }
+    }
+
+    // 1099 without a TIN is a backup-withholding decision, never a silent blank.
+    if (type.type_code === "TAXDOC.US.INFO_RETURN" && !data.recipient_tin && !data.backup_withholding) {
+      failures.push({ code: "INFO_RETURN_TIN_MISSING", message: "no recipient_tin and no backup_withholding flag — filing must not proceed" });
+    }
+
+    // TAXDOC_FX: declarations are stated in the functional currency.
+    if (data.currency && String(data.currency).toUpperCase() !== getConfig().functionalCurrency) {
+      failures.push({
+        code: "TAXDOC_FX",
+        message: `taxdoc currency ${data.currency} != functional currency ${getConfig().functionalCurrency} (IAS 21.8)`,
+      });
+    }
+  }
+
   return {
     ok: failures.length === 0,
     type: type.type_code,
@@ -392,6 +477,49 @@ function classify(hints = {}) {
   return candidates.filter((c) => db().prepare("SELECT 1 FROM xdoc_types WHERE type_code = ?").get(c));
 }
 
+
+// --- period locks (registry §10.6 item 3) -----------------------------------
+/**
+ * Lock a period at the moment the ledger extract is taken. Filing a return
+ * against an open period would make "the return equals the books" unfalsifiable.
+ */
+function lockPeriod(periodKey, { lockedBy, extractHash } = {}) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(periodKey || ""))) throw new Error(`period_key must be YYYY-MM, got ${periodKey}`);
+  if (!lockedBy) throw new Error("lockPeriod requires lockedBy");
+  if (!extractHash) throw new Error("lockPeriod requires extractHash of the ledger extract");
+  db()
+    .prepare("INSERT OR REPLACE INTO period_locks (period_key, locked_at, locked_by, extract_hash) VALUES (?, datetime('now'), ?, ?)")
+    .run(periodKey, lockedBy, extractHash);
+  return getPeriodLock(periodKey);
+}
+
+function getPeriodLock(periodKey) {
+  try {
+    return db().prepare("SELECT * FROM period_locks WHERE period_key = ?").get(periodKey) || null;
+  } catch (_) {
+    return null; // table absent on a bare DB
+  }
+}
+
+function unlockPeriod(periodKey) {
+  db().prepare("DELETE FROM period_locks WHERE period_key = ?").run(periodKey);
+}
+
+/** Filing gate: the period must be locked and its extract hash must match. */
+function checkFilingGate(typeCode, payload) {
+  const failures = [];
+  const type = get(typeCode);
+  if (!type || type.family !== "tax") return { ok: true, failures };
+  const periodKey = payload.period_key;
+  const lock = periodKey ? getPeriodLock(periodKey) : null;
+  if (!lock) {
+    failures.push({ code: "PERIOD_NOT_LOCKED", message: `period ${periodKey || "(missing)"} is not locked — lock it before filing` });
+  } else if (payload.ledger_extract_hash && payload.ledger_extract_hash !== lock.extract_hash) {
+    failures.push({ code: "EXTRACT_HASH_MISMATCH", message: "ledger_extract_hash does not match the locked period's extract" });
+  }
+  return { ok: failures.length === 0, failures };
+}
+
 module.exports = {
   seed,
   list,
@@ -399,6 +527,10 @@ module.exports = {
   validate,
   classify,
   workflow,
+  lockPeriod,
+  unlockPeriod,
+  getPeriodLock,
+  checkFilingGate,
   SOURCE_BINDINGS,
   FAMILIES,
   _multiply: multiply,

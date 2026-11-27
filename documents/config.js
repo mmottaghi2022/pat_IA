@@ -47,6 +47,9 @@ function buildConfig(env = process.env) {
     watchIntake: env.DOC_WATCH_INTAKE === "1",
     scanCommand: env.DOC_SCAN_COMMAND || "", // e.g. "clamdscan --no-summary -"
     apiToken: env.PAT_API_TOKEN || "",
+    // TAXDOC_FX: tax declarations must be stated in the entity's functional
+    // currency (IAS 21.8). Configurable per deployment.
+    functionalCurrency: (env.PAT_FUNCTIONAL_CURRENCY || "USD").toUpperCase(),
     allowRemote: env.PAT_ALLOW_REMOTE === "1",
   };
 }

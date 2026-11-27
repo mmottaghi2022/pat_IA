@@ -41,19 +41,22 @@ xdocs.seed(pat);
 test("the system defaults install idempotently", () => {
   const again = xdocs.seed(pat);
   assert.equal(again.created, 0);
-  assert.ok(again.updated >= 18);
-  assert.equal(xdocs.list().length, 18);
+  assert.ok(again.updated >= 30);
+  assert.equal(xdocs.list().length, 30);
 });
 
-test("all three families are present, with Adoc proving transactions", () => {
+test("all four families are present, with Adoc proving transactions", () => {
   const types = xdocs.list();
   const byFamily = (f) => types.filter((t) => t.family === f);
   assert.equal(byFamily("accounting").length, 9);
   assert.equal(byFamily("warehouse").length, 6);
   assert.equal(byFamily("operations").length, 3);
+  assert.equal(byFamily("tax").length, 12, "the taxdoc family (registry part 10)");
   // Only Adoc claims to prove a transaction.
   for (const t of byFamily("accounting")) assert.equal(t.proves_transaction, 1, t.type_code);
-  for (const t of [...byFamily("warehouse"), ...byFamily("operations")]) assert.equal(t.proves_transaction, 0, t.type_code);
+  for (const t of [...byFamily("warehouse"), ...byFamily("operations"), ...byFamily("tax")]) {
+    assert.equal(t.proves_transaction, 0, t.type_code);
+  }
 });
 
 test("every leg account exists in the chart of accounts (seed.sql)", () => {
@@ -254,4 +257,220 @@ test("re-seeding never overwrites a type a human has taken over", () => {
   assert.equal(xdocs.get("ADOC.PUR.INVOICE").short_name, "Custom purchase invoice");
   pat.prepare("UPDATE xdoc_types SET is_system_default = 1, short_name = 'Purchase invoice' WHERE type_code = 'ADOC.PUR.INVOICE'").run();
   xdocs.seed(pat);
+});
+
+
+// ===========================================================================
+// taxdoc family (registry part 10) — declarations, not transactions
+// ===========================================================================
+const vatReturn = (over = {}) => ({
+  doc_date: "2026-04-15",
+  currency: "USD",
+  tax_jurisdiction: "IE",
+  vat_id: "IE1234567X",
+  period_key: "2026-03",
+  period_start: "2026-03-01",
+  period_end: "2026-03-31",
+  return_type: "standard",
+  output_tax_declared: "1000.00",
+  input_tax_deductible: "400.00",
+  vat_payable: "600.00",
+  due_date: "2026-05-31",
+  ledger_extract_hash: "extract-2026-03",
+  population_count: 42,
+  ...over,
+});
+
+test("a VAT return nets output against input tax and establishes the payable", () => {
+  const r = xdocs.validate("TAXDOC.VAT.RETURN", vatReturn());
+  assert.equal(r.ok, true, JSON.stringify(r.failures));
+  assert.deepEqual(
+    r.legs.map((l) => `${l.side} ${l.account_code} ${l.amount}`).sort(),
+    ["credit 2200 400.00", "credit 2400 600.00", "debit 2300 1000.00"].sort()
+  );
+  const dr = r.legs.filter((l) => l.side === "debit").reduce((s, l) => s + Number(l.amount), 0);
+  const cr = r.legs.filter((l) => l.side === "credit").reduce((s, l) => s + Number(l.amount), 0);
+  assert.equal(dr.toFixed(2), "1000.00");
+  assert.equal(cr.toFixed(2), "1000.00");
+
+  // A return is a declaration about a filed period; paying it is the next document.
+  assert.equal(r.next_move.type, "ADOC.PAY.OUT");
+  assert.equal(r.next_move.trigger, "hil_required");
+});
+
+test("a reclaimable VAT return debits the settlement account instead", () => {
+  const r = xdocs.validate("TAXDOC.VAT.RETURN", vatReturn({
+    output_tax_declared: "400.00",
+    input_tax_deductible: "500.00",
+    vat_payable: undefined,
+    vat_receivable: "100.00",
+  }));
+  assert.equal(r.ok, true, JSON.stringify(r.failures));
+  assert.deepEqual(
+    r.legs.map((l) => `${l.side} ${l.account_code} ${l.amount}`).sort(),
+    ["credit 2200 500.00", "debit 2300 400.00", "debit 2400 100.00"].sort()
+  );
+});
+
+test("a nil return posts nothing and is not a NO_LEGS error", () => {
+  const r = xdocs.validate("TAXDOC.VAT.RETURN", vatReturn({
+    return_type: "nil",
+    output_tax_declared: "0.00",
+    input_tax_deductible: "0.00",
+    vat_payable: undefined,
+  }));
+  assert.equal(r.ok, true, JSON.stringify(r.failures));
+  assert.deepEqual(r.legs, []);
+});
+
+test("an amended return must name the document it corrects", () => {
+  const r = xdocs.validate("TAXDOC.VAT.RETURN", vatReturn({ return_type: "amended" }));
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "AMENDED_WITHOUT_ORIGINAL"));
+});
+
+test("a return whose figures do not reconcile is refused", () => {
+  const r = xdocs.validate("TAXDOC.VAT.RETURN", vatReturn({ vat_payable: "500.00" }));
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "RETURN_DOES_NOT_BALANCE"), JSON.stringify(r.failures));
+});
+
+test("a return cannot be payable and reclaimable at once", () => {
+  const r = xdocs.validate("TAXDOC.VAT.RETURN", vatReturn({ vat_receivable: "10.00" }));
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "PAYABLE_AND_RECEIVABLE"));
+});
+
+test("INVARIANT TAX-1: a taxdoc may never post to a P&L account", () => {
+  // Simulate a future catalog edit that breaks the invariant.
+  pat.prepare("INSERT INTO xdoc_legs (type_code, leg_no, side, account_code, amount_expr) VALUES ('TAXDOC.VAT.OSS','9','debit','4000','output_tax_declared')").run();
+  try {
+    const r = xdocs.validate("TAXDOC.VAT.OSS", {
+      doc_date: "2026-04-15",
+      currency: "USD",
+      scheme: "union",
+      vat_id: "IE1234567X",
+      member_state_of_identification: "IE",
+      period_key: "2026-03",
+      lines: [{ member_state_of_consumption: "FR", goods_value: "100.00", services_value: "0.00", vat_rate: "20.00", vat_due: "20.00" }],
+      total_vat_due: "20.00",
+      output_tax_declared: "20.00",
+      due_date: "2026-05-31",
+      ledger_extract_hash: "x",
+      population_count: 1,
+    });
+    assert.equal(r.ok, false);
+    assert.ok(r.failures.some((f) => f.code === "TAXDOC_PNL_LEG"), JSON.stringify(r.failures));
+  } finally {
+    pat.prepare("DELETE FROM xdoc_legs WHERE type_code='TAXDOC.VAT.OSS' AND account_code='4000'").run();
+  }
+});
+
+test("a declaration that moves no tax balance posts nothing", () => {
+  const esl = xdocs.get("TAXDOC.VAT.ESL");
+  assert.equal(esl.requires_ledger, false);
+  assert.deepEqual(esl.legs, []);
+
+  const r = xdocs.validate("TAXDOC.VAT.ESL", {
+    doc_date: "2026-04-15",
+    currency: "USD",
+    vat_id: "IE1234567X",
+    period_key: "2026-03",
+    lines: [{ customer_vat_id: "FR12345678901", customer_country: "FR", goods_value: "500.00", services_value: "0.00", transfer_value: "0.00", adjustment_amount: "0.00" }],
+    total_goods_value: "500.00",
+    total_services_value: "0.00",
+    due_date: "2026-04-30",
+    ledger_extract_hash: "extract-2026-03",
+    population_count: 1,
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.failures));
+  assert.deepEqual(r.legs, []);
+});
+
+test("an ESL line without the customer's VAT id is refused", () => {
+  const r = xdocs.validate("TAXDOC.VAT.ESL", {
+    doc_date: "2026-04-15", currency: "USD", vat_id: "IE1234567X", period_key: "2026-03",
+    lines: [{ customer_country: "FR", goods_value: "500.00", services_value: "0.00" }],
+    total_goods_value: "500.00", total_services_value: "0.00",
+    due_date: "2026-04-30", ledger_extract_hash: "x", population_count: 1,
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "ESL_LINE_WITHOUT_VAT_ID"));
+});
+
+test("an Intrastat commodity code must be CN8", () => {
+  const base = {
+    doc_date: "2026-04-15", currency: "USD", flow: "dispatches", period_key: "2026-03",
+    vat_id: "IE1234567X", total_statistical_value: "500.00",
+    due_date: "2026-04-30", ledger_extract_hash: "x", population_count: 1,
+  };
+  const ok = xdocs.validate("TAXDOC.INTRASTAT", { ...base, lines: [{ commodity_code: "73269098", partner_member_state: "FR", statistical_value: "500.00" }] });
+  assert.equal(ok.ok, true, JSON.stringify(ok.failures));
+  const bad = xdocs.validate("TAXDOC.INTRASTAT", { ...base, lines: [{ commodity_code: "7326", partner_member_state: "FR", statistical_value: "500.00" }] });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.failures.some((f) => f.code === "INTRASTAT_CN_NOT_8"));
+});
+
+test("a taxdoc must be stated in the functional currency", () => {
+  const r = xdocs.validate("TAXDOC.VAT.RETURN", vatReturn({ currency: "EUR" }));
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "TAXDOC_FX"));
+});
+
+// --- period locks -----------------------------------------------------------
+test("filing requires a locked period whose extract hash matches", () => {
+  assert.equal(xdocs.checkFilingGate("TAXDOC.VAT.RETURN", { period_key: "2026-02", ledger_extract_hash: "x" }).ok, false);
+  assert.ok(xdocs.checkFilingGate("TAXDOC.VAT.RETURN", { period_key: "2026-02" }).failures.some((f) => f.code === "PERIOD_NOT_LOCKED"));
+
+  xdocs.lockPeriod("2026-03", { lockedBy: "Priya Nair", extractHash: "extract-2026-03" });
+  assert.equal(xdocs.checkFilingGate("TAXDOC.VAT.RETURN", { period_key: "2026-03", ledger_extract_hash: "extract-2026-03" }).ok, true);
+
+  const mismatch = xdocs.checkFilingGate("TAXDOC.VAT.RETURN", { period_key: "2026-03", ledger_extract_hash: "stale" });
+  assert.equal(mismatch.ok, false);
+  assert.ok(mismatch.failures.some((f) => f.code === "EXTRACT_HASH_MISMATCH"));
+  xdocs.unlockPeriod("2026-03");
+});
+
+// --- migration 004 upgrade path --------------------------------------------
+test("migration 004 preserves a human-owned type's fields and legs", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const Database = require("better-sqlite3");
+  const { runMigrations } = require("../migrations");
+
+  const db2 = new Database(":memory:");
+  db2.pragma("foreign_keys = ON"); // the trap the registry warns about
+  for (const f of ["001_documents.sql", "002_document_search.sql", "003_xdocs.sql"]) {
+    db2.exec(fs.readFileSync(path.join(__dirname, "..", "migrations", f), "utf8"));
+  }
+  db2.pragma("user_version = 3");
+
+  documents.configure({ pat: db2 });
+  // Pre-004 the CHECK only allows three families, so seed those only.
+  xdocs.seed(db2, { families: ["accounting", "warehouse", "operations"] });
+
+  // A type a human took over, with a field the catalog does not know about.
+  db2.prepare("UPDATE xdoc_types SET is_system_default = 0 WHERE type_code = 'ADOC.PUR.INVOICE'").run();
+  db2.prepare("INSERT INTO xdoc_fields (type_code, field, data_type, required) VALUES ('ADOC.PUR.INVOICE','custom_field','string',1)").run();
+
+  const before = {
+    fields: db2.prepare("SELECT count(*) c FROM xdoc_fields").get().c,
+    legs: db2.prepare("SELECT count(*) c FROM xdoc_legs").get().c,
+  };
+
+  const result = runMigrations(db2); // applies 004 only
+  assert.deepEqual(result.applied, ["004_taxdocs.sql"]);
+
+  const after = {
+    fields: db2.prepare("SELECT count(*) c FROM xdoc_fields").get().c,
+    legs: db2.prepare("SELECT count(*) c FROM xdoc_legs").get().c,
+  };
+  assert.deepEqual(after, before, "the table rebuild must not cascade-delete children");
+  assert.ok(db2.prepare("SELECT 1 FROM xdoc_fields WHERE type_code='ADOC.PUR.INVOICE' AND field='custom_field'").get());
+
+  // The new family is accepted by the rebuilt CHECK, and seeding works.
+  const seeded = xdocs.seed(db2);
+  assert.equal(seeded.created, 12, "only the 12 tax types are new");
+  assert.equal(db2.prepare("SELECT count(*) c FROM xdoc_types WHERE family='tax'").get().c, 12);
+  documents.configure({ pat });
 });
