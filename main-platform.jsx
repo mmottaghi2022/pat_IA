@@ -559,7 +559,7 @@ function DocumentsModule() {
     setIsLoading(true);
     setFetchError(null);
     Promise.all([
-      apiGet("/documents/core", null),
+      apiGet("/documents", null),
       apiGet("/warehouse/movements", null),
     ]).then(([docs, moves]) => {
       const ops = [];

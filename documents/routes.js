@@ -1,5 +1,9 @@
 // ============================================================================
-// HTTP surface for the document harness — mounted at /api/documents.
+// HTTP surface for the document harness — mounted at /api/ingest.
+//
+// Deliberately NOT /api/documents: that path already serves the ERP operation
+// chain (core.documents) and is used by the dashboard. An ingestion gateway
+// gets its own door so no existing method is shadowed or overloaded.
 //
 // Follows the existing conventions: express Router, plain JSON responses,
 // `{ error, code }` on failure, no auth framework invention.

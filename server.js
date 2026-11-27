@@ -1578,10 +1578,7 @@ app.get("/api/warehouse/bom/:item_id", async (req, res) => {
 });
 
 // --- Documents (Order / Invoice / Payment / Production Order chain) --------
-// NOTE: renamed from /api/documents — that path now belongs to the offline
-// ingestion harness (POST/GET /api/documents). Registered here, before the
-// harness mount, so this ERP chain view keeps working unchanged.
-app.get("/api/documents/core", async (req, res) => {
+app.get("/api/documents", async (req, res) => {
   const { type, party_id } = req.query;
   const clauses = [];
   const params = [];
@@ -3522,9 +3519,14 @@ app.get("/api/pat/pending-parties", (req, res) => {
 // ============================================================================
 // Document ingestion harness — migrations, routes, intake watcher.
 // Local only: Docling Serve on loopback, artifacts under var/ (never served).
+//
+// Mounted on its own prefix (/api/ingest) on purpose: GET /api/documents already
+// means "ERP operation chain from core.documents" and is used by the dashboard.
+// An ingestion gateway must not shadow, overload or hijack an existing API — a
+// separate door keeps both surfaces unambiguous and independently evolvable.
 // ============================================================================
 documents.setup({ pat, pool, migrate: true, watch: true });
-app.use("/api/documents", documents.routes());
+app.use("/api/ingest", documents.routes());
 
 // Artifact + intake roots must never be reachable over HTTP, even though
 // express.static('.') below serves the project directory.

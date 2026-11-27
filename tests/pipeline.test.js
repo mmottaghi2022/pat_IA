@@ -36,7 +36,7 @@ test.before(async () => {
 
   const app = express();
   app.use(express.json());
-  app.use("/api/documents", documents.routes());
+  app.use("/api/ingest", documents.routes());
   server = await new Promise((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
   });
@@ -50,7 +50,7 @@ test.after(async () => {
 });
 
 async function upload(buffer = pdf, headers = {}, filename = "invoice-clean.pdf") {
-  return fetch(`${base}/api/documents`, {
+  return fetch(`${base}/api/ingest`, {
     method: "POST",
     headers: { "content-type": "application/pdf", "x-filename": filename, ...headers },
     body: buffer,
@@ -86,27 +86,27 @@ test("upload returns a document id and converts asynchronously", async () => {
 
   await processAll();
 
-  const status = await getJson(`/api/documents/${body.document_id}/status`);
+  const status = await getJson(`/api/ingest/${body.document_id}/status`);
   assert.equal(status.body.status, "needs_review");
   assert.equal(status.body.document_type, "invoice");
   assert.equal(status.body.pages, 1);
 });
 
 test("stores and serves the original, Markdown and Docling JSON", async () => {
-  const { body } = await getJson("/api/documents?limit=1");
+  const { body } = await getJson("/api/ingest?limit=1");
   const id = body.documents[0].document_id;
 
-  const artifacts = await getJson(`/api/documents/${id}/artifacts`);
+  const artifacts = await getJson(`/api/ingest/${id}/artifacts`);
   const kinds = artifacts.body.artifacts.map((a) => a.kind).sort();
   assert.deepEqual(kinds, ["docling_json", "markdown", "original"]);
   // No filesystem path may leak through the API.
   assert.ok(!JSON.stringify(artifacts.body).includes(ROOT.documentsRoot));
 
-  const md = await fetch(`${base}/api/documents/${id}/artifacts/markdown`);
+  const md = await fetch(`${base}/api/ingest/${id}/artifacts/markdown`);
   assert.equal(md.status, 200);
   assert.match(await md.text(), /Invoice No\. INV-1001/);
 
-  const json = await fetch(`${base}/api/documents/${id}/artifacts/docling_json`);
+  const json = await fetch(`${base}/api/ingest/${id}/artifacts/docling_json`);
   assert.equal(json.status, 200);
   const parsed = JSON.parse(await json.text());
   assert.equal(parsed.schema_name, "DoclingDocument");
@@ -126,7 +126,7 @@ test("conversion options are schema-checked, not guessed", async () => {
 
 // --- acceptance 4 -----------------------------------------------------------
 test("kernel tool returns a summary with page-linked citations", async () => {
-  const { body } = await getJson("/api/documents?limit=1");
+  const { body } = await getJson("/api/ingest?limit=1");
   const id = body.documents[0].document_id;
 
   const summary = await tools.run("get_document_summary", { document_id: id });
@@ -151,7 +151,7 @@ test("search returns page-cited snippets", async () => {
 });
 
 test("artifact tool refuses unknown kinds", async () => {
-  const { body } = await getJson("/api/documents?limit=1");
+  const { body } = await getJson("/api/ingest?limit=1");
   const r = await tools.run("get_document_artifact", { document_id: body.documents[0].document_id, kind: "../../etc/passwd" });
   assert.equal(r.success, false);
   assert.equal(r.code, "BAD_ARTIFACT_KIND");
@@ -165,7 +165,7 @@ test("duplicate bytes return the original document, no second conversion", async
   const body = await res.json();
   assert.equal(body.duplicate, true);
 
-  const list = await getJson("/api/documents");
+  const list = await getJson("/api/ingest");
   const same = list.body.documents.filter((d) => d.sha256 === body.sha256);
   assert.equal(same.length, 1, "exactly one record per unique content hash");
 
@@ -190,12 +190,12 @@ test("a converter failure lands in failed with a review item", async () => {
     const { document_id } = await res.json();
     await processAll();
 
-    const status = await getJson(`/api/documents/${document_id}/status`);
+    const status = await getJson(`/api/ingest/${document_id}/status`);
     assert.equal(status.body.status, "failed");
     assert.match(status.body.error, /CONVERT_FAILED/);
     assert.ok(status.body.open_reviews >= 1);
 
-    const reviews = await getJson(`/api/documents/${document_id}/reviews?open=1`);
+    const reviews = await getJson(`/api/ingest/${document_id}/reviews?open=1`);
     assert.equal(reviews.body.reviews[0].code, "CONVERSION_FAILED");
   } finally {
     fake.docling.state.mode = "ok";
@@ -211,19 +211,19 @@ test("validation failures open blocking reviews and block approval", async () =>
     const { document_id } = await res.json();
     await processAll();
 
-    const status = await getJson(`/api/documents/${document_id}/status`);
+    const status = await getJson(`/api/ingest/${document_id}/status`);
     assert.equal(status.body.status, "needs_review");
     assert.ok(status.body.blocking_reviews >= 1);
 
-    const validation = await getJson(`/api/documents/${document_id}/validation`);
+    const validation = await getJson(`/api/ingest/${document_id}/validation`);
     assert.equal(validation.body.passed, false);
     assert.ok(validation.body.failures.some((f) => f.code === "SUBTOTAL_TAX_MISMATCH"));
 
     // Extracted values are never silently corrected.
-    const extraction = await getJson(`/api/documents/${document_id}/extraction`);
+    const extraction = await getJson(`/api/ingest/${document_id}/extraction`);
     assert.equal(extraction.body.fields.total.value, "999.00");
 
-    const approve = await fetch(`${base}/api/documents/${document_id}/approve`, {
+    const approve = await fetch(`${base}/api/ingest/${document_id}/approve`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ approved_by: "Priya Nair" }),
@@ -238,10 +238,10 @@ test("validation failures open blocking reviews and block approval", async () =>
 
 // --- acceptance 7 -----------------------------------------------------------
 test("nothing may be proposed until a human approves, and proposals never write", async () => {
-  const clean = (await getJson(`/api/documents/${CLEAN_ID}`)).body;
+  const clean = (await getJson(`/api/ingest/${CLEAN_ID}`)).body;
   assert.ok(clean, "the clean invoice from the first upload exists");
 
-  const tooEarly = await fetch(`${base}/api/documents/${clean.document_id}/actions`, {
+  const tooEarly = await fetch(`${base}/api/ingest/${clean.document_id}/actions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ action_type: "record_invoice", payload: { total: "1000.00" } }),
@@ -249,7 +249,7 @@ test("nothing may be proposed until a human approves, and proposals never write"
   assert.equal(tooEarly.status, 409);
   assert.equal((await tooEarly.json()).code, "NOT_VALIDATED");
 
-  const approve = await fetch(`${base}/api/documents/${clean.document_id}/approve`, {
+  const approve = await fetch(`${base}/api/ingest/${clean.document_id}/approve`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ approved_by: "Priya Nair", note: "matches PO-1001" }),
@@ -269,14 +269,14 @@ test("nothing may be proposed until a human approves, and proposals never write"
 
   // A proposal is not a posting: the ledger is untouched (no Postgres pool is
   // even configured in these tests, so any write attempt would have thrown).
-  const actions = await getJson(`/api/documents/${clean.document_id}/actions`);
+  const actions = await getJson(`/api/ingest/${clean.document_id}/actions`);
   assert.equal(actions.body.actions.length, 1);
   assert.equal(actions.body.actions[0].status, "proposed");
 });
 
 test("approval requires an identified actor", async () => {
-  const list = await getJson("/api/documents?limit=1");
-  const res = await fetch(`${base}/api/documents/${list.body.documents[0].document_id}/approve`, {
+  const list = await getJson("/api/ingest?limit=1");
+  const res = await fetch(`${base}/api/ingest/${list.body.documents[0].document_id}/approve`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({}),
@@ -289,10 +289,10 @@ test("approval requires an identified actor", async () => {
 test("document routes require a bearer token when PAT_API_TOKEN is set", async () => {
   documents.configure({ config: { apiToken: "s3cret" } });
   try {
-    const anon = await fetch(`${base}/api/documents`);
+    const anon = await fetch(`${base}/api/ingest`);
     assert.equal(anon.status, 401);
 
-    const ok = await fetch(`${base}/api/documents`, { headers: { authorization: "Bearer s3cret" } });
+    const ok = await fetch(`${base}/api/ingest`, { headers: { authorization: "Bearer s3cret" } });
     assert.equal(ok.status, 200);
   } finally {
     documents.configure({ config: { apiToken: "" } });
@@ -300,19 +300,19 @@ test("document routes require a bearer token when PAT_API_TOKEN is set", async (
 });
 
 test("the audit trail is complete and hash-chained", async () => {
-  const verify = await getJson("/api/documents/audit/verify");
+  const verify = await getJson("/api/ingest/audit/verify");
   assert.equal(verify.body.ok, true);
   assert.ok(verify.body.count >= 8);
 
-  const list = await getJson("/api/documents?limit=1");
-  const audit = await getJson(`/api/documents/${list.body.documents[0].document_id}/audit`);
+  const list = await getJson("/api/ingest?limit=1");
+  const audit = await getJson(`/api/ingest/${list.body.documents[0].document_id}/audit`);
   const events = audit.body.events.map((e) => e.event);
   assert.ok(events.includes("upload_accepted"));
   assert.ok(events.includes("conversion_completed"));
 });
 
 test("unknown document ids are 404, not 500", async () => {
-  const r = await getJson("/api/documents/00000000-0000-0000-0000-000000000000");
+  const r = await getJson("/api/ingest/00000000-0000-0000-0000-000000000000");
   assert.equal(r.status, 404);
   assert.equal(r.body.code, "NOT_FOUND");
 });

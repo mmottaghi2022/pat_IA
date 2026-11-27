@@ -39,7 +39,7 @@ and `validated` requires an identified actor plus zero open *blocking* review it
 
 ## 2. API
 
-Mounted at `/api/documents`. Auth: `Authorization: Bearer $PAT_API_TOKEN` when set;
+Mounted at **`/api/ingest`**. Auth: `Authorization: Bearer $PAT_API_TOKEN` when set;
 otherwise **loopback clients only**.
 
 | Method | Path | Purpose |
@@ -67,14 +67,14 @@ Example:
 
 ```bash
 TOKEN=…   # optional locally
-curl -s -X POST http://127.0.0.1:4000/api/documents \
+curl -s -X POST http://127.0.0.1:4000/api/ingest \
   -H "X-Filename: invoice-1001.pdf" \
   -H "Content-Type: application/pdf" \
   --data-binary @invoice-1001.pdf | jq
 # { "document_id": "…", "status": "queued", "duplicate": false }
 
-curl -s http://127.0.0.1:4000/api/documents/<id>/status | jq
-curl -s http://127.0.0.1:4000/api/documents/<id>/artifacts/markdown | head -40
+curl -s http://127.0.0.1:4000/api/ingest/<id>/status | jq
+curl -s http://127.0.0.1:4000/api/ingest/<id>/artifacts/markdown | head -40
 ```
 
 ---
@@ -102,12 +102,17 @@ Invariants enforced in `documents/tools.js`:
 * `propose_document_action` refuses anything not `validated`;
 * no tool posts to the ledger, creates a PO, or messages a supplier.
 
-### Compatibility note
+### Why not `/api/documents`?
 
-The pre-existing ERP operation-chain endpoint `GET /api/documents` (core.documents:
-orders/invoices/payments, used by the dashboard Documents tab) moved to
-**`GET /api/documents/core`**. It is registered before the harness router, so the path
-keeps working; only the dashboard call site changed. No data moved.
+`GET /api/documents` already exists and returns the ERP operation chain
+(`core.documents`: orders / invoices / payments / production orders), consumed by the
+dashboard's Documents tab. Reusing that path for ingestion would shadow an existing
+method and overload one name with two unrelated meanings — exactly the data-plumbing
+confusion this project keeps fixing.
+
+So the gateway has its own prefix, **`/api/ingest`**, and the existing
+`GET /api/documents` is untouched. If you need the ERP chain from a new client, call it
+where it has always been.
 
 MCP: `POST /api/mcp {method:"list_tools", params:{intent:"document"}}` returns the eight
 schemas; `call_tool` proxies into the same kernel gate as function-calling.
@@ -273,7 +278,7 @@ See `.env.example`. The important ones:
   derivable and can be pruned. Deleting a `documents` row is blocked by FKs while
   artifacts/extractions exist — a deliberate guard.
 * The audit chain (`document_audit`) must be exported before any retention purge;
-  `GET /api/documents/audit/verify` proves it is intact.
+  `GET /api/ingest/audit/verify` proves it is intact.
 
 ---
 
@@ -288,7 +293,7 @@ See `.env.example`. The important ones:
 | Status stuck `queued` | Worker died or `DOC_WATCH_INTAKE=0` with no upload | Restart the server; uploads always enqueue |
 | `BLOCKING_REVIEWS` on approve | Validation failures still open | Resolve each review item (or fix the extraction) — never auto-dismiss |
 | `NOT_VALIDATED` on propose | Approval not done yet | `POST /:id/approve` with an actor |
-| 401 on `/api/documents` | `PAT_API_TOKEN` set, no header | Send `Authorization: Bearer …` |
+| 401 on `/api/ingest` | `PAT_API_TOKEN` set, no header | Send `Authorization: Bearer …` |
 | 413 | Over `DOC_MAX_BYTES` | Raise the limit or split the file |
 
 ---
