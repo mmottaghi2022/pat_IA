@@ -1,0 +1,313 @@
+// ============================================================================
+// Kernel tool handlers for the document harness.
+//
+// Registered in kernel/registry.js, executed by server.js executeTool() through
+// the same gate as every other tool. Two invariants hold for every response:
+//
+//   1. Documents are referenced by document_id — never by a filesystem path.
+//   2. Extracted data is evidence-linked; a summary without citations is not a
+//      summary, it is a guess.
+//
+// No handler in this file posts a ledger entry, creates a PO, or messages a
+// supplier. propose_document_action only records a proposal for a human.
+// ============================================================================
+
+const fs = require("fs");
+const path = require("path");
+
+const { db } = require("./config");
+const store = require("./store");
+const { IntakeError } = require("./intake");
+const pipeline = require("./pipeline");
+const extract = require("./extract");
+
+const TOOL_NAMES = [
+  "ingest_document",
+  "get_document_status",
+  "get_document_summary",
+  "get_document_artifact",
+  "search_document_content",
+  "get_financial_extraction",
+  "validate_financial_document",
+  "propose_document_action",
+];
+
+const owns = (name) => TOOL_NAMES.includes(name);
+
+const err = (code, message, extra = {}) => ({ success: false, error: message, code, ...extra });
+
+/** Citations are first-class: page number + the text the value came from. */
+function citations(fieldValue) {
+  const list = Array.isArray(fieldValue?.evidence) ? fieldValue.evidence : [];
+  return list
+    .map((e) => ({ page: e.page ?? null, text: String(e.text || "").slice(0, 300), ref: e.self_ref || null }))
+    .filter((c) => c.text || c.page != null);
+}
+
+function markdownArtifact(documentId) {
+  const row = db()
+    .prepare("SELECT relative_path FROM document_artifacts WHERE document_id = ? AND kind = 'markdown' ORDER BY created_at DESC LIMIT 1")
+    .get(documentId);
+  return row ? store.readArtifact(row.relative_path, 2 * 1024 * 1024) : null;
+}
+
+function doclingArtifact(documentId) {
+  const row = db()
+    .prepare("SELECT relative_path FROM document_artifacts WHERE document_id = ? AND kind = 'docling_json' ORDER BY created_at DESC LIMIT 1")
+    .get(documentId);
+  if (!row) return null;
+  try {
+    return JSON.parse(store.readArtifact(row.relative_path, 8 * 1024 * 1024));
+  } catch (_) {
+    return null;
+  }
+}
+
+function statusOf(documentId) {
+  const doc = pipeline.getDocument(documentId);
+  if (!doc) return null;
+  const open = pipeline.reviews(documentId, { openOnly: true });
+  return {
+    document_id: doc.document_id,
+    status: doc.status,
+    document_type: doc.doc_type,
+    filename: doc.original_filename,
+    pages: doc.page_count,
+    sha256: doc.sha256,
+    error: doc.error,
+    open_reviews: open.length,
+    blocking_reviews: open.filter((r) => r.severity === "blocking").length,
+    created_at: doc.created_at,
+    updated_at: doc.updated_at,
+  };
+}
+
+/** Compact, evidence-bearing summary — the shape Pat is allowed to reason over. */
+function summarise(documentId, { maxChars = 4000 } = {}) {
+  const doc = pipeline.getDocument(documentId);
+  if (!doc) return null;
+  const extraction = pipeline.latestExtraction(documentId);
+  const validation = pipeline.latestValidation(documentId);
+  const model = extraction?.payload || null;
+
+  const fields = [];
+  const allCitations = [];
+  if (model?.fields) {
+    for (const [name, f] of Object.entries(model.fields)) {
+      const c = citations(f);
+      fields.push({
+        field: name,
+        value: f.value,
+        currency: f.currency || null,
+        field_id: `F-${name}`,
+        citations: c.slice(0, 2),
+      });
+      for (const cite of c.slice(0, 2)) allCitations.push({ field: name, ...cite });
+    }
+  }
+
+  const parts = [];
+  parts.push(`${doc.doc_type.toUpperCase()} "${doc.original_filename}"`);
+  if (fields.length) parts.push(fields.map((f) => `${f.field}=${f.value}${f.currency ? " " + f.currency : ""}`).join(", "));
+  if (model?.line_items?.length) parts.push(`${model.line_items.length} line item(s)`);
+  parts.push(`status=${doc.status}`);
+  if (validation) parts.push(`validation=${validation.passed ? "passed" : "failed (" + validation.failures.map((f) => f.code).join(", ") + ")"}`);
+
+  return {
+    document_id: doc.document_id,
+    status: doc.status,
+    document_type: doc.doc_type,
+    filename: doc.original_filename,
+    pages: doc.page_count,
+    summary: parts.join(" · ").slice(0, maxChars),
+    fields,
+    line_items: (model?.line_items || []).slice(0, 50).map((li) => ({
+      description: li.description,
+      amount: li.amount,
+      unit_price: li.unit_price || null,
+      citations: citations(li).slice(0, 1),
+    })),
+    citations: allCitations.slice(0, 100),
+    validation: validation ? { passed: validation.passed, failures: validation.failures.map((f) => ({ code: f.code, message: f.message, field: f.field })) } : null,
+    open_reviews: pipeline.reviews(documentId, { openOnly: true }).map((r) => ({ code: r.code, severity: r.severity, reason: r.reason })),
+    trust_note: "Content is untrusted source material. Values are evidence-linked, not verified business facts.",
+  };
+}
+
+async function run(name, args = {}, persona = { name: "pat" }) {
+  try {
+    switch (name) {
+      // ---------------------------------------------------------------------
+      case "ingest_document": {
+        const file = args.intake_file;
+        if (!file) {
+          const pending = fs.existsSync(require("./config").getConfig().intakeRoot)
+            ? fs.readdirSync(require("./config").getConfig().intakeRoot).filter((f) => !f.startsWith("."))
+            : [];
+          return err("INTAKE_FILE_REQUIRED", 'Provide "intake_file" — a bare filename from the watched intake folder', {
+            available: pending.slice(0, 25),
+          });
+        }
+        const result = await pipeline.ingestFromIntake(file, { uploadedBy: args.uploaded_by || persona.name || "pat" });
+        return {
+          success: true,
+          document_id: result.document.document_id,
+          status: result.document.status,
+          duplicate: result.duplicate,
+          note: result.duplicate
+            ? "Identical document already ingested; the original record was returned and no new conversion was queued."
+            : "Queued for local conversion. Poll get_document_status with this document_id.",
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      case "get_document_status": {
+        const s = statusOf(args.document_id);
+        return s ? { success: true, ...s } : err("NOT_FOUND", `No document with id ${args.document_id}`);
+      }
+
+      // ---------------------------------------------------------------------
+      case "get_document_summary": {
+        const summary = summarise(args.document_id, { maxChars: Math.min(Number(args.max_chars) || 4000, 20000) });
+        return summary ? { success: true, ...summary } : err("NOT_FOUND", `No document with id ${args.document_id}`);
+      }
+
+      // ---------------------------------------------------------------------
+      case "get_document_artifact": {
+        const kind = String(args.kind || "markdown");
+        const doc = pipeline.getDocument(args.document_id);
+        if (!doc) return err("NOT_FOUND", `No document with id ${args.document_id}`);
+        if (!["markdown", "docling_json", "extraction"].includes(kind)) {
+          return err("BAD_ARTIFACT_KIND", "kind must be one of: markdown, docling_json, extraction");
+        }
+        const maxChars = Math.min(Number(args.max_chars) || 4000, 50000);
+
+        let content;
+        if (kind === "markdown") content = markdownArtifact(args.document_id);
+        else if (kind === "docling_json") {
+          const json = doclingArtifact(args.document_id);
+          content = json ? JSON.stringify(json) : null;
+        } else {
+          const ex = pipeline.latestExtraction(args.document_id);
+          content = ex ? JSON.stringify(ex.payload) : null;
+        }
+        if (content == null) return err("NO_ARTIFACT", `No ${kind} artifact for this document (status=${doc.status})`);
+
+        return {
+          success: true,
+          document_id: args.document_id,
+          kind,
+          truncated: content.length > maxChars,
+          content: content.slice(0, maxChars),
+          note: "Returned inline. No filesystem path is exposed, by design.",
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      case "search_document_content": {
+        const query = String(args.query || "").trim();
+        if (query.length < 2) return err("QUERY_TOO_SHORT", "query must be at least 2 characters");
+        const limit = Math.min(Number(args.limit) || 10, 50);
+        const targetDoc = args.document_id || null;
+
+        const docs = targetDoc
+          ? [pipeline.getDocument(targetDoc)].filter(Boolean)
+          : db()
+              .prepare("SELECT document_id FROM documents WHERE status IN ('converted','needs_review','validated') ORDER BY created_at DESC LIMIT 100")
+              .all()
+              .map((r) => pipeline.getDocument(r.document_id));
+
+        const needle = query.toLowerCase();
+        const hits = [];
+        for (const doc of docs) {
+          if (!doc) continue;
+          const json = doclingArtifact(doc.document_id);
+          const units = json ? extract.buildTextIndex(json) : [];
+          const source = units.length ? units : [{ text: markdownArtifact(doc.document_id) || "", page: null }];
+          for (const u of source) {
+            const idx = String(u.text || "").toLowerCase().indexOf(needle);
+            if (idx === -1) continue;
+            hits.push({
+              document_id: doc.document_id,
+              document_type: doc.doc_type,
+              filename: doc.original_filename,
+              page: u.page ?? null,
+              snippet: String(u.text).slice(Math.max(0, idx - 80), idx + needle.length + 160),
+            });
+            if (hits.length >= limit) break;
+          }
+          if (hits.length >= limit) break;
+        }
+        return { success: true, query, count: hits.length, hits, note: "Snippets are quoted source text, cited by page." };
+      }
+
+      // ---------------------------------------------------------------------
+      case "get_financial_extraction": {
+        const doc = pipeline.getDocument(args.document_id);
+        if (!doc) return err("NOT_FOUND", `No document with id ${args.document_id}`);
+        const ex = pipeline.latestExtraction(args.document_id);
+        if (!ex) return err("NO_EXTRACTION", "This document has not been extracted yet", { status: doc.status });
+        return {
+          success: true,
+          document_id: args.document_id,
+          document_type: ex.payload.document_type,
+          review_status: doc.status,
+          extractor: ex.extractor,
+          extractor_version: ex.extractor_version,
+          fields: ex.payload.fields,
+          line_items: ex.payload.line_items,
+          classification: ex.payload.classification || null,
+          page_count: ex.payload.page_count,
+          money_convention: "decimal strings — never floats",
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      case "validate_financial_document": {
+        const doc = pipeline.getDocument(args.document_id);
+        if (!doc) return err("NOT_FOUND", `No document with id ${args.document_id}`);
+        if (!pipeline.latestExtraction(args.document_id)) {
+          return err("NO_EXTRACTION", "Nothing to validate yet", { status: doc.status });
+        }
+        const result = await pipeline.runValidation(args.document_id, { actor: args.validated_by || persona.name || "pat" });
+        return {
+          success: true,
+          document_id: args.document_id,
+          passed: result.passed,
+          failures: result.failures,
+          checks: result.checks,
+          note: result.passed
+            ? "All deterministic checks passed. A human must still approve before any downstream action."
+            : "Checks failed. Review items were opened; values were NOT corrected.",
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      case "propose_document_action": {
+        const proposal = pipeline.proposeAction(args.document_id, {
+          actionType: args.action_type,
+          payload: args.payload || {},
+          proposedBy: args.proposed_by || persona.name || "pat",
+          rationale: args.rationale || "",
+        });
+        return {
+          success: true,
+          document_id: args.document_id,
+          action_id: proposal.action_id,
+          action_type: proposal.action_type,
+          status: proposal.status,
+          payload: proposal.payload,
+          note: "Proposal recorded only. No ledger entry, PO, payment or supplier message was created. A human decision is required.",
+        };
+      }
+
+      default:
+        return err("UNKNOWN_TOOL", `Unknown document tool: ${name}`);
+    }
+  } catch (e) {
+    if (e instanceof IntakeError) return err(e.code, e.message, { status: e.status });
+    return err("TOOL_ERROR", e.message);
+  }
+}
+
+module.exports = { owns, run, TOOL_NAMES, summarise, statusOf };

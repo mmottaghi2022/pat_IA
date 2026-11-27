@@ -4,8 +4,11 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js",
+    "test:docling": "DOC_TEST_DOCLING=1 node --test tests/real-docling.test.js",
+    "documents:check": "node scripts/documents-check.js",
+    "fixtures": "node tests/fixtures/make-fixtures.js"
   },
   "keywords": [],
   "author": "",

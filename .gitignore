@@ -31,3 +31,7 @@ Thumbs.db
 # Local scratch files (large binary / personal)
 files.zip
 pats logo.pdf
+
+# Document harness runtime state (originals + artifacts + intake).
+# Never served: server.js denies /var/* before express.static.
+var/

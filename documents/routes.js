@@ -1,0 +1,320 @@
+// ============================================================================
+// HTTP surface for the document harness — mounted at /api/documents.
+//
+// Follows the existing conventions: express Router, plain JSON responses,
+// `{ error, code }` on failure, no auth framework invention.
+//
+// Authentication: PAT_API_TOKEN (Bearer) when set; otherwise requests are
+// accepted from loopback only. That keeps local dev working unchanged while a
+// proxied/exposed deployment must present a token.
+//
+// What is deliberately absent: no route returns a filesystem path, and no route
+// posts to the ledger.
+// ============================================================================
+
+const crypto = require("crypto");
+const express = require("express");
+
+const { getConfig } = require("./config");
+const intake = require("./intake");
+const pipeline = require("./pipeline");
+const tools = require("./tools");
+const docling = require("./docling");
+const audit = require("./audit");
+const store = require("./store");
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+function safeEqual(a, b) {
+  const ab = Buffer.from(String(a || ""));
+  const bb = Buffer.from(String(b || ""));
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+
+function requireAuth(req, res, next) {
+  const cfg = getConfig();
+  if (cfg.apiToken) {
+    const header = req.get("authorization") || "";
+    const given = header.replace(/^Bearer\s+/i, "");
+    if (!safeEqual(given, cfg.apiToken)) {
+      return res.status(401).json({ error: "Invalid or missing bearer token", code: "UNAUTHORIZED" });
+    }
+    return next();
+  }
+  const ip = req.socket.remoteAddress || "";
+  if (LOOPBACK.has(ip) || cfg.allowRemote === true) return next();
+  return res.status(401).json({
+    error: "Document endpoints require PAT_API_TOKEN for non-local clients",
+    code: "UNAUTHORIZED",
+  });
+}
+
+function filenameFromRequest(req) {
+  const header = req.get("x-filename");
+  if (header) return decodeURIComponent(header);
+  const disp = req.get("content-disposition");
+  const m = disp && /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disp);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+function send(res, result, status = 200) {
+  return res.status(status).json(result);
+}
+
+function handleError(res, err) {
+  if (err instanceof intake.IntakeError) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+  console.error("[documents] route error:", err.message);
+  return res.status(500).json({ error: err.message, code: "INTERNAL" });
+}
+
+function createRouter() {
+  const cfg = getConfig();
+  const router = express.Router();
+
+  const rawMultipart = express.raw({ type: "multipart/form-data", limit: cfg.maxBytes + 512 * 1024 });
+  const rawBinary = express.raw({
+    type: ["application/pdf", "image/*", "application/octet-stream", "text/*", "application/vnd.openxmlformats-officedocument.*"],
+    limit: cfg.maxBytes + 1024,
+  });
+
+  // Every document route is authenticated (no token -> loopback only).
+  router.use(requireAuth);
+
+  // --- health (before /:id so "health" is not read as an id) ---------------
+  router.get("/health", async (_req, res) => {
+    const out = { ok: true, storage_root: "configured", watch_intake: cfg.watchIntake, max_bytes: cfg.maxBytes, max_pages: cfg.maxPages };
+    try {
+      store.ensureRoots();
+      out.storage = "ok";
+    } catch (err) {
+      out.ok = false;
+      out.storage = err.message;
+    }
+    try {
+      const p = await docling.probe();
+      out.docling = {
+        reachable: true,
+        version: p.version,
+        endpoint: p.createPath,
+        async: p.isAsync,
+        media_type: p.mediaType,
+        auth: p.authHeader ? p.authHeader.kind : "none",
+        options_declared: p.optionKeys,
+      };
+    } catch (err) {
+      out.ok = false;
+      out.docling = { reachable: false, code: err.code || "ERROR", error: err.message };
+    }
+    return send(res, out, out.ok ? 200 : 503);
+  });
+
+  router.get("/audit/verify", (_req, res) => send(res, audit.verifyChain()));
+
+  // --- upload --------------------------------------------------------------
+  router.post("/", rawMultipart, rawBinary, async (req, res) => {
+    try {
+      let buffer;
+      let filename;
+      let mime;
+      let uploadedBy = req.get("x-uploaded-by") || "api";
+
+      if (req.is("multipart/form-data")) {
+        const parsed = intake.parseMultipart(req.body, req.get("content-type"));
+        buffer = parsed.buffer;
+        filename = parsed.filename;
+        mime = parsed.mime;
+        uploadedBy = parsed.fields.uploaded_by || uploadedBy;
+      } else {
+        buffer = req.body;
+        filename = filenameFromRequest(req);
+        mime = (req.get("content-type") || "").split(";")[0];
+        if (!filename) {
+          throw new intake.IntakeError("FILENAME_REQUIRED", 'Send "X-Filename" (or Content-Disposition) with a raw upload, or use multipart/form-data');
+        }
+      }
+      if (!Buffer.isBuffer(buffer) || !buffer.length) {
+        throw new intake.IntakeError("EMPTY_FILE", "No file bytes received");
+      }
+
+      const result = await pipeline.accept(buffer, { filename, mime }, { uploadedBy, channel: "api" });
+      return send(
+        res,
+        {
+          document_id: result.document.document_id,
+          status: result.document.status,
+          duplicate: result.duplicate,
+          document_type: result.document.doc_type,
+          filename: result.document.original_filename,
+          sha256: result.document.sha256,
+          page_count: result.document.page_count,
+        },
+        result.duplicate ? 200 : 201
+      );
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  // --- read ----------------------------------------------------------------
+  router.get("/", (req, res) => {
+    try {
+      return send(res, {
+        documents: pipeline.listDocuments({ status: req.query.status, docType: req.query.document_type, limit: Number(req.query.limit) || 50 }),
+      });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/:id", (req, res) => {
+    const doc = pipeline.getDocument(req.params.id);
+    if (!doc) return res.status(404).json({ error: "document not found", code: "NOT_FOUND" });
+    return send(res, doc);
+  });
+
+  router.get("/:id/status", (req, res) => {
+    const s = tools.statusOf(req.params.id);
+    if (!s) return res.status(404).json({ error: "document not found", code: "NOT_FOUND" });
+    return send(res, s);
+  });
+
+  router.get("/:id/artifacts", (req, res) => {
+    if (!pipeline.getDocument(req.params.id)) return res.status(404).json({ error: "document not found", code: "NOT_FOUND" });
+    return send(res, { document_id: req.params.id, artifacts: pipeline.getArtifacts(req.params.id) });
+  });
+
+  // Serve Markdown / Docling JSON / extraction inline (no paths, ever).
+  router.get("/:id/artifacts/:kind", async (req, res) => {
+    try {
+      const result = await tools.run("get_document_artifact", {
+        document_id: req.params.id,
+        kind: req.params.kind,
+        max_chars: Number(req.query.max_chars) || 200000,
+      });
+      if (!result.success) return res.status(result.code === "NOT_FOUND" ? 404 : 400).json(result);
+      if (req.params.kind === "docling_json" || req.params.kind === "extraction") {
+        res.type("application/json");
+        return res.send(result.content);
+      }
+      res.type("text/markdown");
+      return res.send(result.content);
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/:id/extraction", (req, res) => {
+    const ex = pipeline.latestExtraction(req.params.id);
+    if (!ex) return res.status(404).json({ error: "no extraction yet", code: "NO_EXTRACTION" });
+    return send(res, {
+      document_id: req.params.id,
+      extractor: ex.extractor,
+      extractor_version: ex.extractor_version,
+      document_type: ex.payload.document_type,
+      review_status: pipeline.getDocument(req.params.id).status,
+      fields: ex.payload.fields,
+      line_items: ex.payload.line_items,
+    });
+  });
+
+  router.get("/:id/validation", (req, res) => {
+    const v = pipeline.latestValidation(req.params.id);
+    if (!v) return res.status(404).json({ error: "not validated yet", code: "NO_VALIDATION" });
+    return send(res, v);
+  });
+
+  router.post("/:id/validate", async (req, res) => {
+    try {
+      const result = await pipeline.runValidation(req.params.id, { actor: req.body?.validated_by || "api" });
+      return send(res, result);
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  // --- review --------------------------------------------------------------
+  router.get("/:id/reviews", (req, res) => {
+    if (!pipeline.getDocument(req.params.id)) return res.status(404).json({ error: "document not found", code: "NOT_FOUND" });
+    return send(res, { document_id: req.params.id, reviews: pipeline.reviews(req.params.id, { openOnly: req.query.open === "1" }) });
+  });
+
+  router.post("/:id/reviews/:reviewId/resolve", (req, res) => {
+    try {
+      const { actor, resolution, status } = req.body || {};
+      if (!actor) throw new intake.IntakeError("ACTOR_REQUIRED", "resolution requires an actor", 400);
+      const row = pipeline.resolveReview(req.params.id, req.params.reviewId, {
+        actor,
+        resolution: resolution || "",
+        status: status === "dismissed" ? "dismissed" : "resolved",
+      });
+      return send(res, row);
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  // --- approval (review decision only — no ERP write) ----------------------
+  router.post("/:id/approve", (req, res) => {
+    try {
+      const { approved_by, note } = req.body || {};
+      const result = pipeline.approveDocument(req.params.id, { actor: approved_by, note });
+      return send(res, {
+        ...result,
+        note: "Document review approved. No ledger entry was posted — downstream writes still require the existing ERP authorisation path.",
+      });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  // --- downstream proposals ------------------------------------------------
+  router.get("/:id/actions", (req, res) => {
+    if (!pipeline.getDocument(req.params.id)) return res.status(404).json({ error: "document not found", code: "NOT_FOUND" });
+    return send(res, { document_id: req.params.id, actions: pipeline.actions(req.params.id) });
+  });
+
+  router.post("/:id/actions", (req, res) => {
+    try {
+      const { action_type, payload, proposed_by, rationale } = req.body || {};
+      const action = pipeline.proposeAction(req.params.id, {
+        actionType: action_type,
+        payload: payload || {},
+        proposedBy: proposed_by || "api",
+        rationale: rationale || "",
+      });
+      return send(res, action, 201);
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.post("/:id/actions/:actionId/decide", (req, res) => {
+    try {
+      const { decision, actor, note } = req.body || {};
+      return send(res, pipeline.decideAction(req.params.id, req.params.actionId, { decision, actor, note }));
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  // --- audit ---------------------------------------------------------------
+  router.get("/:id/audit", (req, res) => {
+    if (!pipeline.getDocument(req.params.id)) return res.status(404).json({ error: "document not found", code: "NOT_FOUND" });
+    return send(res, { document_id: req.params.id, events: audit.forDocument(req.params.id) });
+  });
+
+  // Body-parser failures (too large, malformed) land here.
+  router.use((err, _req, res, _next) => {
+    if (err && /too large|entity\.too\.large/i.test(err.message || "")) {
+      return res.status(413).json({ error: `Payload exceeds DOC_MAX_BYTES (${cfg.maxBytes})`, code: "FILE_TOO_LARGE" });
+    }
+    return handleError(res, err || new Error("unexpected error"));
+  });
+
+  return router;
+}
+
+module.exports = { createRouter, requireAuth };

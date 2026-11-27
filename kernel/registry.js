@@ -45,6 +45,87 @@ const TOOLS = [
     },
   },
 
+  // --- Documents (offline ingestion harness) -----------------------------
+  {
+    name: "ingest_document",
+    description: "Queue a business document for local conversion. Takes a bare filename already placed in the watched intake folder — never a filesystem path. Returns a document_id.",
+    mode: "write", scope: "*", category: "document",
+    required: ["intake_file"],
+    properties: {
+      intake_file: { type: "string", description: "Bare filename from the intake folder, e.g. 'invoice-1001.pdf'" },
+      uploaded_by: { type: "string", description: "Who is submitting the document" },
+    },
+  },
+  {
+    name: "get_document_status",
+    description: "Check conversion/validation status of a document: uploaded, queued, converting, converted, needs_review, validated or failed.",
+    mode: "read", scope: "*", category: "document",
+    required: ["document_id"],
+    properties: { document_id: { type: "string", description: "Document UUID" } },
+  },
+  {
+    name: "get_document_summary",
+    description: "Evidence-linked summary of a document: classified type, extracted fields, and page citations for every value. Use this before discussing document content.",
+    mode: "read", scope: "*", category: "document",
+    required: ["document_id"],
+    properties: {
+      document_id: { type: "string", description: "Document UUID" },
+      max_chars: { type: "number", description: "Max length of the summary string (default 4000)" },
+    },
+  },
+  {
+    name: "get_document_artifact",
+    description: "Fetch converted text inline: kind=markdown (readable), docling_json (lossless parse) or extraction (normalized fields). No file paths are exposed.",
+    mode: "read", scope: "*", category: "document",
+    required: ["document_id", "kind"],
+    properties: {
+      document_id: { type: "string", description: "Document UUID" },
+      kind: { type: "string", enum: ["markdown", "docling_json", "extraction"], description: "Which artifact to return" },
+      max_chars: { type: "number", description: "Truncation limit (default 4000, max 50000)" },
+    },
+  },
+  {
+    name: "search_document_content",
+    description: "Search converted document text and return page-cited snippets. Optionally scope to one document.",
+    mode: "read", scope: "*", category: "document",
+    required: ["query"],
+    properties: {
+      query: { type: "string", description: "Text to find (min 2 chars)" },
+      document_id: { type: "string", description: "Restrict the search to one document" },
+      limit: { type: "number", description: "Max hits (default 10, max 50)" },
+    },
+  },
+  {
+    name: "get_financial_extraction",
+    description: "Return the normalized financial extraction (invoice number, dates, vendor, amounts as decimal strings, line items) with evidence per field.",
+    mode: "read", scope: "*", category: "document",
+    required: ["document_id"],
+    properties: { document_id: { type: "string", description: "Document UUID" } },
+  },
+  {
+    name: "validate_financial_document",
+    description: "Run deterministic finance checks (subtotal+tax=total, line-item arithmetic, duplicate invoice, vendor match, dates, currency, bank reconciliation). Failures open review items and never auto-correct data.",
+    mode: "write", scope: "*", category: "document",
+    required: ["document_id"],
+    properties: {
+      document_id: { type: "string", description: "Document UUID" },
+      validated_by: { type: "string", description: "Who triggered the run (audit trail)" },
+    },
+  },
+  {
+    name: "propose_document_action",
+    description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
+    mode: "write", scope: "*", category: "document",
+    required: ["document_id", "action_type"],
+    properties: {
+      document_id: { type: "string", description: "Document UUID (must be validated)" },
+      action_type: { type: "string", enum: ["record_invoice", "record_payment", "create_purchase_order", "send_supplier_message"], description: "Proposed downstream action" },
+      payload: { type: "object", description: "Proposed values (amounts as decimal strings)" },
+      rationale: { type: "string", description: "Why this action is appropriate" },
+      proposed_by: { type: "string", description: "Who is proposing" },
+    },
+  },
+
   // --- Communication / tasks ---------------------------------------------
   {
     name: "send_message",
@@ -454,10 +535,18 @@ const INTENT_TOOLS = {
   ledger: [
     "get_ledger", "get_assets", "record_invoice", "record_payment",
   ],
+  document: [
+    "ingest_document", "get_document_status", "get_document_summary",
+    "get_document_artifact", "search_document_content", "get_financial_extraction",
+    "validate_financial_document", "propose_document_action",
+    "record_invoice", "record_payment", "search_parties",
+  ],
   general: [
     "send_message", "get_followups", "search_objects", "get_ledger",
     "get_assets", "lookup_skill", "check_stock", "create_item",
     "create_party", "list_pending", "lookup_bom", "search_parties",
+    "get_document_status", "get_document_summary", "search_document_content",
+    "get_financial_extraction",
   ],
   learning: ["amend_workflow", "lookup_skill"],
 };

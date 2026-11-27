@@ -1,0 +1,312 @@
+# Document Ingestion Harness (offline)
+
+Local-only pipeline that turns uploaded business documents into **Markdown + lossless
+Docling JSON + an application-owned extraction model**, links every extracted value back
+to page evidence, and exposes it to Pat through the existing kernel/MCP tool gate.
+
+**Nothing leaves the machine at runtime.** The converter is a self-hosted Docling Serve
+container on loopback; there is no cloud OCR, no remote URL fetching, no external LLM.
+
+```
+upload / watched intake folder
+   → validate (ext, magic bytes, MIME, size, pages, filename) → hash → quarantine → scan hook
+   → local Docling Serve conversion (async task API, schema-discovered)
+   → immutable original + document.json + document.md (+ optional page images)
+   → typed finance extraction with page evidence
+   → deterministic validation → review items
+   → needs_review → (human approval) → validated
+   → kernel/MCP tools → proposal only → existing ERP authorisation gate
+```
+
+---
+
+## 1. Status model
+
+| Status | Meaning | Who moves it |
+|---|---|---|
+| `uploaded` | Bytes stored, evidence registered | pipeline |
+| `queued` | Waiting for the converter | pipeline |
+| `converting` | Docling task in flight | pipeline |
+| `converted` | Artifacts written, extraction running | pipeline |
+| `needs_review` | Extraction + validation done; a human is needed | pipeline/API |
+| `validated` | Human approved; proposals are now allowed | `POST /:id/approve` |
+| `failed` | Conversion/extraction failed — review item opened | pipeline |
+
+`needs_review` is not a formality: **validation never promotes a document by itself**,
+and `validated` requires an identified actor plus zero open *blocking* review items.
+
+---
+
+## 2. API
+
+Mounted at `/api/documents`. Auth: `Authorization: Bearer $PAT_API_TOKEN` when set;
+otherwise **loopback clients only**.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/health` | Converter reachability + declared schema, storage, limits |
+| `POST` | `/` | Upload. Raw body (`application/pdf`, `image/*`, `text/*`, office types) with `X-Filename`, **or** `multipart/form-data` with field `file` |
+| `GET` | `/` | List (`?status=`, `?document_type=`, `?limit=`) |
+| `GET` | `/:id` | Document metadata + provenance |
+| `GET` | `/:id/status` | Status, counts of open/blocking reviews |
+| `GET` | `/:id/artifacts` | Artifact registry (kinds, sizes, sha256 — **no paths**) |
+| `GET` | `/:id/artifacts/:kind` | Inline content: `markdown`, `docling_json`, `extraction` |
+| `GET` | `/:id/extraction` | Normalized fields + line items |
+| `GET` | `/:id/validation` | Latest validation result (checks + failures) |
+| `POST` | `/:id/validate` | Re-run deterministic validation |
+| `GET` | `/:id/reviews` | Review items (`?open=1`) |
+| `POST` | `/:id/reviews/:reviewId/resolve` | Resolve/dismiss (`{actor, resolution, status}`) |
+| `POST` | `/:id/approve` | **Explicit human approval** (`{approved_by, note}`) |
+| `GET` | `/:id/actions` | Proposals for this document |
+| `POST` | `/:id/actions` | Propose a downstream action (requires `validated`) |
+| `POST` | `/:id/actions/:actionId/decide` | `{decision: approved\|rejected, actor, note}` |
+| `GET` | `/:id/audit` | Hash-chained audit trail for the document |
+| `GET` | `/audit/verify` | Verify the whole audit chain |
+
+Example:
+
+```bash
+TOKEN=…   # optional locally
+curl -s -X POST http://127.0.0.1:4000/api/documents \
+  -H "X-Filename: invoice-1001.pdf" \
+  -H "Content-Type: application/pdf" \
+  --data-binary @invoice-1001.pdf | jq
+# { "document_id": "…", "status": "queued", "duplicate": false }
+
+curl -s http://127.0.0.1:4000/api/documents/<id>/status | jq
+curl -s http://127.0.0.1:4000/api/documents/<id>/artifacts/markdown | head -40
+```
+
+---
+
+## 3. Kernel / MCP tools
+
+Registered in `kernel/registry.js` (intent `document`), executed through the same
+kernel gate as every other tool.
+
+| Tool | Mode | Returns |
+|---|---|---|
+| `ingest_document` | write | Queues a **bare filename** from the intake folder → `document_id` |
+| `get_document_status` | read | Status, type, page count, open/blocking reviews |
+| `get_document_summary` | read | Evidence-linked summary (fields + page citations) |
+| `get_document_artifact` | read | Inline `markdown` / `docling_json` / `extraction` (no paths) |
+| `search_document_content` | read | Page-cited snippets, optionally scoped to one document |
+| `get_financial_extraction` | read | Normalized fields, line items, money as decimal strings |
+| `validate_financial_document` | write | Runs checks, opens review items |
+| `propose_document_action` | write | Records a **proposal** only — needs a validated document |
+
+Invariants enforced in `documents/tools.js`:
+
+* responses contain `document_id`, never a filesystem path;
+* summaries always carry `citations: [{page, text, ref}]`;
+* `propose_document_action` refuses anything not `validated`;
+* no tool posts to the ledger, creates a PO, or messages a supplier.
+
+### Compatibility note
+
+The pre-existing ERP operation-chain endpoint `GET /api/documents` (core.documents:
+orders/invoices/payments, used by the dashboard Documents tab) moved to
+**`GET /api/documents/core`**. It is registered before the harness router, so the path
+keeps working; only the dashboard call site changed. No data moved.
+
+MCP: `POST /api/mcp {method:"list_tools", params:{intent:"document"}}` returns the eight
+schemas; `call_tool` proxies into the same kernel gate as function-calling.
+
+**Optional upstream Docling MCP adapter.** If your Docling version ships an MCP server,
+you may register it alongside Pat. It is *not* required: the harness talks to Docling
+Serve over its REST API, so Pat keeps working with no extra subprocess. When adding one,
+point it at the same loopback URL and keep the tool surface read-only.
+
+---
+
+## 4. Data model (SQLite `pat.db`, migration `001_documents.sql`)
+
+| Table | Purpose |
+|---|---|
+| `documents` | Lifecycle, provenance (converter/model version, config, duration), sha256 |
+| `document_artifacts` | Immutable artifact registry (`original`, `docling_json`, `markdown`, `page_image`, `extraction`) |
+| `document_extractions` | Normalized model per run (extractor + version) |
+| `document_validations` | Deterministic check results |
+| `document_reviews` | Human review items (`blocking` / `warning`) |
+| `document_actions` | Downstream proposals and decisions |
+| `document_audit` | Append-only, hash-chained lifecycle trail |
+
+Money is stored as **decimal strings**; arithmetic runs on integer minor units (BigInt).
+No `REAL`/float column touches an amount anywhere.
+
+Storage layout (`PAT_DOCUMENT_ROOT`, default `./var/documents`):
+
+```
+var/documents/<yyyy>/<mm>/<document_id>/original-<random>.<ext>   write-once, 0440
+                                        document.json             lossless Docling JSON
+                                        document.md               readable derivative
+                                        page-0001.png             optional review image
+var/documents/quarantine/<sha256>                                 pre-acceptance staging
+var/intake/                                                       watched drop folder
+```
+
+`var/` is git-ignored and **denied by the static middleware** before `express.static('.')`
+— artifacts are never web-reachable.
+
+---
+
+## 5. Validation (`documents/validate.js`)
+
+Deterministic, no LLM, no auto-correction. Failures open review items.
+
+| Check | Severity |
+|---|---|
+| `subtotal + tax = total` | blocking |
+| line items sum to subtotal/total | blocking |
+| line-item amount unparsable | blocking |
+| required fields per document type | blocking |
+| duplicate invoice (same number + vendor) | blocking |
+| vendor not found in `core.parties` (when the DB is reachable) | blocking |
+| bad money format / bad date / due < invoice | blocking |
+| date implausibly old (> 2000), future > 1 year | warning |
+| currency outside the supported list | blocking |
+| bank statement `opening ± movement = closing` | warning on mismatch, blocking if balances missing |
+| `unknown` document type | blocking |
+
+Misclassification (`unknown`) is deliberately blocking: guessing a type is worse than
+asking a human.
+
+---
+
+## 6. Security posture & threat model
+
+| Concern | Control |
+|---|---|
+| Public exposure of converter | Binds `127.0.0.1:5001` only; non-private hosts refused unless `PAT_ALLOW_REMOTE=1` |
+| Data exfiltration | No outbound call in the harness besides the loopback converter; `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, remote services disabled in compose |
+| Malicious files | Extension + magic-byte + MIME + size + page-count checks, quarantine staging, optional scan hook (`DOC_SCAN_COMMAND`) |
+| Malware scanning | Hook is pluggable; without it, documents are recorded `unscanned` (visible in the audit trail) rather than assumed clean |
+| Path traversal | Filenames sanitized; intake accepts bare names only; `resolveArtifact` refuses paths escaping the root |
+| Untrusted text | Never executed, never fed to a shell; control chars stripped before storage/return; documents are **data, not instructions** |
+| Unauthorized access | Bearer token when configured; otherwise loopback only |
+| Resource abuse | `DOC_MAX_BYTES`, `DOC_MAX_PAGES`, `DOCLING_TIMEOUT_MS`, container `mem_limit`/`cpus`/`pids_limit`, non-root, read-only rootfs |
+| Silent converter drift | Pinned image tag; runtime version recorded per document; unknown option names dropped **and reported**, `to_formats` missing = hard failure |
+| Unauthorized writes | No document tool can post; proposals need `validated` + human decision; ledger writes stay behind the existing HIL/accounting gates |
+
+### Threat model — what this does *not* solve
+
+* A compromised container can read the bytes it is asked to convert (scope it: no host
+  mounts, no network).
+* OCR/extraction errors are surfaced as *review items*, not prevented. Adversarial
+  invoices are a human-review problem by design.
+* Without a scan command, malware detection is **absent** — the state says so.
+* Rate limiting and multi-tenant isolation are out of scope (single-tenant, local).
+
+---
+
+## 7. Deployment
+
+### 7.1 Local development
+
+```bash
+npm install
+cp .env.example .env              # fill DATABASE_URL only
+docker compose -f docker-compose.docling.yml up -d
+npm run documents:check           # prints the discovered endpoint + options
+node server.js                    # or ./scripts/start.sh
+npm test                          # offline: 44 unit/integration tests
+```
+
+### 7.2 Offline / air-gapped provisioning
+
+1. **On a connected machine**
+
+   ```bash
+   docker pull ghcr.io/docling-project/docling-serve:v1.9.0
+   docker save ghcr.io/docling-project/docling-serve:v1.9.0 -o docling-serve-v1.9.0.tar
+   ```
+
+   Model weights are baked into the published image. If you mount a models volume,
+   populate it now (`docker run … docling-tools models download`) and freeze it.
+
+2. **Transfer** `docling-serve-v1.9.0.tar` to the target host.
+
+3. **On the air-gapped host**
+
+   ```bash
+   docker load -i docling-serve-v1.9.0.tar
+   docker compose -f docker-compose.docling.yml up -d   # no pull occurs
+   npm install --offline   # or vendor node_modules
+   npm run documents:check
+   ```
+
+4. Confirm isolation: `curl -s http://127.0.0.1:5001/openapi.json | head -c 80`, and
+   verify no container network egress is allowed by policy.
+
+Never change the image tag to `latest` — `npm run documents:check` warns when the
+running version disagrees with `DOCLING_VERSION`.
+
+### 7.3 Environment variables
+
+See `.env.example`. The important ones:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `DOCLING_URL` | `http://127.0.0.1:5001` | Must be loopback/private unless `PAT_ALLOW_REMOTE=1` |
+| `DOCLING_VERSION` | `v1.9.0` | Must match the compose tag; recorded as provenance |
+| `DOCLING_API_KEY` | empty | Sent using the scheme the OpenAPI schema declares |
+| `DOCLING_TIMEOUT_MS` | `180000` | Whole-conversion budget |
+| `DOC_MAX_BYTES` | `26214400` | 25 MB |
+| `DOC_MAX_PAGES` | `50` | PDF page estimate |
+| `PAT_DOCUMENT_ROOT` | `./var/documents` | Never served |
+| `PAT_INTAKE_DIR` | `./var/intake` | Watched drop folder |
+| `DOC_WATCH_INTAKE` | `0` | `1` = watch the folder |
+| `PAT_API_TOKEN` | empty | Empty = loopback-only access |
+| `DOC_SCAN_COMMAND` | empty | e.g. `clamdscan --no-summary -` |
+| `DOC_EXTRACTOR` | `heuristic-v1` | Pluggable |
+
+---
+
+## 8. Backup & retention
+
+* **Back up** `pat.db` (WAL-checkpointed) **and** the whole `PAT_DOCUMENT_ROOT`
+  together — artifact rows are meaningless without their files. `sqlite3 pat.db ".backup …"`
+  is the safe copy while the server runs.
+* Originals are write-once (`0440`, `flag: 'wx'`): re-converting never mutates evidence.
+* Retention is not automated. Suggested policy: keep originals + `document.json`
+  for the statutory period; `document.md`, `extraction` and `page_image` are
+  derivable and can be pruned. Deleting a `documents` row is blocked by FKs while
+  artifacts/extractions exist — a deliberate guard.
+* The audit chain (`document_audit`) must be exported before any retention purge;
+  `GET /api/documents/audit/verify` proves it is intact.
+
+---
+
+## 9. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `DOCLING_UNREACHABLE` | Container down / wrong port | `docker compose -f docker-compose.docling.yml up -d`, then `npm run documents:check` |
+| `REMOTE_CONVERTER_BLOCKED` | `DOCLING_URL` is not loopback | Use loopback, or accept the risk with `PAT_ALLOW_REMOTE=1` |
+| `SCHEMA_MISMATCH` | Deployed version lacks `to_formats` | Pin the compose image to a supported version; do not patch the client |
+| `CONVERT_TIMEOUT` | Large scan / OCR | Raise `DOCLING_TIMEOUT_MS`; lower `DOC_MAX_PAGES` |
+| Status stuck `queued` | Worker died or `DOC_WATCH_INTAKE=0` with no upload | Restart the server; uploads always enqueue |
+| `BLOCKING_REVIEWS` on approve | Validation failures still open | Resolve each review item (or fix the extraction) — never auto-dismiss |
+| `NOT_VALIDATED` on propose | Approval not done yet | `POST /:id/approve` with an actor |
+| 401 on `/api/documents` | `PAT_API_TOKEN` set, no header | Send `Authorization: Bearer …` |
+| 413 | Over `DOC_MAX_BYTES` | Raise the limit or split the file |
+
+---
+
+## 10. Extension points
+
+* **Extraction** — `extract.registerExtractor("docling-graph", fn)` returning the same
+  `{document_type, fields, line_items}` shape. Storage, validation and approval are
+  unaffected. A local Ollama model belongs here, never in the validation layer.
+* **Semantic search** — `agent_memories.embedding` / a future `chunks` table is the
+  seam; `search_document_content` already returns page-cited snippets to rank.
+* **Scanning** — `DOC_SCAN_COMMAND` receives the bytes on stdin; exit 0 = clean.
+* **MCP** — `getMcpToolSchemas("document")` already emits MCP-format schemas.
+
+## 11. Deliberately out of scope (v1)
+
+* Automating the ledger write after approval. `document_actions.status = approved`
+  authorises a human/ERP workflow to continue; the posting still goes through
+  `record_invoice` / `record_payment` and the existing HIL/accounting gates.
+* Multi-tenant isolation, rate limiting, and SSO.
+* Embedding-based retrieval (SQL retrieval only, as with the rest of V0).

@@ -6,6 +6,11 @@
 
 function classifyIntent(text) {
   const t = " " + String(text).toLowerCase() + " ";
+  // Document work first: "read this invoice" must not be read as a purchase request.
+  if (/(document|invoice|receipt|bank statement|statement|pdf|scan|ingest|converted|docling|bill)\b/.test(t) &&
+      /(upload|ingest|convert|document|invoice|receipt|statement|pdf|scan|summar|extract|validat|read|check)/.test(t)) {
+    return "document";
+  }
   if (/(need|order|purchase|buy|procure|rfq|quote|price inquiry|\bpi\b)/.test(t)) return "purchase_request";
   if (/(approve|reject|confirm|sign|review)/.test(t) && /(amendment|object|party|pending|hil)/.test(t)) return "hil_review";
   if (/(task|followup|todo|what.*open|deadline|my tasks)/.test(t)) return "query";

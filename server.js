@@ -17,6 +17,8 @@ const { route, nameMatches } = require("./memory/router");
 const { buildContext } = require("./memory/retriever");
 const { parseBom, formatBom } = require("./memory/bom-parser");
 const { computeCompleteness } = require("./memory/schemas");
+// Offline document-ingestion harness (Docling Serve -> artifacts -> review -> tools)
+const documents = require("./documents");
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL || "postgres://localhost/core" });
 
@@ -1576,7 +1578,10 @@ app.get("/api/warehouse/bom/:item_id", async (req, res) => {
 });
 
 // --- Documents (Order / Invoice / Payment / Production Order chain) --------
-app.get("/api/documents", async (req, res) => {
+// NOTE: renamed from /api/documents — that path now belongs to the offline
+// ingestion harness (POST/GET /api/documents). Registered here, before the
+// harness mount, so this ERP chain view keeps working unchanged.
+app.get("/api/documents/core", async (req, res) => {
   const { type, party_id } = req.query;
   const clauses = [];
   const params = [];
@@ -1891,6 +1896,9 @@ const PAT_TOOLS = getToolSchemas(); // single source of truth: kernel/registry.j
 async function executeTool(tool, persona) {
   const { name, args } = tool;
   try {
+    // Document-harness tools live in documents/tools.js — same kernel gate,
+    // separate module so the ingestion rules stay reviewable in one place.
+    if (documents.tools.owns(name)) return documents.tools.run(name, args, persona);
     switch (name) {
       case "create_object": {
         // Dedupe: fuzzy-search existing objects by name before inserting.
@@ -3509,6 +3517,20 @@ app.get("/api/pat/vendors/:party_id/catalog", (req, res) => {
 // Pending parties (HIL/accounting gate) — everything not yet promoted
 app.get("/api/pat/pending-parties", (req, res) => {
   res.json(pat.prepare("SELECT * FROM pending_parties WHERE promotion_status != 'promoted' ORDER BY created_at DESC").all());
+});
+
+// ============================================================================
+// Document ingestion harness — migrations, routes, intake watcher.
+// Local only: Docling Serve on loopback, artifacts under var/ (never served).
+// ============================================================================
+documents.setup({ pat, pool, migrate: true, watch: true });
+app.use("/api/documents", documents.routes());
+
+// Artifact + intake roots must never be reachable over HTTP, even though
+// express.static('.') below serves the project directory.
+app.use((req, res, next) => {
+  if (/^\/(var|storage)(\/|$)/.test(req.path)) return res.status(404).end();
+  next();
 });
 
 // Serve frontend files (index.html, jsx) for the CDN prototype

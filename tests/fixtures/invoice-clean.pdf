@@ -1,0 +1,74 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 724 >>
+stream
+BT
+/F1 12 Tf
+72 720 Td
+(ACME METALS LTD) Tj
+0 -18 Td
+(120 Foundry Road, Sheffield) Tj
+0 -18 Td
+() Tj
+0 -18 Td
+(INVOICE) Tj
+0 -18 Td
+(Invoice No. INV-1001) Tj
+0 -18 Td
+(Invoice Date: 2026-03-04) Tj
+0 -18 Td
+(Due Date: 2026-04-03) Tj
+0 -18 Td
+(Vendor: Acme Metals) Tj
+0 -18 Td
+(Bill To: Pat Industries) Tj
+0 -18 Td
+() Tj
+0 -18 Td
+(Description            Qty    Unit      Amount) Tj
+0 -18 Td
+(Steel bracket 40mm      100    4.00      400.00) Tj
+0 -18 Td
+(Mounting plate          50     8.00      400.00) Tj
+0 -18 Td
+(Fastener kit            50     2.50      125.00) Tj
+0 -18 Td
+() Tj
+0 -18 Td
+(Subtotal: 925.00) Tj
+0 -18 Td
+(Tax: 75.00) Tj
+0 -18 Td
+(Total: 1000.00 USD) Tj
+0 -18 Td
+() Tj
+0 -18 Td
+(Payment terms: Net 30) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000001015 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1085
+%%EOF
