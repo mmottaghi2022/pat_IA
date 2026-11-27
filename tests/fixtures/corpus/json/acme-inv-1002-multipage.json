@@ -1,0 +1,427 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.9.0",
+  "pages": {
+    "1": {
+      "page_no": 1,
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    },
+    "2": {
+      "page_no": 2,
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    }
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": []
+  },
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "label": "text",
+      "text": "Acme Metals",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/1",
+      "label": "text",
+      "text": "120 Foundry Road, Sheffield",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/2",
+      "label": "section_header",
+      "text": "INVOICE",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/3",
+      "label": "text",
+      "text": "Invoice No. INV-1002",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/4",
+      "label": "text",
+      "text": "Invoice Date: 2026-03-19",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/5",
+      "label": "text",
+      "text": "Due Date: 2026-04-18",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/6",
+      "label": "text",
+      "text": "Vendor: Acme Metals",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/7",
+      "label": "text",
+      "text": "Bill To: Pat Industries",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/8",
+      "label": "text",
+      "text": "Description                  Qty      Unit       Amount",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/9",
+      "label": "text",
+      "text": "Steel bracket 60mm            120      5.25      630.00",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/10",
+      "label": "text",
+      "text": "Reinforced hinge               40     12.50      500.00",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/11",
+      "label": "text",
+      "text": "Powder coat finish            160      1.75      280.00",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/12",
+      "label": "text",
+      "text": "Assembly labour                 8     45.00      360.00",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/13",
+      "label": "text",
+      "text": "Subtotal: 1770.00 USD",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/14",
+      "label": "text",
+      "text": "Tax: 141.60 USD",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/15",
+      "label": "text",
+      "text": "Total: 1911.60 USD",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/16",
+      "label": "text",
+      "text": "Payment terms: Net 30",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/17",
+      "label": "text",
+      "text": "Bank: First Local Bank  IBAN US00 1234 5678 9012",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "self_ref": "#/tables/0",
+      "label": "table",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 400,
+            "r": 540,
+            "b": 200
+          }
+        }
+      ],
+      "data": {
+        "table_cells": [
+          {
+            "text": "Description"
+          },
+          {
+            "text": "Qty"
+          },
+          {
+            "text": "Unit"
+          },
+          {
+            "text": "Amount"
+          },
+          {
+            "text": "Steel bracket 60mm"
+          },
+          {
+            "text": "120"
+          },
+          {
+            "text": "5.25"
+          },
+          {
+            "text": "630.00"
+          },
+          {
+            "text": "Reinforced hinge"
+          },
+          {
+            "text": "40"
+          },
+          {
+            "text": "12.50"
+          },
+          {
+            "text": "500.00"
+          }
+        ]
+      }
+    },
+    {
+      "self_ref": "#/tables/1",
+      "label": "table",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 400,
+            "r": 540,
+            "b": 200
+          }
+        }
+      ],
+      "data": {
+        "table_cells": [
+          {
+            "text": "Description"
+          },
+          {
+            "text": "Qty"
+          },
+          {
+            "text": "Unit"
+          },
+          {
+            "text": "Amount"
+          },
+          {
+            "text": "Powder coat finish"
+          },
+          {
+            "text": "160"
+          },
+          {
+            "text": "1.75"
+          },
+          {
+            "text": "280.00"
+          },
+          {
+            "text": "Assembly labour"
+          },
+          {
+            "text": "8"
+          },
+          {
+            "text": "45.00"
+          },
+          {
+            "text": "360.00"
+          }
+        ]
+      }
+    }
+  ],
+  "pictures": []
+}

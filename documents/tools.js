@@ -20,6 +20,7 @@ const store = require("./store");
 const { IntakeError } = require("./intake");
 const pipeline = require("./pipeline");
 const extract = require("./extract");
+const searchIndex = require("./search");
 
 const TOOL_NAMES = [
   "ingest_document",
@@ -209,7 +210,36 @@ async function run(name, args = {}, persona = { name: "pat" }) {
         if (query.length < 2) return err("QUERY_TOO_SHORT", "query must be at least 2 characters");
         const limit = Math.min(Number(args.limit) || 10, 50);
         const targetDoc = args.document_id || null;
+        const docType = args.document_type || null;
 
+        // Primary path: the FTS5 index (deterministic, page-exact, offline).
+        let result = { hits: [], strategy: "none", count: 0 };
+        try {
+          result = searchIndex.search(query, { documentId: targetDoc, docType, limit });
+        } catch (_) {
+          result = { hits: [], strategy: "unavailable", count: 0 };
+        }
+
+        if (result.hits.length) {
+          return {
+            success: true,
+            query,
+            strategy: `fts:${result.strategy}`,
+            count: result.hits.length,
+            hits: result.hits.map((h) => ({
+              document_id: h.document_id,
+              page: h.page,
+              kind: h.kind,
+              chunk_id: h.chunk_id,
+              snippet: h.snippet,
+            })),
+            note: "Snippets are quoted source text, cited by page.",
+          };
+        }
+
+        // Fallback: documents converted before the index existed (or an index
+        // that could not be built) are still searchable, slower.
+        const hits = [];
         const docs = targetDoc
           ? [pipeline.getDocument(targetDoc)].filter(Boolean)
           : db()
@@ -218,9 +248,9 @@ async function run(name, args = {}, persona = { name: "pat" }) {
               .map((r) => pipeline.getDocument(r.document_id));
 
         const needle = query.toLowerCase();
-        const hits = [];
         for (const doc of docs) {
           if (!doc) continue;
+          if (docType && doc.doc_type !== docType) continue;
           const json = doclingArtifact(doc.document_id);
           const units = json ? extract.buildTextIndex(json) : [];
           const source = units.length ? units : [{ text: markdownArtifact(doc.document_id) || "", page: null }];
@@ -238,7 +268,16 @@ async function run(name, args = {}, persona = { name: "pat" }) {
           }
           if (hits.length >= limit) break;
         }
-        return { success: true, query, count: hits.length, hits, note: "Snippets are quoted source text, cited by page." };
+        return {
+          success: true,
+          query,
+          strategy: "scan",
+          count: hits.length,
+          hits,
+          note: hits.length
+            ? "Snippets are quoted source text, cited by page. (Index unavailable — served by direct scan.)"
+            : "No matches. If this is a fresh corpus the document may still be converting.",
+        };
       }
 
       // ---------------------------------------------------------------------

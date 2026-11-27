@@ -1,0 +1,126 @@
+[
+  {
+    "q": "INV-1001",
+    "expect_doc": [
+      "acme-inv-1001",
+      "northwind-inv-1001",
+      "statement-checking-march"
+    ],
+    "note": "AMBIGUOUS BY DESIGN: two vendors use INV-1001 and the statement references it — any of the three is a correct hit"
+  },
+  {
+    "q": "INV-1001 Northwind",
+    "expect_doc": "northwind-inv-1001",
+    "expect_page": 1,
+    "note": "disambiguates the shared number"
+  },
+  {
+    "q": "INV-1002",
+    "expect_doc": [
+      "acme-inv-1002-multipage",
+      "statement-checking-march"
+    ],
+    "note": "invoice + the statement payment line referencing it"
+  },
+  {
+    "q": "assembly labour",
+    "expect_doc": "acme-inv-1002-multipage",
+    "expect_page": 2,
+    "note": "line item that only exists on page 2"
+  },
+  {
+    "q": "powder coat finish",
+    "expect_doc": "acme-inv-1002-multipage",
+    "expect_page": 2
+  },
+  {
+    "q": "INV-77120",
+    "expect_doc": "bosch-inv-77120"
+  },
+  {
+    "q": "halogen bulb",
+    "expect_doc": "bosch-inv-77120"
+  },
+  {
+    "q": "tyre valve kit",
+    "expect_doc": "continental-inv-20841"
+  },
+  {
+    "q": "All-season tyre 205/55R16",
+    "expect_doc": "continental-inv-20841"
+  },
+  {
+    "q": "INV-0998",
+    "expect_doc": "acme-inv-0998-late",
+    "note": "prior-year invoice"
+  },
+  {
+    "q": "R-5521",
+    "expect_doc": "receipt-harbour-supplies"
+  },
+  {
+    "q": "packing tape",
+    "expect_doc": "receipt-harbour-supplies"
+  },
+  {
+    "q": "Diesel 62L",
+    "expect_doc": "receipt-fuel-card"
+  },
+  {
+    "q": "Same-day delivery",
+    "expect_doc": "receipt-courier"
+  },
+  {
+    "q": "Account Number 12345678",
+    "expect_doc": "statement-checking-march"
+  },
+  {
+    "q": "Opening balance",
+    "expect_doc": [
+      "statement-checking-march",
+      "statement-savings-q1"
+    ],
+    "note": "present in both statements — either is correct"
+  },
+  {
+    "q": "Interest credit",
+    "expect_doc": "statement-savings-q1"
+  },
+  {
+    "q": "late delivery penalty",
+    "expect_doc": "contract-supply-acme-2026",
+    "expect_page": 1,
+    "note": "clause language"
+  },
+  {
+    "q": "weeks of delay",
+    "expect_doc": "contract-supply-acme-2026",
+    "note": "paraphrase-adjacent"
+  },
+  {
+    "q": "governed by the laws of the State of Delaware",
+    "expect_doc": "contract-supply-acme-2026",
+    "expect_page": 2
+  },
+  {
+    "q": "counterbalance forklift",
+    "expect_doc": "contract-lease-forklift"
+  },
+  {
+    "q": "early termination fee three months rent",
+    "expect_doc": "contract-lease-forklift",
+    "note": "multi-term query"
+  },
+  {
+    "q": "liquidated damages 25,000",
+    "expect_doc": "contract-nda-northwind"
+  },
+  {
+    "q": "concentration risk tyre supplier",
+    "expect_doc": "report-q1-spend"
+  },
+  {
+    "q": "steel prices increased 6%",
+    "expect_doc": "report-q1-spend"
+  }
+]

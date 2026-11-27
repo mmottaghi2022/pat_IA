@@ -1,0 +1,61 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 656 >>
+stream
+BT
+/F1 11 Tf
+72 740 Td
+(QUARTERLY PROCUREMENT REPORT) Tj
+0 -16 Td
+(Period: 2026-01-01 to 2026-03-31) Tj
+0 -16 Td
+() Tj
+0 -16 Td
+(Total spend by vendor:) Tj
+0 -16 Td
+(Acme Metals                 4,120.00 USD) Tj
+0 -16 Td
+(Bosch Inc                     812.00 EUR) Tj
+0 -16 Td
+(Continental Tires GmbH       5,016.00 EUR) Tj
+0 -16 Td
+(Northwind Co                  670.00 USD) Tj
+0 -16 Td
+() Tj
+0 -16 Td
+(Commentary:) Tj
+0 -16 Td
+(Steel prices increased 6% versus the previous quarter.) Tj
+0 -16 Td
+(Tyre spend is concentrated in a single supplier, which is a concentration risk.) Tj
+0 -16 Td
+(Recommendation: qualify a second tyre supplier before Q3.) Tj
+ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000000 65535 f 
+0000000185 00000 n 
+0000000311 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1017
+%%EOF

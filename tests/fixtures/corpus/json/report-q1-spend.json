@@ -1,0 +1,247 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.9.0",
+  "pages": {
+    "1": {
+      "page_no": 1,
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    }
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": []
+  },
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "label": "section_header",
+      "text": "QUARTERLY PROCUREMENT REPORT",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/1",
+      "label": "text",
+      "text": "Period: 2026-01-01 to 2026-03-31",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/2",
+      "label": "text",
+      "text": "Total spend by vendor:",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/3",
+      "label": "text",
+      "text": "Acme Metals                 4,120.00 USD",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/4",
+      "label": "text",
+      "text": "Bosch Inc                     812.00 EUR",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/5",
+      "label": "text",
+      "text": "Continental Tires GmbH       5,016.00 EUR",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/6",
+      "label": "text",
+      "text": "Northwind Co                  670.00 USD",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/7",
+      "label": "text",
+      "text": "Commentary:",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/8",
+      "label": "text",
+      "text": "Steel prices increased 6% versus the previous quarter.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/9",
+      "label": "text",
+      "text": "Tyre spend is concentrated in a single supplier, which is a concentration risk.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/10",
+      "label": "text",
+      "text": "Recommendation: qualify a second tyre supplier before Q3.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "self_ref": "#/tables/0",
+      "label": "table",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 400,
+            "r": 540,
+            "b": 200
+          }
+        }
+      ],
+      "data": {
+        "table_cells": [
+          {
+            "text": "Vendor"
+          },
+          {
+            "text": "Spend"
+          },
+          {
+            "text": "Acme Metals"
+          },
+          {
+            "text": "4120.00 USD"
+          },
+          {
+            "text": "Bosch Inc"
+          },
+          {
+            "text": "812.00 EUR"
+          },
+          {
+            "text": "Continental Tires GmbH"
+          },
+          {
+            "text": "5016.00 EUR"
+          },
+          {
+            "text": "Northwind Co"
+          },
+          {
+            "text": "670.00 USD"
+          }
+        ]
+      }
+    }
+  ],
+  "pictures": []
+}

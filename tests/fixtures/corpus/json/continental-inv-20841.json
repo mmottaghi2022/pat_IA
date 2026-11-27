@@ -1,0 +1,333 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.9.0",
+  "pages": {
+    "1": {
+      "page_no": 1,
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    }
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": []
+  },
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "label": "text",
+      "text": "Continental Tires GmbH",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/1",
+      "label": "text",
+      "text": "Vahrenwalder Str. 9, Hannover",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/2",
+      "label": "section_header",
+      "text": "INVOICE",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/3",
+      "label": "text",
+      "text": "Invoice No. INV-20841",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/4",
+      "label": "text",
+      "text": "Invoice Date: 2026-01-28",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/5",
+      "label": "text",
+      "text": "Due Date: 2026-02-27",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/6",
+      "label": "text",
+      "text": "Vendor: Continental Tires GmbH",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/7",
+      "label": "text",
+      "text": "Bill To: Pat Industries",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/8",
+      "label": "text",
+      "text": "Description                  Qty      Unit       Amount",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/9",
+      "label": "text",
+      "text": "All-season tyre 205/55R16      80     61.50     4920.00",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/10",
+      "label": "text",
+      "text": "Tyre valve kit                 80      1.20       96.00",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/11",
+      "label": "text",
+      "text": "Subtotal: 5016.00 EUR",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/12",
+      "label": "text",
+      "text": "Tax: 401.28 EUR",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/13",
+      "label": "text",
+      "text": "Total: 5417.28 EUR",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/14",
+      "label": "text",
+      "text": "Payment terms: Net 30",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/15",
+      "label": "text",
+      "text": "Bank: First Local Bank  IBAN US00 1234 5678 9012",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "self_ref": "#/tables/0",
+      "label": "table",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 400,
+            "r": 540,
+            "b": 200
+          }
+        }
+      ],
+      "data": {
+        "table_cells": [
+          {
+            "text": "Description"
+          },
+          {
+            "text": "Qty"
+          },
+          {
+            "text": "Unit"
+          },
+          {
+            "text": "Amount"
+          },
+          {
+            "text": "All-season tyre 205/55R16"
+          },
+          {
+            "text": "80"
+          },
+          {
+            "text": "61.50"
+          },
+          {
+            "text": "4920.00"
+          },
+          {
+            "text": "Tyre valve kit"
+          },
+          {
+            "text": "80"
+          },
+          {
+            "text": "1.20"
+          },
+          {
+            "text": "96.00"
+          }
+        ]
+      }
+    }
+  ],
+  "pictures": []
+}

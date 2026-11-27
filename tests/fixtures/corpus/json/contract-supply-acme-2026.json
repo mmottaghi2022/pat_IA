@@ -1,0 +1,396 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.9.0",
+  "pages": {
+    "1": {
+      "page_no": 1,
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    },
+    "2": {
+      "page_no": 2,
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    }
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": []
+  },
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "label": "section_header",
+      "text": "SUPPLY AGREEMENT",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/1",
+      "label": "text",
+      "text": "This agreement is made between Pat Industries and Acme Metals.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/2",
+      "label": "text",
+      "text": "Effective Date: 2026-01-01",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/3",
+      "label": "text",
+      "text": "Term: 24 months",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/4",
+      "label": "text",
+      "text": "1. SCOPE",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/5",
+      "label": "text",
+      "text": "Supplier shall deliver steel brackets and mounting plates per schedule.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/6",
+      "label": "text",
+      "text": "2. PRICE",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/7",
+      "label": "text",
+      "text": "Prices are fixed for the first twelve months.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/8",
+      "label": "text",
+      "text": "3. LATE DELIVERY PENALTY",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/9",
+      "label": "text",
+      "text": "A penalty of 2% of the order value applies per week of delay,",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/10",
+      "label": "text",
+      "text": "capped at 10% of the total order value.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/11",
+      "label": "text",
+      "text": "4. LIABILITY",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/12",
+      "label": "text",
+      "text": "Supplier liability is capped at the value of the affected order.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/13",
+      "label": "text",
+      "text": "5. TERMINATION",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/14",
+      "label": "text",
+      "text": "Either party may terminate for material breach with 30 days written notice.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/15",
+      "label": "text",
+      "text": "6. CONFIDENTIALITY",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/16",
+      "label": "text",
+      "text": "Both parties shall keep pricing and volumes confidential.",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/17",
+      "label": "text",
+      "text": "7. FORCE MAJEURE",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/18",
+      "label": "text",
+      "text": "Neither party is liable for delays caused by events beyond control.",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/19",
+      "label": "text",
+      "text": "8. GOVERNING LAW",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/20",
+      "label": "text",
+      "text": "This agreement is governed by the laws of the State of Delaware.",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/21",
+      "label": "text",
+      "text": "9. ASSIGNMENT",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/22",
+      "label": "text",
+      "text": "Neither party may assign this agreement without written consent.",
+      "prov": [
+        {
+          "page_no": 2,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    }
+  ],
+  "tables": [],
+  "pictures": []
+}

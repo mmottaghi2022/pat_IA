@@ -155,6 +155,51 @@ var/intake/                                                       watched drop f
 
 ---
 
+## 4b. Retrieval (FTS5, not vectors)
+
+`documents/search.js` indexes converted text for retrieval. Migration
+`002_document_search.sql` adds an FTS5 table (`document_chunks`) — FTS5 ships with
+the bundled SQLite, so this is **zero new dependencies and works air-gapped**.
+
+**Chunking invariant:** a chunk never crosses a page boundary, and each table is its
+own chunk. That is what keeps `page` an exact citation for every hit — a
+token-window chunker would silently break the evidence contract.
+
+**Query safety:** every term is quoted before it reaches `MATCH`, so `205/55R16`,
+`25,000`, `*` or an unbalanced quote can never produce a syntax error or an
+injection. AND first (precision), automatic OR retry (recall).
+
+**Tool:** `search_document_content` serves from the index, with `document_id` /
+`document_type` filters, and falls back to a direct scan for documents converted
+before the index existed.
+
+### Measured, not assumed
+
+`npm run eval:retrieval` builds a throwaway index from the committed corpus
+(16 documents, 18 pages, all types) and runs two query sets:
+
+| Set | What it is | recall@1 | recall@5 | MRR | page accuracy |
+|---|---|---|---|---|---|
+| **literal** (25 queries) | what finance actually asks: `INV-1001`, `Account Number 12345678`, `late delivery penalty` | **100%** | **100%** | 1.00 | **100%** |
+| **paraphrase** (10 queries) | shares few/no tokens: *"how much do we pay every month for the forklift"* | 50% | **80%** | 0.62 | — |
+
+**Decision from this data:**
+
+* Lookup-style retrieval is solved by full text. A vector index would add a model,
+  an index build and a silent-miss failure mode for **no** measured gain.
+* Paraphrase retrieval is the one place an embedding ranker would pay (2 of 10
+  queries currently miss entirely). `documents/search.js` is the seam: a vector
+  scorer plugs in beside `bm25` and fuses by RRF, and every hit must still carry
+  `{page, snippet}` or it is discarded.
+* Re-run the eval before and after any such change — the numbers, not the
+  intuition, decide. `tests/search.test.js` fails CI if literal recall@5 drops
+  below 0.90.
+
+Regenerate the corpus with `npm run corpus` (deterministic: PDFs with real xref
+tables, Docling-shaped JSON, Markdown, plus `golden.json` / `paraphrase.json`).
+
+---
+
 ## 5. Validation (`documents/validate.js`)
 
 Deterministic, no LLM, no auto-correction. Failures open review items.

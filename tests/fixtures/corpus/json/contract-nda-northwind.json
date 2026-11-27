@@ -1,0 +1,213 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.9.0",
+  "pages": {
+    "1": {
+      "page_no": 1,
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    }
+  },
+  "body": {
+    "self_ref": "#/body",
+    "children": []
+  },
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "label": "section_header",
+      "text": "NON-DISCLOSURE AGREEMENT",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/1",
+      "label": "text",
+      "text": "Between Pat Industries and Northwind Co.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/2",
+      "label": "text",
+      "text": "Effective Date: 2026-03-01",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/3",
+      "label": "text",
+      "text": "Term: 12 months",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/4",
+      "label": "text",
+      "text": "1. CONFIDENTIAL INFORMATION",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/5",
+      "label": "text",
+      "text": "Includes designs, volumes, pricing and customer lists.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/6",
+      "label": "text",
+      "text": "2. OBLIGATIONS",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/7",
+      "label": "text",
+      "text": "Receiving party shall not disclose information to third parties.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/8",
+      "label": "text",
+      "text": "3. PENALTIES",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/9",
+      "label": "text",
+      "text": "Breach of confidentiality incurs liquidated damages of 25,000.00 USD.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/10",
+      "label": "text",
+      "text": "4. TERMINATION",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    },
+    {
+      "self_ref": "#/texts/11",
+      "label": "text",
+      "text": "Obligations survive termination for a period of three years.",
+      "prov": [
+        {
+          "page_no": 1,
+          "bbox": {
+            "l": 72,
+            "t": 740,
+            "r": 540,
+            "b": 710
+          }
+        }
+      ]
+    }
+  ],
+  "tables": [],
+  "pictures": []
+}

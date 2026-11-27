@@ -1,0 +1,57 @@
+[
+  {
+    "q": "how much do we pay every month for the forklift",
+    "expect_doc": "contract-lease-forklift",
+    "note": "rent 850/month"
+  },
+  {
+    "q": "what happens if the supplier is late",
+    "expect_doc": "contract-supply-acme-2026",
+    "note": "penalty clause"
+  },
+  {
+    "q": "notice period before ending the steel deal",
+    "expect_doc": "contract-supply-acme-2026",
+    "note": "30 days written notice"
+  },
+  {
+    "q": "which vendor is a single point of failure for tyres",
+    "expect_doc": "report-q1-spend",
+    "note": "concentration risk"
+  },
+  {
+    "q": "who did we buy fuel from",
+    "expect_doc": "receipt-fuel-card",
+    "note": "City Fuel"
+  },
+  {
+    "q": "agreement about keeping secrets",
+    "expect_doc": "contract-nda-northwind",
+    "note": "confidentiality"
+  },
+  {
+    "q": "cost of the assembly work",
+    "expect_doc": "acme-inv-1002-multipage",
+    "note": "assembly labour 45/unit"
+  },
+  {
+    "q": "how much money came in this quarter",
+    "expect_doc": "statement-checking-march",
+    "note": "deposit"
+  },
+  {
+    "q": "what are the payment conditions",
+    "expect_doc": "acme-inv-0998-late",
+    "note": "Net 30, any invoice acceptable",
+    "anyOf": [
+      "acme-inv-0998-late",
+      "acme-inv-1001",
+      "acme-inv-1002-multipage"
+    ]
+  },
+  {
+    "q": "lifting equipment rental",
+    "expect_doc": "contract-lease-forklift",
+    "note": "forklift"
+  }
+]

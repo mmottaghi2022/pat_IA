@@ -12,6 +12,7 @@ const intake = require("./intake");
 const docling = require("./docling");
 const extract = require("./extract");
 const validate = require("./validate");
+const search = require("./search");
 const audit = require("./audit");
 const pipeline = require("./pipeline");
 const tools = require("./tools");
@@ -62,6 +63,7 @@ module.exports = {
   docling,
   extract,
   validate,
+  search,
   audit,
   pipeline,
   tools,

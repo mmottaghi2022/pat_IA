@@ -86,12 +86,13 @@ const TOOLS = [
   },
   {
     name: "search_document_content",
-    description: "Search converted document text and return page-cited snippets. Optionally scope to one document.",
+    description: "Search converted document text and return page-cited snippets (full-text, offline). Optionally scope to one document or one document type.",
     mode: "read", scope: "*", category: "document",
     required: ["query"],
     properties: {
       query: { type: "string", description: "Text to find (min 2 chars)" },
       document_id: { type: "string", description: "Restrict the search to one document" },
+      document_type: { type: "string", enum: ["invoice", "receipt", "bank_statement", "contract", "report"], description: "Restrict to one document type" },
       limit: { type: "number", description: "Max hits (default 10, max 50)" },
     },
   },

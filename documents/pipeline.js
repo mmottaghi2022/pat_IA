@@ -20,6 +20,7 @@ const audit = require("./audit");
 const docling = require("./docling");
 const extract = require("./extract");
 const validate = require("./validate");
+const search = require("./search");
 
 const now = () => new Date().toISOString();
 
@@ -341,6 +342,15 @@ async function processDocument(documentId) {
   recordArtifact(documentId, "markdown", mdPath, { mime_type: "text/markdown", ...mdWritten });
   recordArtifact(documentId, "docling_json", jsonPath, { mime_type: "application/json", ...jsonWritten });
   const images = storePageImages(documentId, dir, conversion.json);
+
+  // Retrieval index: page-bounded chunks so every hit carries an exact citation.
+  // A failure here must not fail the document — the text is still readable.
+  try {
+    const idx = search.indexDocument(documentId, { json: conversion.json, markdown: conversion.markdown });
+    audit.append(documentId, "index_built", { actor: "pipeline", detail: idx });
+  } catch (err) {
+    audit.append(documentId, "index_failed", { actor: "pipeline", detail: { message: err.message } });
+  }
 
   const p = conversion.provenance;
   setStatus(documentId, "converted", {

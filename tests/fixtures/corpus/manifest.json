@@ -1,0 +1,202 @@
+[
+  {
+    "name": "acme-inv-1001",
+    "type": "invoice",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Acme Metals",
+      "number": "INV-1001",
+      "total": "999.00 USD",
+      "currency": "USD",
+      "date": "2026-03-04"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "acme-inv-1002-multipage",
+    "type": "invoice",
+    "pages": 2,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Acme Metals",
+      "number": "INV-1002",
+      "total": "1911.60 USD",
+      "currency": "USD",
+      "date": "2026-03-19"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "bosch-inv-77120",
+    "type": "invoice",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Bosch Inc",
+      "number": "INV-77120",
+      "total": "1516.32 EUR",
+      "currency": "EUR",
+      "date": "2026-02-11"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "continental-inv-20841",
+    "type": "invoice",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Continental Tires GmbH",
+      "number": "INV-20841",
+      "total": "5417.28 EUR",
+      "currency": "EUR",
+      "date": "2026-01-28"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "northwind-inv-1001",
+    "type": "invoice",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Northwind Co",
+      "number": "INV-1001",
+      "total": "723.60 USD",
+      "currency": "USD",
+      "date": "2026-03-06"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "acme-inv-0998-late",
+    "type": "invoice",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Acme Metals",
+      "number": "INV-0998",
+      "total": "2106.00 USD",
+      "currency": "USD",
+      "date": "2025-11-02"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "receipt-harbour-supplies",
+    "type": "receipt",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Harbour Supplies",
+      "number": "R-5521",
+      "total": "49.68 USD",
+      "currency": "USD"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "receipt-fuel-card",
+    "type": "receipt",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "City Fuel",
+      "number": "R-9910",
+      "total": "104.11 USD",
+      "currency": "USD"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "receipt-courier",
+    "type": "receipt",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Rapid Courier",
+      "number": "R-3344",
+      "total": "23.76 USD",
+      "currency": "USD"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "statement-checking-march",
+    "type": "bank_statement",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "number": "12345678",
+      "total": "50,815.00 USD",
+      "currency": "USD"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "statement-savings-q1",
+    "type": "bank_statement",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "number": "99887766",
+      "total": "100,240.00 USD",
+      "currency": "USD"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "contract-supply-acme-2026",
+    "type": "contract",
+    "pages": 2,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Acme Metals",
+      "currency": "USD"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "contract-lease-forklift",
+    "type": "contract",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Lift Solutions",
+      "currency": "USD"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "contract-nda-northwind",
+    "type": "contract",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "vendor": "Northwind Co",
+      "currency": "USD"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "report-q1-spend",
+    "type": "report",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "currency": "USD"
+    },
+    "imageOnly": false
+  },
+  {
+    "name": "scan-no-text-layer",
+    "type": "unknown",
+    "pages": 1,
+    "mime": "application/pdf",
+    "facts": {
+      "currency": null
+    },
+    "imageOnly": true
+  }
+]
