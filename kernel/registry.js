@@ -343,6 +343,12 @@ const TOOLS = [
   },
   {
     name: "create_order",
+    // Superseded by the Xdoc catalog: an order is `XDOC.PO`, proposed through
+    // propose_document_action so it is schema-validated and workflow-bound.
+    // It was unreachable from every intent anyway (no INTENT_TOOLS entry), which
+    // made it a latent trap: adding it to an intent later would have created a
+    // second way to raise an order that skips validation. Disabled explicitly.
+    enabled: false,
     description: "Create a purchase order or sales order document in the system",
     mode: "write", scope: "*", category: "document",
     required: ["direction", "item_name", "quantity", "vendor_name"],
@@ -626,27 +632,42 @@ const INTENT_TOOLS = {
   ],
   object_discovery: [
     "create_object", "create_relation", "create_party", "search_objects",
+    // specs are required before HIL review — without add_spec the object can
+    // never clear the completeness gate
+    "add_spec",
   ],
   approval: [
     "confirm_object", "hil_approve_all", "advance_workflow", "list_pending",
     "decide",
+    // the learning gate and the delegation machinery live here
+    "approve_amendment", "list_amendments", "delegate", "record_outcome",
   ],
   workflow: [
     "start_workflow", "advance_workflow", "amend_workflow", "get_followups",
-    "send_message", "start_skill_workflow", "execute_sourcing_plan",
+    "send_message", "execute_sourcing_plan",
+    "create_followup", "get_messages",
   ],
   ledger: [
-    "get_ledger", "get_assets", "record_invoice", "record_payment",
+    "get_ledger", "record_invoice", "record_payment",
   ],
+  // The document intent is the ONE place all document machinery is offered: the
+  // harness tools, the Xdoc vocabulary, the registry, statements and registers,
+  // the secretary register, retention and the audit export. Nine of these existed
+  // in the kernel and were invisible to the model — so it could not discover the
+  // Xdoc vocabulary it is required to propose from.
   document: [
     "ingest_document", "get_document_status", "get_document_summary",
     "get_document_artifact", "search_document_content", "get_financial_extraction",
     "validate_financial_document", "propose_document_action",
+    "list_xdoc_types", "get_accounting_registry",
+    "render_financial_statement", "render_register",
+    "hs_lookup", "hs_status",
+    "get_retention_status", "export_audit_file", "close_period",
     "record_invoice", "record_payment", "search_parties",
   ],
   general: [
     "send_message", "get_followups", "search_objects", "get_ledger",
-    "get_assets", "lookup_skill", "check_stock", "create_item",
+    "lookup_skill", "check_stock", "create_item",
     "create_party", "list_pending", "lookup_bom", "search_parties",
     "get_document_status", "get_document_summary", "search_document_content",
     "get_financial_extraction",

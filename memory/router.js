@@ -7,8 +7,11 @@
 function classifyIntent(text) {
   const t = " " + String(text).toLowerCase() + " ";
   // Document work first: "read this invoice" must not be read as a purchase request.
-  if (/(document|invoice|receipt|bank statement|statement|pdf|scan|ingest|converted|docling|bill)\b/.test(t) &&
-      /(upload|ingest|convert|document|invoice|receipt|statement|pdf|scan|summar|extract|validat|read|check)/.test(t)) {
+  // Document work first: "read this invoice" must not be read as a purchase request.
+  // The vocabulary covers the harness, the Xdoc catalog, the registry, statements,
+  // registers, retention and the secretary register — all of it is the same intent.
+  if (/(document|invoice|receipt|bank statement|statement|pdf|scan|ingest|converted|docling|bill|xdoc|secretary|register|retention|coverage|balance sheet|trial balance|aging|vat return|tax return|financial statement)\b/.test(t) &&
+      /(upload|ingest|convert|document|invoice|receipt|statement|pdf|scan|summar|extract|validat|read|check|where|status|show|list|render|propose|what|which|how much)/.test(t)) {
     return "document";
   }
   if (/(need|order|purchase|buy|procure|rfq|quote|price inquiry|\bpi\b)/.test(t)) return "purchase_request";
