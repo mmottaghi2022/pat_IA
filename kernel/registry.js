@@ -134,6 +134,20 @@ const TOOLS = [
     },
   },
   {
+    name: "render_financial_statement",
+    description: "Derive a financial statement from the trial balance: FS-01 balance sheet, FS-02 profit or loss, FS-03 changes in equity, FS-04 cash flows. Returns the rendered lines and articulation checks as a payload ready for propose_document_action. Never posts, and never plugs a difference.",
+    mode: "read", scope: "*", category: "document",
+    required: ["statement"],
+    properties: {
+      statement: { type: "string", enum: ["FS-01", "FS-02", "FS-03", "FS-04"], description: "Which statement to derive" },
+      entity: { type: "string", description: "Reporting entity" },
+      presentation_basis: { type: "string", enum: ["management", "ifrs", "eu_2013_34", "us_gaap"], description: "Defaults to management, which is the only basis that allows known gaps" },
+      period_start: { type: "string", description: "YYYY-MM-DD (FS-02, FS-04)" },
+      period_end: { type: "string", description: "YYYY-MM-DD" },
+      trial_balance: { type: "array", description: "Optional: [{code,name,account_type,balance}] in decimal strings. Fetched from the ledger when omitted and Postgres is available" },
+    },
+  },
+  {
     name: "propose_document_action",
     description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
     mode: "write", scope: "*", category: "document",

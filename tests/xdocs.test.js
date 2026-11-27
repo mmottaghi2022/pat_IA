@@ -41,8 +41,8 @@ xdocs.seed(pat);
 test("the system defaults install idempotently", () => {
   const again = xdocs.seed(pat);
   assert.equal(again.created, 0);
-  assert.ok(again.updated >= 44);
-  assert.equal(xdocs.list().length, 44);
+  assert.ok(again.updated >= 49);
+  assert.equal(xdocs.list().length, 49);
 });
 
 test("all four families are present, with Adoc proving transactions", () => {
@@ -52,9 +52,10 @@ test("all four families are present, with Adoc proving transactions", () => {
   assert.equal(byFamily("warehouse").length, 6);
   assert.equal(byFamily("operations").length, 3);
   assert.equal(byFamily("tax").length, 12, "the taxdoc family (registry part 10)");
+  assert.equal(byFamily("reporting").length, 5, "financial statements (M5)");
   // Only Adoc claims to prove a transaction.
   for (const t of byFamily("accounting")) assert.equal(t.proves_transaction, 1, t.type_code);
-  for (const t of [...byFamily("warehouse"), ...byFamily("operations"), ...byFamily("tax")]) {
+  for (const t of [...byFamily("warehouse"), ...byFamily("operations"), ...byFamily("tax"), ...byFamily("reporting")]) {
     assert.equal(t.proves_transaction, 0, t.type_code);
   }
 });
@@ -499,8 +500,9 @@ test("migration 004 preserves a human-owned type's fields and legs", () => {
     assert.ok(db2.prepare("SELECT 1 FROM xdoc_fields WHERE type_code='ADOC.PUR.INVOICE' AND field='custom_field'").get());
 
     // The new family is accepted by the rebuilt CHECK, and seeding works.
-    const seeded = xdocs.seed(db2);
-    assert.equal(seeded.created, 12, "only the 12 tax types are new");
+    // (`reporting` arrives in 006, so it is excluded here on purpose.)
+    const seeded = xdocs.seed(db2, { families: ["accounting", "warehouse", "operations", "tax"] });
+    assert.equal(seeded.created, 12, "only the 12 tax types are new at this migration");
     assert.equal(db2.prepare("SELECT count(*) c FROM xdoc_types WHERE family='tax'").get().c, 12);
   } finally {
     // Always restore the shared handle: a failed assertion must not leave the

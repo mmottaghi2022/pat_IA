@@ -118,7 +118,7 @@ test("coverage totals add up and the weighted score is sane", () => {
 
 test("the headline gaps are the ones the registry calls blockers", () => {
   const gaps = registry.coverage().gaps.map((g) => g.registry_id);
-  for (const id of ["SD-09", "SD-28", "BE-01", "GL-09", "FS-01", "TX-US-01"]) {
+  for (const id of ["SD-09", "SD-28", "BE-01", "GL-09", "FS-06", "TX-US-01"]) {
     assert.ok(gaps.includes(id), `${id} should be an open gap`);
   }
   // SD-22 stays partial on purpose: M2 added the Art 226 fields but the invoice
@@ -153,7 +153,9 @@ test("coverage is filterable by layer and state, and a document resolves to its 
 test("a filing's upstream dependencies are countable", () => {
   const deps = registry.dependencies(4); // financial statements
   assert.equal(deps.layer, 4);
-  assert.equal(deps.own.missing, 10, "all ten statements are still open (M5)");
+  assert.equal(deps.own.covered, 2, "FS-01 and FS-02 exist (M5)");
+  assert.equal(deps.own.partial, 3);
+  assert.equal(deps.own.missing, 5, "FS-06 … FS-10 remain");
   assert.ok(deps.upstreamMissing > 0, "statements depend on layers that still have gaps");
   assert.ok(deps.upstreamMissingIds.every((id) => registry.get(id).layer_primary < 4));
 });

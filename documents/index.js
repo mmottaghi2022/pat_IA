@@ -15,6 +15,7 @@ const validate = require("./validate");
 const search = require("./search");
 const xdocs = require("./xdocs");
 const registry = require("./registry");
+const statements = require("./statements");
 const audit = require("./audit");
 const pipeline = require("./pipeline");
 const tools = require("./tools");
@@ -85,6 +86,7 @@ module.exports = {
   search,
   xdocs,
   registry,
+  statements,
   audit,
   pipeline,
   tools,

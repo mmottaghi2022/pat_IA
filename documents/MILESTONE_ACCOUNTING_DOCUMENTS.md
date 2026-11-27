@@ -84,7 +84,7 @@ retention, mapped xdoc_type, coverage status). Today "which documents are missin
 in §7; after M4 it is a query, and coverage gaps are visible in the dashboard instead of
 discovered during an audit.
 
-## M5 — Layer 4: financial statements
+## M5 — Layer 4: financial statements  ✅ done
 
 `FS-*` generation from the GL: statement of financial position, P&L/OCI, equity, cash flow,
 notes. Each line traces to the accounts and events that produced it (IAS 1 / 2013/34
@@ -188,3 +188,44 @@ Three findings worth naming:
 `not_applicable` is used sparingly and always with a reason: the general ledger and trial
 balance (the system *is* them), the cash book (derived), immutability (a property, not a
 filing). Marking a real gap as N/A would be the one way to fake this metric.
+
+
+---
+
+## M5 result
+
+Five statement types (family `reporting`), a renderer, and the articulation rules.
+
+| Type | Derived from | Posts | Coverage |
+|---|---|---|---|
+`FS-01` statement of financial position | trial balance | no | covered |
+`FS-02` statement of profit or loss | trial balance | no | covered |
+`FS-03` changes in equity | opening + result + movements | no | partial — closing entries are not a document |
+`FS-04` statement of cash flows | P&L + movement sections | no | partial — sections are supplied, not auto-derived |
+`FS-05` notes | authored | no | partial — disclosures are not generated |
+
+### What the renderer refuses to do
+
+* **Balance by adjustment.** If assets ≠ liabilities + equity it reports the difference.
+  It does add one honest line: the *unclosed period result* goes into equity, because
+  before the year is closed the P&L accounts still carry it — without that, no interim
+  balance sheet balances, and "plug it" is the wrong fix.
+* **Invent figures.** With no trial balance supplied and no core DB, the tool returns
+  `NO_TRIAL_BALANCE` rather than an empty statement.
+* **Claim statutory completeness.** Every statement records `open_gaps` (the registry ids
+  still missing) and `trial_balance_hash`. A statutory basis (`ifrs` / `eu_2013_34` /
+  `us_gaap`) with gaps is refused (`STATUTORY_STATEMENT_WITH_GAPS`), and a statutory basis
+  without a comparative is refused (`COMPARATIVE_MISSING`, IAS 1.38). A `management` basis
+  is allowed — it just has to say what it is.
+
+This is why M4 had to come first: the statement can only be honest about its inputs if the
+system knows what is missing. Live, a derived balance sheet carries **59 open gaps**.
+
+### Coverage now
+
+95 documents · **32 covered · 19 partial · 40 missing · 4 n/a** · weighted **45.6%**
+Layer 4: 2 covered / 3 partial / 5 missing (up from 0/0/10).
+
+`dependencies(4)` still reports **23 upstream gaps** — daybooks, AR/AP sub-ledgers and
+aging among them. That number is the honest caveat on every statement produced today, and
+it is recorded inside each statement rather than in a footnote.

@@ -15,7 +15,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const { db } = require("./config");
+const { db, pg } = require("./config");
 const store = require("./store");
 const { IntakeError } = require("./intake");
 const pipeline = require("./pipeline");
@@ -23,6 +23,7 @@ const extract = require("./extract");
 const searchIndex = require("./search");
 const xdocs = require("./xdocs");
 const registry = require("./registry");
+const statements = require("./statements");
 
 const TOOL_NAMES = [
   "ingest_document",
@@ -35,6 +36,7 @@ const TOOL_NAMES = [
   "propose_document_action",
   "list_xdoc_types",
   "get_accounting_registry",
+  "render_financial_statement",
 ];
 
 const owns = (name) => TOOL_NAMES.includes(name);
@@ -347,6 +349,52 @@ async function run(name, args = {}, persona = { name: "pat" }) {
           },
           types,
           note: "Use get_document_summary for evidence, then propose_document_action with a type_code from this list.",
+        };
+      }
+
+      case "render_financial_statement": {
+        const code = String(args.statement || "");
+        if (!["FS-01", "FS-02", "FS-03", "FS-04"].includes(code)) {
+          return err("BAD_STATEMENT", "statement must be one of FS-01, FS-02, FS-03, FS-04 (FS-05 notes are authored, not derived)");
+        }
+        let tb = Array.isArray(args.trial_balance) ? args.trial_balance : null;
+        let source = "supplied";
+        if (!tb) {
+          const pool = pg();
+          if (!pool) return err("NO_TRIAL_BALANCE", "No trial balance supplied and the core DB is unavailable. Pass trial_balance explicitly.", { statement: code });
+          try {
+            tb = await statements.fetchTrialBalance(pool, { asOf: args.period_end || null });
+            source = "ledger";
+          } catch (e) {
+            return err("TRIAL_BALANCE_UNAVAILABLE", `Could not read the trial balance: ${e.message}`);
+          }
+        }
+
+        const rendered = statements.render(code, tb);
+        const gaps = registry.coverage().gaps.map((g) => g.registry_id);
+        return {
+          success: true,
+          statement: code,
+          source,
+          trial_balance_hash: statements.extractHash(tb),
+          subtotals: rendered.subtotals,
+          sections: rendered.sections || null,
+          checks: rendered.checks,
+          articulated: rendered.checks.every((c) => c.ok),
+          open_gaps: gaps,
+          suggested_payload: {
+            entity: args.entity || "Pat Industries",
+            presentation_basis: args.presentation_basis || "management",
+            period_start: args.period_start || null,
+            period_end: args.period_end || null,
+            trial_balance_hash: statements.extractHash(tb),
+            totals: rendered.subtotals,
+            sections: rendered.sections || null,
+            open_gaps: gaps,
+            doc_number: `${code}-${(args.period_end || "").slice(0, 7) || "period"}`,
+            posting_period: (args.period_end || "").slice(0, 7) || null,
+          },
+          note: "Derived, not typed. A statutory basis with open_gaps will be refused — that is the point of the coverage map.",
         };
       }
 

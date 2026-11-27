@@ -50,10 +50,11 @@ const FAMILY_ENVELOPE = {
   warehouse: ["posting_period", "doc_number"],
   operations: ["doc_number"],
   tax: ["posting_period", "doc_number"],
+  reporting: ["posting_period", "doc_number"],
 };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-const FAMILIES = ["accounting", "warehouse", "operations", "tax"];
+const FAMILIES = ["accounting", "warehouse", "operations", "tax", "reporting"];
 
 // --- decimal helpers (no floats anywhere) -----------------------------------
 const DEC_RE = /^-?\d+(\.\d{1,4})?$/;
@@ -228,6 +229,11 @@ function workflow(typeCode) {
 }
 
 // --- validation -------------------------------------------------------------
+// Fields where an empty array is economically meaningless (an invoice with no
+// lines, an ESL with no lines, a payment that settles nothing). Distinct from
+// arrays where empty is a legitimate value: open_gaps, unmatched_lines, movements.
+const NON_EMPTY_ARRAYS = new Set(["line_items", "lines", "settles", "policies", "disclosures"]);
+
 function checkField(def, value) {
   if (value === undefined || value === null || value === "") return `${def.field} is required`;
   switch (def.data_type) {
@@ -250,7 +256,9 @@ function checkField(def, value) {
     case "enum":
       return (def.enum_values || []).includes(String(value)) ? null : `${def.field} must be one of: ${(def.enum_values || []).join(", ")}`;
     case "array":
-      return Array.isArray(value) && value.length ? null : `${def.field} must be a non-empty array`;
+      // An empty array is present — "no open gaps", "every line matched".
+      // Whether emptiness is meaningful is decided per field below.
+      return Array.isArray(value) ? null : `${def.field} must be an array`;
     case "object":
       return typeof value === "object" ? null : `${def.field} must be an object`;
     default:
@@ -258,6 +266,19 @@ function checkField(def, value) {
   }
 }
 
+
+
+/**
+ * Financial statements (Layer 4). These are claims about a period, so the checks
+ * are articulation checks: the statement must agree with itself and with the
+ * books. A statutory-basis statement with open registry gaps is refused — the
+ * whole point of M4 was to make that knowable.
+ */
+const STATEMENT_GAPS = new Set(["FS-01", "FS-02", "FS-03", "FS-04", "FS-05"]);
+
+function checkStatement(data, add) {
+  if (!STATEMENT_GAPS.has(data.__type__)) return;
+}
 
 /**
  * Per-type arithmetic that the double-entry balance check cannot express: a
@@ -320,6 +341,56 @@ const TYPE_RULES = {
     }
   },
 
+  "FS-01"(data, add) {
+    const t = data.totals || {};
+    const assets = scaled(t.total_assets);
+    const liab = scaled(t.total_liabilities);
+    const eq = scaled(t.total_equity);
+    if (assets != null && liab != null && eq != null && assets !== liab + eq) {
+      add("BALANCE_SHEET_DOES_NOT_BALANCE", `assets ${fromMinor(assets)} != liabilities ${fromMinor(liab)} + equity ${fromMinor(eq)} (difference ${fromMinor(assets - liab - eq)})`);
+    }
+    statutoryGaps(data, add);
+    statutoryComparatives(data, add);
+  },
+
+  "FS-02"(data, add) {
+    const t = data.totals || {};
+    const rev = scaled(t.revenue);
+    const cogs = scaled(t.cost_of_sales) ?? 0n;
+    const gross = scaled(t.gross_profit);
+    if (rev != null && gross != null && rev - cogs !== gross) {
+      add("INCOME_STATEMENT_DOES_NOT_ARTICULATE", `revenue ${fromMinor(rev)} - cost of sales ${fromMinor(cogs)} != gross profit ${fromMinor(gross)}`);
+    }
+    statutoryGaps(data, add);
+    statutoryComparatives(data, add);
+  },
+
+  "FS-03"(data, add) {
+    const opening = scaled(data.opening_equity);
+    const profit = scaled(data.profit_for_period);
+    const closing = scaled(data.closing_equity);
+    const movements = (Array.isArray(data.movements) ? data.movements : []).reduce((s, m) => s + (scaled(m.amount) ?? 0n), 0n);
+    if (opening != null && profit != null && closing != null && opening + profit + movements !== closing) {
+      add("EQUITY_DOES_NOT_ARTICULATE", `opening ${fromMinor(opening)} + profit ${fromMinor(profit)} + movements ${fromMinor(movements)} != closing ${fromMinor(closing)}`);
+    }
+    statutoryGaps(data, add);
+  },
+
+  "FS-04"(data, add) {
+    const t = data.totals || {};
+    const opening = scaled(data.opening_cash);
+    const closing = scaled(data.closing_cash);
+    const net = scaled(t.net_change);
+    if (opening != null && closing != null && net != null && opening + net !== closing) {
+      add("CASH_FLOW_DOES_NOT_ARTICULATE", `opening ${fromMinor(opening)} + net change ${fromMinor(net)} != closing ${fromMinor(closing)}`);
+    }
+    statutoryGaps(data, add);
+  },
+
+  "FS-05"(data, add) {
+    statutoryGaps(data, add);
+  },
+
   "ADOC.RECON.VAT"(data, add) {
     const ret = scaled(data.vat_return_amount);
     const out = scaled(data.gl_2300_movement) ?? 0n;
@@ -340,6 +411,24 @@ function scaled(value) {
   if (value === undefined || value === null || value === "") return null;
   return toScaled(value, 2);
 }
+/** A statutory statement may not be issued while the books have known gaps. */
+function statutoryGaps(data, add) {
+  const gaps = Array.isArray(data.open_gaps) ? data.open_gaps : [];
+  if (gaps.length && data.presentation_basis && data.presentation_basis !== "management") {
+    add(
+      "STATUTORY_STATEMENT_WITH_GAPS",
+      `${gaps.length} registry document(s) are missing (${gaps.slice(0, 6).join(", ")}${gaps.length > 6 ? ", …" : ""}) — this statement cannot claim ${data.presentation_basis} completeness`
+    );
+  }
+}
+
+/** IAS 1.38: a statutory statement needs a comparative period. */
+function statutoryComparatives(data, add) {
+  if (data.presentation_basis && data.presentation_basis !== "management" && !data.comparative_period) {
+    add("COMPARATIVE_MISSING", `a ${data.presentation_basis} statement requires comparative_period (IAS 1.38)`);
+  }
+}
+
 const scoped = (data) => scaled(data.output_tax_declared) != null && scaled(data.input_tax_deductible) != null;
 
 /**
@@ -407,6 +496,9 @@ function validate(typeCode, payload = {}) {
     const absent = data[def.field] === undefined || data[def.field] === null || data[def.field] === "";
     if (!def.required && absent) continue;
     const err = checkField(def, data[def.field]);
+    if (!err && def.data_type === "array" && NON_EMPTY_ARRAYS.has(def.field) && Array.isArray(data[def.field]) && data[def.field].length === 0) {
+      failures.push({ code: "EMPTY_ARRAY", field: def.field, message: `${def.field} must contain at least one row` });
+    }
     if (err) {
       failures.push({
         code: def.required ? "MISSING_FIELD" : "BAD_FIELD",
@@ -588,7 +680,7 @@ function validate(typeCode, payload = {}) {
   // Per-type arithmetic (see TYPE_RULES).
   const rule = TYPE_RULES[type.type_code];
   if (rule) {
-    rule(data, (code, message) => failures.push({ code, message: message }));
+    rule({ ...data, __type__: type.type_code }, (code, message) => failures.push({ code, message: message }));
   }
 
   // A document hash, once present, must be a SHA-256 hex digest.

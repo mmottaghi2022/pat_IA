@@ -25,6 +25,7 @@ documents (evidence, pages)  →    Xdoc (typed, validated)     →    ledger.en
 | `warehouse` (wrdoc) | **describes** a movement | yes (except transfers) | goods receipt, issue to production, shipment, stock adjustment |
 | `operations` (Xdoc) | **commits** or approves | no | purchase order, object approval, contract |
 | `tax` (taxdoc) | **declares** a population to an authority | yes, tax balances only | VAT return, ESL, Intrastat, WHT, 1099/941, CbCR, DAC6, GIR, audit file |
+| `reporting` (FS) | **claims** a period's position | no — derived, never posted | balance sheet, P&L, equity, cash flows, notes |
 
 ### The taxdoc invariant (TAX-1)
 
@@ -40,7 +41,7 @@ Intrastat, CbCR, DAC6, GIR, audit file); duty and import VAT enter through
 `ADOC.CUSTOMS.IMPORT`, because duty is inventory cost (TAX-5). Full specification:
 `documents/ACCOUNTING_DOCUMENTS_REGISTRY.md` part 10.
 
-## The system defaults (44)
+## The system defaults (49)
 
 ### Adoc — accounting
 
@@ -86,6 +87,19 @@ A balanced entry can still be economically wrong, so these types add arithmetic 
 balance check cannot express: payroll that does not add up, a disposal whose gain disagrees
 with its proceeds, a lease payment split that does not reach the payment, a reconciliation
 claiming a difference that is not the difference.
+
+### reporting — financial statements
+
+| Type | Derived from | Refuses |
+|---|---|---|
+`FS-01` | trial balance → assets vs liabilities + equity | to balance by adjustment |
+`FS-02` | trial balance → gross and operating profit | to disagree with its own subtotals |
+`FS-03` | opening + period result + movements | to skip a movement |
+`FS-04` | P&L + operating/investing/financing | to leave opening + net ≠ closing |
+`FS-05` | authored policies and disclosures | — |
+
+Every statement carries `trial_balance_hash` and `open_gaps`. A statutory basis with gaps,
+or without a comparative, is refused.
 
 ### taxdoc — tax declarations
 

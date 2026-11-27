@@ -82,16 +82,16 @@ const M = {
   "GL-13": ["missing", [], "Closing checklist + journal approval matrix: no type."],
 
   // --- Layer 4: financial statements (M5) --------------------------------
-  "FS-01": ["missing", [], "Statement of financial position: M5."],
-  "FS-02": ["missing", [], "Statement of profit or loss: M5."],
-  "FS-03": ["missing", [], "Statement of changes in equity: M5."],
-  "FS-04": ["missing", [], "Statement of cash flows: M5."],
-  "FS-05": ["missing", [], "Notes to the accounts: M5."],
-  "FS-06": ["missing", [], "Management report / MD&A: M5."],
-  "FS-07": ["missing", [], "Sustainability statement (ESRS): M5+; depends on non-financial data we do not collect."],
-  "FS-08": ["missing", [], "Audit report + representation letter: M5."],
-  "FS-09": ["missing", [], "Structured electronic report (ESEF iXBRL): M5."],
-  "FS-10": ["missing", [], "Published annual report + tax return schedules: M5."],
+  "FS-01": ["covered", ["FS-01"], ""],
+  "FS-02": ["covered", ["FS-02"], ""],
+  "FS-03": ["partial", ["FS-03"], "Derived from the trial balance; the closing entries that roll the period result into retained earnings do not exist as a document yet."],
+  "FS-04": ["partial", ["FS-04"], "Operating/investing/financing movements are supplied to the renderer; automatic derivation from balance-sheet deltas is not built."],
+  "FS-05": ["partial", ["FS-05"], "The notes document exists, but its disclosures are authored rather than generated from the books."],
+  "FS-06": ["missing", [], "Management report / MD&A: narrative reporting, out of scope for M5."],
+  "FS-07": ["missing", [], "Sustainability statement (ESRS): needs non-financial data this system does not collect."],
+  "FS-08": ["missing", [], "Audit report + representation letter: produced by the auditor, not by the books."],
+  "FS-09": ["missing", [], "Structured electronic report (ESEF iXBRL): no tagging/transformation layer."],
+  "FS-10": ["missing", [], "Published annual report: assembles FS-01..05 plus narrative; waits on FS-06/08/09."],
 
   // --- Layer 5: tax & regulatory filings ---------------------------------
   "TX-EU-01": ["covered", ["TAXDOC.VAT.RETURN"], ""],
