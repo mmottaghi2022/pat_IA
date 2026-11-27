@@ -26,6 +26,8 @@ const tools = require("./tools");
 const docling = require("./docling");
 const audit = require("./audit");
 const store = require("./store");
+const registry = require("./registry");
+const xdocs = require("./xdocs");
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
@@ -116,6 +118,35 @@ function createRouter() {
   });
 
   router.get("/audit/verify", (_req, res) => send(res, audit.verifyChain()));
+
+  // --- accounting registry coverage ---------------------------------------
+  router.get("/registry", (req, res) => {
+    try {
+      return send(res, {
+        documents: registry.list({
+          layer: req.query.layer ? Number(req.query.layer) : null,
+          coverage: req.query.coverage || null,
+        }),
+      });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/registry/coverage", (req, res) => {
+    try {
+      const layer = req.query.layer ? Number(req.query.layer) : null;
+      return send(res, layer ? registry.dependencies(layer) : registry.coverage());
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/registry/:registryId", (req, res) => {
+    const row = registry.get(req.params.registryId);
+    if (!row) return res.status(404).json({ error: "registry document not found", code: "NOT_FOUND" });
+    return send(res, { ...row, satisfied_by: row.xdoc_types.map((t) => xdocs.get(t)).filter(Boolean) });
+  });
 
   // --- upload --------------------------------------------------------------
   router.post("/", rawMultipart, rawBinary, async (req, res) => {

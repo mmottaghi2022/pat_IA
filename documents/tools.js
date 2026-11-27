@@ -22,6 +22,7 @@ const pipeline = require("./pipeline");
 const extract = require("./extract");
 const searchIndex = require("./search");
 const xdocs = require("./xdocs");
+const registry = require("./registry");
 
 const TOOL_NAMES = [
   "ingest_document",
@@ -33,6 +34,7 @@ const TOOL_NAMES = [
   "validate_financial_document",
   "propose_document_action",
   "list_xdoc_types",
+  "get_accounting_registry",
 ];
 
 const owns = (name) => TOOL_NAMES.includes(name);
@@ -345,6 +347,30 @@ async function run(name, args = {}, persona = { name: "pat" }) {
           },
           types,
           note: "Use get_document_summary for evidence, then propose_document_action with a type_code from this list.",
+        };
+      }
+
+      case "get_accounting_registry": {
+        if (args.registry_id) {
+          const row = registry.get(args.registry_id);
+          if (!row) return err("NOT_FOUND", `No registry document ${args.registry_id}`);
+          return {
+            success: true,
+            ...row,
+            satisfied_by: row.xdoc_types.map((t) => ({ type_code: t, exists: !!xdocs.get(t) })),
+          };
+        }
+        const summary = registry.coverage();
+        const filtered = registry.list({ layer: args.layer || null, coverage: args.coverage || null });
+        return {
+          success: true,
+          totals: summary.totals,
+          percentCovered: summary.percentCovered,
+          byLayer: summary.byLayer,
+          gaps: summary.gaps.slice(0, Number(args.limit) || 40),
+          gapCount: summary.gaps.length,
+          documents: args.layer || args.coverage ? filtered.map((r) => ({ registry_id: r.registry_id, name: r.name, layer: r.layer_primary, coverage: r.coverage, xdoc_types: r.xdoc_types })) : undefined,
+          note: "Coverage is an opinion recorded in documents/registry-map.js, not a guess: each gap names the obligation it blocks.",
         };
       }
 

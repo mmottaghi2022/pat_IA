@@ -1,0 +1,762 @@
+[
+  {
+    "id": "SD-01",
+    "name": "Quotation / offer",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "Commercial (IFRS 15 contract negotiation, IAS 37)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-02",
+    "name": "Sales order / customer purchase order",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IFRS 15; ASC 606",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-03",
+    "name": "Purchase order",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 2; ASC 330; 3-way match control",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-04",
+    "name": "Contract / framework / SOW",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IFRS 15 (contract existence); ASC 606; IAS 37",
+    "retention": "contract + 6–10 y"
+  },
+  {
+    "id": "SD-05",
+    "name": "Delivery note / packing list / CMR / B/L / AWB",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "VAT (proof of dispatch/export), Incoterms 2020",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-06",
+    "name": "Goods received note (GRN)",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 2; ASC 330; GRNI",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-07",
+    "name": "Material requisition / goods issue",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 2 (cost accumulation)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-08",
+    "name": "Production order / completion report",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 2.10–12 (WIP, conversion cost)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-09",
+    "name": "Stock count sheet / count file",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 2.28–33 (count procedures), ASC 330",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-10",
+    "name": "Inventory adjustment / scrap / shrinkage note",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 2.33–34, ASC 330-10-35",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-11",
+    "name": "Customs declaration (SAD) + import documents",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "UCC (Reg 952/2013); VAT Dir. Art 178(e)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-12",
+    "name": "Certificate of origin / EUR.1 / supplier origin declaration",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "UCC; preferential origin rules",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-13",
+    "name": "Bank statement (camt.053 / MT940) + advice",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 7.45; bank rec control",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-14",
+    "name": "Payment instruction / remittance advice",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 7; ISO 20022; SEPA Reg 260/2012",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-15",
+    "name": "Expense claim + receipts",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IRC §162 substantiation (Reg 1.274-5T); VAT input",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-16",
+    "name": "Petty cash voucher",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "2013/34 Art 6; internal control",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-17",
+    "name": "Payroll input (timesheets, contracts, changes)",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "Employment/tax law; ASC 710/712/715",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-18",
+    "name": "Payslip / payroll register extract",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "National employment law; IRC 6051",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-19",
+    "name": "Fixed-asset capitalisation / disposal / transfer form",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 16.7–14, 67–72; ASC 360",
+    "retention": "asset life + 6–10 y"
+  },
+  {
+    "id": "SD-20",
+    "name": "Physical verification / impairment assessment memo",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 36; ASC 360-10-35",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-21",
+    "name": "Board resolution / minutes / approval record",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "Governance; ASC 450 (assertion of intent)",
+    "retention": "permanent"
+  },
+  {
+    "id": "SD-22",
+    "name": "Sales invoice (VAT invoice)",
+    "layer_raw": "1/2",
+    "layer_primary": 1,
+    "obligation": "**VAT Dir. Art 226** (mandatory content)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-23",
+    "name": "Correction invoice (credit/debit note)",
+    "layer_raw": "1/2",
+    "layer_primary": 1,
+    "obligation": "VAT Dir. Art 219, ViDA Art 226(16)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-24",
+    "name": "Self-billed invoice",
+    "layer_raw": "1/2",
+    "layer_primary": 1,
+    "obligation": "VAT Dir. Art 224, 226(10a)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-25",
+    "name": "Summary (periodic) invoice",
+    "layer_raw": "1/2",
+    "layer_primary": 1,
+    "obligation": "VAT Dir. Art 223",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-26",
+    "name": "Simplified invoice",
+    "layer_raw": "1/2",
+    "layer_primary": 1,
+    "obligation": "VAT Dir. Art 220a, 226b, 238",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-27",
+    "name": "Purchase invoice (incoming)",
+    "layer_raw": "1/2",
+    "layer_primary": 1,
+    "obligation": "IAS 2; 3-way match; VAT Art 178",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-28",
+    "name": "Structured e-invoice (EN 16931 / Peppol BIS / national)",
+    "layer_raw": "1/2",
+    "layer_primary": 1,
+    "obligation": "Dir. 2014/55/EU; ViDA Art 218 (from 2030)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-29",
+    "name": "Statement of account / dunning / reminder",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 7; IFRS 9 credit evidence",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "SD-30",
+    "name": "Intercompany invoice / recharge / IC agreement",
+    "layer_raw": "1",
+    "layer_primary": 1,
+    "obligation": "IAS 24; Art 9 OECD MTC; 2013/34 Art 17(1)(r)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-01",
+    "name": "Sales daybook / VAT output register",
+    "layer_raw": "2",
+    "layer_primary": 2,
+    "obligation": "2013/34 Art 6; VAT Dir. Art 250",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-02",
+    "name": "Purchase daybook / VAT input register",
+    "layer_raw": "2",
+    "layer_primary": 2,
+    "obligation": "2013/34 Art 6; VAT Dir. Art 250",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-03",
+    "name": "Cash book / bank book",
+    "layer_raw": "2",
+    "layer_primary": 2,
+    "obligation": "2013/34 Art 6",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-04",
+    "name": "General journal (journal vouchers)",
+    "layer_raw": "2",
+    "layer_primary": 2,
+    "obligation": "Double entry",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-05",
+    "name": "Sales returns / credit-note register",
+    "layer_raw": "2",
+    "layer_primary": 2,
+    "obligation": "VAT Art 90, 219",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-06",
+    "name": "Inventory movement register / stock ledger",
+    "layer_raw": "2",
+    "layer_primary": 2,
+    "obligation": "IAS 2.6, 10–27; ASC 330",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-07",
+    "name": "Fixed-asset register",
+    "layer_raw": "2",
+    "layer_primary": 2,
+    "obligation": "IAS 16.73(d); ASC 360-10-50",
+    "retention": "life + 6–10 y"
+  },
+  {
+    "id": "BE-08",
+    "name": "Payroll journal",
+    "layer_raw": "2",
+    "layer_primary": 2,
+    "obligation": "ASC 710; national",
+    "retention": "6–40 y (varies)"
+  },
+  {
+    "id": "BE-09",
+    "name": "AR sub-ledger + aging",
+    "layer_raw": "2/3",
+    "layer_primary": 2,
+    "obligation": "IFRS 9 (ECL), ASC 326",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-10",
+    "name": "AP sub-ledger + aging",
+    "layer_raw": "2/3",
+    "layer_primary": 2,
+    "obligation": "IAS 37 / IAS 1.60; ASC 405",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-11",
+    "name": "GRNI / accruals register",
+    "layer_raw": "2/3",
+    "layer_primary": 2,
+    "obligation": "IAS 2; matching principle",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-12",
+    "name": "Revenue contract register + contract asset/liability roll-forward",
+    "layer_raw": "2/3",
+    "layer_primary": 2,
+    "obligation": "**IFRS 15.113–118; ASC 606-10-50**",
+    "retention": "contract + 6–10 y"
+  },
+  {
+    "id": "BE-13",
+    "name": "Lease register",
+    "layer_raw": "2/3",
+    "layer_primary": 2,
+    "obligation": "**IFRS 16.51–60; ASC 842-20-50**",
+    "retention": "lease + 6–10 y"
+  },
+  {
+    "id": "BE-14",
+    "name": "FX revaluation register",
+    "layer_raw": "2/3",
+    "layer_primary": 2,
+    "obligation": "IAS 21.23–30, 39; ASC 830",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "BE-15",
+    "name": "Tax register (current + deferred tax computation)",
+    "layer_raw": "2/3",
+    "layer_primary": 2,
+    "obligation": "IAS 12.80–81; ASC 740-10-50",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-01",
+    "name": "General ledger + chart of accounts",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "2013/34 Art 6; ASC 210",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-02",
+    "name": "Trial balance",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "Double entry",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-03",
+    "name": "Sub-ledger ↔ control account reconciliation",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "Project rule 4 (cons_acc)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-04",
+    "name": "Bank reconciliation statement",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "IAS 7.45; SOX/internal control",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-05",
+    "name": "Intercompany reconciliation + elimination file",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "IAS 24; 2013/34 Art 29",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-06",
+    "name": "VAT reconciliation (return ↔ GL)",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "VAT Dir. Art 250; control",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-07",
+    "name": "Inventory valuation report + COGS bridge",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "**IAS 2.36; ASC 330-10-50**",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-08",
+    "name": "Depreciation run / schedule",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "IAS 16.73; ASC 360-10-50",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-09",
+    "name": "Impairment test file",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "**IAS 36.126–133; ASC 360-10-35**",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-10",
+    "name": "ECL / bad-debt provision file",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "**IFRS 9.35A–35N; ASC 326-20-50**",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-11",
+    "name": "Provision / warranty / restructuring file",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "**IAS 37.84–92; ASC 450-20-50**",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-12",
+    "name": "Consolidation worksheet / group reporting pack",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "IFRS 10; 2013/34 Art 22–29",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "GL-13",
+    "name": "Closing checklist + journal approval matrix",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "ISA 230; SOX 404",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "FS-01",
+    "name": "Statement of financial position",
+    "layer_raw": "4",
+    "layer_primary": 4,
+    "obligation": "IAS 1.54; 2013/34 Annex III/IV; Reg S-X 210.5-02",
+    "retention": "10 y / permanent"
+  },
+  {
+    "id": "FS-02",
+    "name": "Statement of profit or loss (+ OCI)",
+    "layer_raw": "4",
+    "layer_primary": 4,
+    "obligation": "IAS 1.81A–105; 2013/34 Annex V/VI; Reg S-X 210.5-03",
+    "retention": "10 y"
+  },
+  {
+    "id": "FS-03",
+    "name": "Statement of changes in equity",
+    "layer_raw": "4",
+    "layer_primary": 4,
+    "obligation": "IAS 1.106–110",
+    "retention": "10 y"
+  },
+  {
+    "id": "FS-04",
+    "name": "Statement of cash flows",
+    "layer_raw": "4",
+    "layer_primary": 4,
+    "obligation": "**IAS 7.10–17, 31–35, 43–45**; ASC 230",
+    "retention": "10 y"
+  },
+  {
+    "id": "FS-05",
+    "name": "Notes (accounting policies + disclosures)",
+    "layer_raw": "4",
+    "layer_primary": 4,
+    "obligation": "IAS 1.112–138; 2013/34 Art 16–18; ASC 235",
+    "retention": "10 y"
+  },
+  {
+    "id": "FS-06",
+    "name": "Management report / MD&A",
+    "layer_raw": "4",
+    "layer_primary": 4,
+    "obligation": "**2013/34 Art 19–20**; Reg S-K 303",
+    "retention": "10 y"
+  },
+  {
+    "id": "FS-07",
+    "name": "Sustainability statement (ESRS)",
+    "layer_raw": "4",
+    "layer_primary": 4,
+    "obligation": "CSRD 2022/2464 + Del. Reg 2023/2772",
+    "retention": "10 y"
+  },
+  {
+    "id": "FS-08",
+    "name": "Audit report + management representation letter",
+    "layer_raw": "4",
+    "layer_primary": 4,
+    "obligation": "**2013/34 Art 34**; ISA 700/701/705/706; ISA 580",
+    "retention": "10 y"
+  },
+  {
+    "id": "FS-09",
+    "name": "Structured electronic report (ESEF iXBRL / US XBRL)",
+    "layer_raw": "4",
+    "layer_primary": 4,
+    "obligation": "Reg 2019/815; Reg S-T",
+    "retention": "10 y"
+  },
+  {
+    "id": "FS-10",
+    "name": "Published/filed annual report + tax return schedules",
+    "layer_raw": "4/5",
+    "layer_primary": 4,
+    "obligation": "2013/34 Art 30; SEC 10-K; Form 1120 Sch M-3, 1125-A",
+    "retention": "10 y / permanent"
+  },
+  {
+    "id": "TX-EU-01",
+    "name": "VAT return",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "VAT Dir. **Art 250**, 252",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "TX-EU-02",
+    "name": "EC Sales List / recapitulative statement",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "VAT Dir. **Art 262–264** (abolished by ViDA from 2030)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "TX-EU-03",
+    "name": "Intrastat declaration",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "Reg. 2019/2152 + 2020/1197 Annex V",
+    "retention": "4 y (typical)"
+  },
+  {
+    "id": "TX-EU-04",
+    "name": "OSS / IOSS return",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "VAT Dir. **Art 369g** (and 369 sections)",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "TX-EU-05",
+    "name": "Import VAT / customs entry support",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "VAT Dir. Art 178(e); UCC",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "TX-EU-06",
+    "name": "VAT refund claim (cross-border)",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "Dir. 2008/9/EC; Art 170",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "TX-EU-07",
+    "name": "Country-by-Country Report",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "**Dir. 2016/881 Annex III Tables 1–3**",
+    "retention": "6 y"
+  },
+  {
+    "id": "TX-EU-08",
+    "name": "DAC6 reportable-arrangement disclosure",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "**Dir. 2018/822 Art 8ab(14)**",
+    "retention": "6 y"
+  },
+  {
+    "id": "TX-EU-09",
+    "name": "DAC7 / DAC8 platform & crypto reports",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "Dir. 2021/514; 2023/2226",
+    "retention": "6 y"
+  },
+  {
+    "id": "TX-EU-10",
+    "name": "GloBE Information Return (Pillar Two)",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "Dir. 2022/2523 Art 44; OECD GIR schema",
+    "retention": "6 y"
+  },
+  {
+    "id": "TX-EU-11",
+    "name": "SAF-T / FEC / GoBD audit file",
+    "layer_raw": "5/6",
+    "layer_primary": 5,
+    "obligation": "OECD SAF-T; FR LPF Art A47 A-1; DE GoBD",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "TX-US-01",
+    "name": "W-9 / W-8BEN / W-8BEN-E / W-8ECI",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 1441–1446, 3406; chapter 3/4",
+    "retention": "4 y after filing"
+  },
+  {
+    "id": "TX-US-02",
+    "name": "1099-NEC / 1099-MISC / 1099-K / 1099-INT / -DIV / -B / -R / -S",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 6041, 6041A, 6050W, 6042, 6045",
+    "retention": "4 y"
+  },
+  {
+    "id": "TX-US-03",
+    "name": "1096 transmittal / e-file confirmation (FIRE)",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 6011; Pub 1220",
+    "retention": "4 y"
+  },
+  {
+    "id": "TX-US-04",
+    "name": "1042 / 1042-S / 1042-T",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 1441, 1461; chapter 3",
+    "retention": "4 y"
+  },
+  {
+    "id": "TX-US-05",
+    "name": "945 / 940 / 941 / state UI & withholding",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 31, 3301, 3402",
+    "retention": "4 y"
+  },
+  {
+    "id": "TX-US-06",
+    "name": "W-2 / W-3 (and state copies)",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 6051; SSA",
+    "retention": "4 y"
+  },
+  {
+    "id": "TX-US-07",
+    "name": "1095-C / 1094-C (ACA)",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 6055/6056",
+    "retention": "4 y"
+  },
+  {
+    "id": "TX-US-08",
+    "name": "8300 (cash > $10k)",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 6050I; 31 CFR 1010.330",
+    "retention": "5 y"
+  },
+  {
+    "id": "TX-US-09",
+    "name": "1120 / 1120-S / 1065 (+ K-1, 1125-A, 4562, 4797, M-1/M-2/M-3)",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 6012, 6031, 6037",
+    "retention": "3 y from filing (7 y practical)"
+  },
+  {
+    "id": "TX-US-10",
+    "name": "5472 / 8938 / FBAR (FinCEN 114)",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 6038A, 6038D; 31 CFR 1010.350",
+    "retention": "4–6 y"
+  },
+  {
+    "id": "TX-US-11",
+    "name": "8804 / 8805 / 8288 / 8288-A (withholding returns)",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 1446, 1445",
+    "retention": "4 y"
+  },
+  {
+    "id": "TX-US-12",
+    "name": "State sales/use, franchise, property, annual report",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "State statutes",
+    "retention": "varies (3–4 y)"
+  },
+  {
+    "id": "TX-US-13",
+    "name": "Form 6166 residency certification / treaty forms",
+    "layer_raw": "5",
+    "layer_primary": 5,
+    "obligation": "IRC 6103? (per treaty)",
+    "retention": "4 y"
+  },
+  {
+    "id": "RT-01",
+    "name": "Immutable journal + hash chain",
+    "layer_raw": "6",
+    "layer_primary": 6,
+    "obligation": "Project rules 2–3; ISA 230",
+    "retention": "6–10 y"
+  },
+  {
+    "id": "RT-02",
+    "name": "Audit working papers / engagement file",
+    "layer_raw": "6",
+    "layer_primary": 6,
+    "obligation": "ISA 230.14–A21; PCAOB AS 1215",
+    "retention": "5 y (ISA) / 7 y (PCAOB)"
+  },
+  {
+    "id": "RT-03",
+    "name": "E-archive (format, legibility, retrievability)",
+    "layer_raw": "6",
+    "layer_primary": 6,
+    "obligation": "VAT Dir. Art 233.1, 247; GoBD",
+    "retention": "6–10 y"
+  }
+]

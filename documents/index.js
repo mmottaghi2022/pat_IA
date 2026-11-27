@@ -14,6 +14,7 @@ const extract = require("./extract");
 const validate = require("./validate");
 const search = require("./search");
 const xdocs = require("./xdocs");
+const registry = require("./registry");
 const audit = require("./audit");
 const pipeline = require("./pipeline");
 const tools = require("./tools");
@@ -52,6 +53,14 @@ function setup({ pat, pool = null, migrate = true, watch = true } = {}) {
     console.error("[documents] recovery failed:", err.message);
   }
 
+  // Accounting registry coverage (95 documents across six layers). Data, not prose.
+  let registrySeed = { total: 0 };
+  try {
+    registrySeed = registry.seed(pat);
+  } catch (err) {
+    console.error("[documents] registry seed failed:", err.message);
+  }
+
   if (watch) {
     try {
       pipeline.startWatcher();
@@ -59,7 +68,7 @@ function setup({ pat, pool = null, migrate = true, watch = true } = {}) {
       console.error("[documents] intake watcher disabled:", err.message);
     }
   }
-  return { ...migrations, recovery, xdocs: xdocSeed };
+  return { ...migrations, recovery, xdocs: xdocSeed, registry: registrySeed };
 }
 
 module.exports = {
@@ -75,6 +84,7 @@ module.exports = {
   validate,
   search,
   xdocs,
+  registry,
   audit,
   pipeline,
   tools,

@@ -123,6 +123,17 @@ const TOOLS = [
     },
   },
   {
+    name: "get_accounting_registry",
+    description: "Coverage of the standard accounting documents (95 across six layers: evidence, prime entry, ledger, statements, tax filings, retention). Says which documents the books can already produce or receive, which are partial, and which are missing — with the legal obligation behind each gap.",
+    mode: "read", scope: "*", category: "document",
+    required: [],
+    properties: {
+      layer: { type: "number", description: "Only this layer (1 evidence, 2 prime entry, 3 ledger, 4 statements, 5 tax filings, 6 retention)" },
+      coverage: { type: "string", enum: ["covered", "partial", "missing", "not_applicable"], description: "Only documents in this coverage state" },
+      registry_id: { type: "string", description: "One document, e.g. SD-22 or TX-EU-01" },
+    },
+  },
+  {
     name: "propose_document_action",
     description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
     mode: "write", scope: "*", category: "document",

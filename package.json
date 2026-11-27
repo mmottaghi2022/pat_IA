@@ -10,7 +10,8 @@
     "documents:check": "node scripts/documents-check.js",
     "fixtures": "node tests/fixtures/make-fixtures.js",
     "eval:retrieval": "node scripts/eval-retrieval.js",
-    "corpus": "node scripts/make-corpus.js"
+    "corpus": "node scripts/make-corpus.js",
+    "registry:sync": "node scripts/parse-registry.js"
   },
   "keywords": [],
   "author": "",

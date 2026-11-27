@@ -77,7 +77,7 @@ with a regression test across all 30 types.
 9. `ADOC.STOCK.VALUATION` — period-end valuation + NRV write-down
 10. `ADOC.RECON.SUBLEDGER` / `ADOC.RECON.VAT` — gives project rule 4 a document
 
-## M4 — Registry as data
+## M4 — Registry as data  ✅ done
 
 Parse §2's master index into `registry_documents` (id, name, layer, legal basis,
 retention, mapped xdoc_type, coverage status). Today "which documents are missing" is prose
@@ -141,3 +141,50 @@ allowlist (`1500`, `6100`, `1005`, `1010`, `1020`, `1030`, `3000`, `3900`).
 Tax point requiredness was inverted to an exception list: only types that are *not supplies*
 escape it, so a type added later is asked for a tax point rather than silently accepted
 without one.
+
+
+---
+
+## M4 result
+
+The registry's §2 master index is now a build artifact and a table:
+
+```
+scripts/parse-registry.js  ->  documents/registry-index.json   (95 documents)
+documents/registry-map.js  ->  per-document coverage opinion  (why, not just what)
+migrations/005_registry.sql-> registry_documents (SQLite)
+```
+
+`npm run registry:sync` re-parses the markdown; `tests/registry.test.js` fails if the
+committed JSON drifts from it, so a registry edit cannot silently diverge from what the
+system believes.
+
+### Measured coverage
+
+| Layer | Total | Covered | Partial | Missing | N/A |
+|---|---|---|---|---|---|
+1 evidence & commercial | 30 | 11 | 7 | 12 | 0 |
+2 books of prime entry | 15 | 3 | 5 | 6 | 1 |
+3 ledger & control | 13 | 5 | 1 | 5 | 2 |
+4 financial statements | 10 | 0 | 0 | 10 | 0 |
+5 tax & regulatory | 24 | 11 | 3 | 10 | 0 |
+6 retention & audit trail | 3 | 0 | 0 | 2 | 1 |
+**Total** | **95** | **30** | **16** | **45** | **4** |
+
+Weighted coverage **41.8%** (partial counts half; N/A excluded from the denominator).
+
+Three findings worth naming:
+
+1. **Layer 5 is the most complete layer (11 covered).** That is the opposite of what one
+   would guess from "we started with invoices" — it is a direct result of M1's taxdoc
+   family, and it means filings are better covered than the registers that feed them.
+2. **Layer 2 (prime entry) is the weak seam.** Sales/purchase daybooks, AR/AP sub-ledgers
+   and aging are all missing, so tax filings currently have no per-line register behind
+   them. This is the "return equals the books" risk the registry warns about, and it is
+   now a countable number (6 missing) rather than a paragraph.
+3. **Layer 4 is 0/10**, which is expected (M5) — and `dependencies(4)` now reports how
+   many upstream gaps a balance sheet would inherit, so M5 can be scoped against fact.
+
+`not_applicable` is used sparingly and always with a reason: the general ledger and trial
+balance (the system *is* them), the cash book (derived), immutability (a property, not a
+filing). Marking a real gap as N/A would be the one way to fake this metric.

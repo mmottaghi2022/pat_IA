@@ -486,21 +486,27 @@ test("migration 004 preserves a human-owned type's fields and legs", () => {
     legs: db2.prepare("SELECT count(*) c FROM xdoc_legs").get().c,
   };
 
-  const result = runMigrations(db2); // applies 004 only
-  assert.deepEqual(result.applied, ["004_taxdocs.sql"]);
+  try {
+    const result = runMigrations(db2);
+    assert.equal(result.applied[0], "004_taxdocs.sql", "004 must be the next migration after 003");
+    assert.ok(result.applied.includes("004_taxdocs.sql"));
 
-  const after = {
-    fields: db2.prepare("SELECT count(*) c FROM xdoc_fields").get().c,
-    legs: db2.prepare("SELECT count(*) c FROM xdoc_legs").get().c,
-  };
-  assert.deepEqual(after, before, "the table rebuild must not cascade-delete children");
-  assert.ok(db2.prepare("SELECT 1 FROM xdoc_fields WHERE type_code='ADOC.PUR.INVOICE' AND field='custom_field'").get());
+    const after = {
+      fields: db2.prepare("SELECT count(*) c FROM xdoc_fields").get().c,
+      legs: db2.prepare("SELECT count(*) c FROM xdoc_legs").get().c,
+    };
+    assert.deepEqual(after, before, "the table rebuild must not cascade-delete children");
+    assert.ok(db2.prepare("SELECT 1 FROM xdoc_fields WHERE type_code='ADOC.PUR.INVOICE' AND field='custom_field'").get());
 
-  // The new family is accepted by the rebuilt CHECK, and seeding works.
-  const seeded = xdocs.seed(db2);
-  assert.equal(seeded.created, 12, "only the 12 tax types are new");
-  assert.equal(db2.prepare("SELECT count(*) c FROM xdoc_types WHERE family='tax'").get().c, 12);
-  documents.configure({ pat });
+    // The new family is accepted by the rebuilt CHECK, and seeding works.
+    const seeded = xdocs.seed(db2);
+    assert.equal(seeded.created, 12, "only the 12 tax types are new");
+    assert.equal(db2.prepare("SELECT count(*) c FROM xdoc_types WHERE family='tax'").get().c, 12);
+  } finally {
+    // Always restore the shared handle: a failed assertion must not leave the
+    // rest of the file validating against this throwaway database.
+    documents.configure({ pat });
+  }
 });
 
 // ===========================================================================
