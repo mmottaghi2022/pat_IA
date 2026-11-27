@@ -46,6 +46,8 @@ const NON_SUPPLY_DOCUMENTS = new Set([
   "ADOC.ECL.PROVISION",
   "ADOC.PROVISION",
   "ADOC.IMPAIRMENT",
+  "TAXDOC.PAYEE.STATUS",
+  "XDOC.TAX.RESIDENCY",
 ]);
 
 const FAMILY_ENVELOPE = {
@@ -481,6 +483,39 @@ const TYPE_RULES = {
       } else if (loss > prior) {
         add("REVERSAL_EXCEEDS_PRIOR_IMPAIRMENT", `reversal ${fromMinor(loss)} exceeds cumulative prior impairment ${fromMinor(prior)} (IAS 36.116)`);
       }
+    }
+  },
+
+  "TAXDOC.PAYEE.STATUS"(data, add) {
+    // A W-9 with no TIN is not invalid — it is a payee who must suffer backup
+    // withholding. Silently accepting it as "no withholding" is the defect.
+    const isW9 = data.form_code === "W9";
+    if (isW9 && !data.tin && data.backup_withholding !== "yes") {
+      add("BACKUP_WITHHOLDING_NOT_FLAGGED", "a W-9 without a TIN requires backup withholding, but backup_withholding is not \"yes\"");
+    }
+    if (!isW9 && data.chapter === "na") {
+      add("CHAPTER_NOT_DETERMINED", `${data.form_code} must determine chapter 3 or chapter 4 status (or neither, explicitly) — "na" is not a decision`);
+    }
+    if (data.treaty_rate != null && toMinor(data.treaty_rate) > 0n && !data.treaty_country) {
+      add("TREATY_RATE_WITHOUT_COUNTRY", "a treaty rate cannot be claimed without naming the treaty country");
+    }
+    // 30% is the US statutory default when no treaty applies (IRC 1441/1442).
+    if (data.treaty_rate != null && toMinor(data.treaty_rate) > 3000n) {
+      add("TREATY_RATE_ABOVE_STATUTORY", `treaty rate ${data.treaty_rate}% exceeds the 30% statutory rate`);
+    }
+    if (data.certified_at && data.expires_at && data.expires_at <= data.certified_at) {
+      add("CERTIFICATE_EXPIRES_BEFORE_ISSUE", `expires_at ${data.expires_at} is not after certified_at ${data.certified_at}`);
+    }
+  },
+
+  "XDOC.TAX.RESIDENCY"(data, add) {
+    if (data.valid_from && data.valid_to && data.valid_to <= data.valid_from) {
+      add("RESIDENCY_WINDOW_INVALID", `valid_to ${data.valid_to} is not after valid_from ${data.valid_from}`);
+    }
+    // Issuing during the certified year is normal (a 6166 for 2026 is issued in
+    // 2026). Issuing after the window has CLOSED is not.
+    if (data.issued_date && data.valid_to && data.issued_date > data.valid_to) {
+      add("RESIDENCY_ISSUED_AFTER_VALIDITY", `issued ${data.issued_date} after the validity window closed (${data.valid_to})`);
     }
   },
 

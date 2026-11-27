@@ -105,7 +105,7 @@ const M = {
   "TX-EU-09": ["missing", [], "DAC7 / DAC8 platform and crypto reports: no type."],
   "TX-EU-10": ["covered", ["TAXDOC.PILLAR2.GIR"], ""],
   "TX-EU-11": ["covered", ["TAXDOC.AUDIT.FILE"], ""],
-  "TX-US-01": ["missing", [], "W-9 / W-8 series: no type. Needed before any 1099 can be filed cleanly."],
+  "TX-US-01": ["covered", ["TAXDOC.PAYEE.STATUS"], ""],
   "TX-US-02": ["covered", ["TAXDOC.US.INFO_RETURN"], ""],
   "TX-US-03": ["partial", ["TAXDOC.US.INFO_RETURN"], "Per-recipient forms exist; the 1096 transmittal does not."],
   "TX-US-04": ["partial", ["TAXDOC.US.INFO_RETURN"], "1042-S is an enum value; there is no dedicated chapter-3 document."],
@@ -117,7 +117,7 @@ const M = {
   "TX-US-10": ["missing", [], "5472 / 8938 / FBAR: no type."],
   "TX-US-11": ["missing", [], "8804 / 8805 / 8288: no type."],
   "TX-US-12": ["missing", [], "State sales/use, franchise, property filings: no type."],
-  "TX-US-13": ["missing", [], "Form 6166 residency certification: no type."],
+  "TX-US-13": ["covered", ["XDOC.TAX.RESIDENCY"], ""],
 
   // --- Layer 6: retention & audit trail ----------------------------------
   "RT-01": ["not_applicable", [], "Immutability is a property of this system (hash-chained ledger, approvals, traces, document audit), not a stored document."],

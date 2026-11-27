@@ -393,3 +393,31 @@ Three decisions worth recording:
 Coverage: **42 covered · 20 partial · 29 missing · 4 n/a · weighted 57.1%**.
 Layer 3 is now 9 covered / 1 partial / 1 missing — only GL-12 (consolidation) remains, and
 it is genuinely a different project: it needs a group structure the system does not model.
+
+
+---
+
+## Post-milestone: TX-US-01 and TX-US-13
+
+The two filings that are **inputs to other filings** — a 1099 is only as good as the W-9
+behind it, and a treaty rate is only claimable with a residency certificate.
+
+| Type | Registry | Posts | Rules |
+|---|---|---|---|
+`TAXDOC.PAYEE.STATUS` | TX-US-01 W-9 / W-8 series | no | `BACKUP_WITHHOLDING_NOT_FLAGGED`, `CHAPTER_NOT_DETERMINED`, `TREATY_RATE_WITHOUT_COUNTRY`, `TREATY_RATE_ABOVE_STATUTORY`, `CERTIFICATE_EXPIRES_BEFORE_ISSUE` |
+`XDOC.TAX.RESIDENCY` | TX-US-13 Form 6166 | no | `RESIDENCY_WINDOW_INVALID`, `RESIDENCY_ISSUED_AFTER_VALIDITY` |
+
+The rule that matters most: **a W-9 without a TIN is not invalid — it is a payee who must
+suffer backup withholding.** Refusing it outright would push the payee record nowhere;
+accepting it silently as "no withholding" would under-withhold. So the document is refused
+unless `backup_withholding: "yes"`, which forces the decision into the record.
+
+A rule I got wrong and fixed while testing: I first rejected a 6166 whose `issued_date` was
+after `valid_from`. That is normal — a certificate covering calendar 2026 is issued during
+2026. The incoherent case is issuing after the window has **closed**, which is what the rule
+now checks. Worth recording, because it is the same failure mode as any over-eager validation:
+it would have blocked the ordinary case while looking rigorous.
+
+Coverage: **44 covered · 20 partial · 27 missing · 4 n/a · weighted 59.3%**.
+Layer 5: 13 covered / 3 partial / 8 missing.
+Catalog: 61 types across five families.

@@ -1650,6 +1650,63 @@ const CATALOG = [
     ],
     legs: [],
   }),
+
+  // ==========================================================================
+  // The two filings that are INPUTS to other filings. A 1099 or 1042-S is only
+  // as good as the W-9/W-8 behind it, and treaty rates are only claimable with a
+  // residency certificate. Both are collected evidence: they post nothing.
+  // ==========================================================================
+  TYPE({
+    type_code: "TAXDOC.PAYEE.STATUS",
+    family: "tax",
+    proves_transaction: 0,
+    short_name: "Payee tax status (W-9 / W-8 series)",
+    purpose: "A payee's declared tax status: TIN, residency, chapter 3/4 status, treaty eligibility and backup-withholding flag. This is the evidence every 1099 and 1042-S depends on.",
+    numbering: "PAYEE-{YYYY}-{seq}",
+    requires_ledger: 0,
+    approval_gate: "accounting",
+    standard_ref: "IRC 1441-1446, 3406; IRS Forms W-9, W-8BEN, W-8BEN-E, W-8ECI, W-8IMY (registry TX-US-01)",
+    fields: [
+      { field: "payee_name", data_type: "string", required: 1 },
+      { field: "payee_type", data_type: "enum", required: 1, enum_values: ["us_individual", "us_business", "foreign_individual", "foreign_entity"] },
+      { field: "form_code", data_type: "enum", required: 1, enum_values: ["W9", "W8BEN", "W8BENE", "W8ECI", "W8IMY"] },
+      { field: "tin", data_type: "string", required: 0, notes: "SSN or EIN; a W-9 without one forces backup withholding" },
+      { field: "tin_type", data_type: "enum", required: 0, enum_values: ["ssn", "ein", "foreign_tin", "none"] },
+      { field: "tax_residence_country", data_type: "string", required: 1, notes: "ISO 3166-1 alpha-2" },
+      { field: "chapter", data_type: "enum", required: 1, enum_values: ["3", "4", "na"] },
+      { field: "treaty_country", data_type: "string", required: 0, notes: "Country whose treaty is claimed; required for any treaty rate" },
+      { field: "treaty_rate", data_type: "decimal", required: 0, notes: "Percent withheld under the treaty" },
+      { field: "backup_withholding", data_type: "enum", required: 1, enum_values: ["yes", "no"] },
+      { field: "withholding_required", data_type: "enum", required: 1, enum_values: ["yes", "no"], notes: "The decision this document exists to support" },
+      { field: "certified_at", data_type: "date", required: 1 },
+      { field: "expires_at", data_type: "date", required: 1, notes: "A W-8 is valid for the year of signature plus three (IR 9779.04)" },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "XDOC.TAX.RESIDENCY",
+    family: "tax",
+    proves_transaction: 0,
+    short_name: "Residency certification (Form 6166)",
+    purpose: "IRS certification of US tax residency, used to claim treaty benefits abroad. Without a valid certificate a treaty rate cannot be claimed, so this is the evidence behind every treaty-based position.",
+    numbering: "RES-{YYYY}-{seq}",
+    requires_ledger: 0,
+    approval_gate: "accounting",
+    standard_ref: "IRC 6103 / treaty procedures; IRS Form 6166 (registry TX-US-13)",
+    fields: [
+      { field: "entity", data_type: "string", required: 1 },
+      { field: "form_code", data_type: "enum", required: 1, enum_values: ["6166", "6166_treaty", "residency_letter"], notes: "6166 for treaty benefits, or a national residency letter" },
+      { field: "tax_year", data_type: "integer", required: 1 },
+      { field: "treaty_country", data_type: "string", required: 1, notes: "The treaty jurisdiction the certificate is presented to" },
+      { field: "issued_date", data_type: "date", required: 1 },
+      { field: "valid_from", data_type: "date", required: 1 },
+      { field: "valid_to", data_type: "date", required: 1 },
+      { field: "certificate_ref", data_type: "string", required: 1, notes: "The IRS reference on the certificate itself" },
+      { field: "purpose", data_type: "string", required: 0 },
+    ],
+    legs: [],
+  }),
 ];
 
 module.exports = { CATALOG, CATALOG_VERSION, ACCOUNT_CODES, COMMON };

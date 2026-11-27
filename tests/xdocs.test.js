@@ -41,8 +41,8 @@ xdocs.seed(pat);
 test("the system defaults install idempotently", () => {
   const again = xdocs.seed(pat);
   assert.equal(again.created, 0);
-  assert.ok(again.updated >= 59);
-  assert.equal(xdocs.list().length, 59);
+  assert.ok(again.updated >= 61);
+  assert.equal(xdocs.list().length, 61);
 });
 
 test("all four families are present, with Adoc proving transactions", () => {
@@ -51,7 +51,7 @@ test("all four families are present, with Adoc proving transactions", () => {
   assert.equal(byFamily("accounting").length, 26);
   assert.equal(byFamily("warehouse").length, 6);
   assert.equal(byFamily("operations").length, 4);
-  assert.equal(byFamily("tax").length, 12, "the taxdoc family (registry part 10)");
+  assert.equal(byFamily("tax").length, 14, "12 taxdocs + payee status + residency certificate");
   assert.equal(byFamily("reporting").length, 11, "5 statements + 6 registers");
   // Only Adoc claims to prove a transaction.
   for (const t of byFamily("accounting")) assert.equal(t.proves_transaction, 1, t.type_code);
@@ -502,8 +502,8 @@ test("migration 004 preserves a human-owned type's fields and legs", () => {
     // The new family is accepted by the rebuilt CHECK, and seeding works.
     // (`reporting` arrives in 006, so it is excluded here on purpose.)
     const seeded = xdocs.seed(db2, { families: ["accounting", "warehouse", "operations", "tax"] });
-    assert.equal(seeded.created, 12, "only the 12 tax types are new at this migration");
-    assert.equal(db2.prepare("SELECT count(*) c FROM xdoc_types WHERE family='tax'").get().c, 12);
+    assert.equal(seeded.created, 14, "12 taxdocs + payee status + residency are new at this migration");
+    assert.equal(db2.prepare("SELECT count(*) c FROM xdoc_types WHERE family='tax'").get().c, 14);
   } finally {
     // Always restore the shared handle: a failed assertion must not leave the
     // rest of the file validating against this throwaway database.
@@ -992,4 +992,81 @@ test("close_period refuses while items are open, then locks the period", async (
   assert.equal(relock.code, "PERIOD_ALREADY_LOCKED");
 
   xdocs.unlockPeriod("2026-05");
+});
+
+
+// ===========================================================================
+// The two filings that are INPUTS to other filings (TX-US-01, TX-US-13)
+// ===========================================================================
+const PAYEE = {
+  ...ENV, tax_point_date: undefined, doc_number: "PAYEE-2026-001",
+  payee_name: "Acme Metals", payee_type: "us_business", form_code: "W9",
+  tin: "84-1122334", tin_type: "ein", tax_residence_country: "US", chapter: "na",
+  backup_withholding: "no", withholding_required: "no",
+  certified_at: "2026-01-10", expires_at: "2029-01-10",
+};
+
+test("a clean W-9 records a payee that does not need withholding", () => {
+  const r = xdocs.validate("TAXDOC.PAYEE.STATUS", PAYEE);
+  assert.equal(r.ok, true, JSON.stringify(r.failures));
+  assert.deepEqual(r.legs, []);
+});
+
+test("a W-9 without a TIN forces the backup-withholding flag", () => {
+  const r = xdocs.validate("TAXDOC.PAYEE.STATUS", { ...PAYEE, tin: undefined, tin_type: "none" });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "BACKUP_WITHHOLDING_NOT_FLAGGED"), JSON.stringify(r.failures));
+
+  // Declaring it is enough — the point is the decision, not the absence.
+  const ok = xdocs.validate("TAXDOC.PAYEE.STATUS", { ...PAYEE, tin: undefined, tin_type: "none", backup_withholding: "yes", withholding_required: "yes" });
+  assert.equal(ok.ok, true, JSON.stringify(ok.failures));
+});
+
+test("a W-8 must determine its chapter", () => {
+  const w8 = { ...PAYEE, form_code: "W8BEN", payee_type: "foreign_individual", tax_residence_country: "IE", chapter: "3", tin: "IE1234567X", tin_type: "foreign_tin", expires_at: "2029-12-31" };
+  assert.equal(xdocs.validate("TAXDOC.PAYEE.STATUS", w8).ok, true);
+
+  const undecided = xdocs.validate("TAXDOC.PAYEE.STATUS", { ...w8, chapter: "na" });
+  assert.equal(undecided.ok, false);
+  assert.ok(undecided.failures.some((f) => f.code === "CHAPTER_NOT_DETERMINED"));
+});
+
+test("a treaty rate needs a treaty country and cannot exceed 30%", () => {
+  const w8 = { ...PAYEE, form_code: "W8BEN", payee_type: "foreign_entity", tax_residence_country: "IE", chapter: "3", tin: "IE1", tin_type: "foreign_tin", treaty_rate: "15.00" };
+
+  const noCountry = xdocs.validate("TAXDOC.PAYEE.STATUS", w8);
+  assert.ok(noCountry.failures.some((f) => f.code === "TREATY_RATE_WITHOUT_COUNTRY"));
+
+  const tooHigh = xdocs.validate("TAXDOC.PAYEE.STATUS", { ...w8, treaty_country: "IE", treaty_rate: "35.00" });
+  assert.ok(tooHigh.failures.some((f) => f.code === "TREATY_RATE_ABOVE_STATUTORY"));
+
+  const good = xdocs.validate("TAXDOC.PAYEE.STATUS", { ...w8, treaty_country: "IE", treaty_rate: "15.00" });
+  assert.equal(good.ok, true, JSON.stringify(good.failures));
+});
+
+test("a certificate that expires before it was signed is refused", () => {
+  const r = xdocs.validate("TAXDOC.PAYEE.STATUS", { ...PAYEE, certified_at: "2026-01-10", expires_at: "2026-01-10" });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "CERTIFICATE_EXPIRES_BEFORE_ISSUE"));
+});
+
+test("a residency certificate's validity window must make sense", () => {
+  const base = {
+    ...ENV, tax_point_date: undefined, doc_number: "RES-2026-001",
+    entity: "Pat Industries", form_code: "6166", tax_year: 2025, treaty_country: "DE",
+    issued_date: "2026-02-01", valid_from: "2026-01-01", valid_to: "2026-12-31", certificate_ref: "IRS-6166-1",
+  };
+  const ok = xdocs.validate("XDOC.TAX.RESIDENCY", base);
+  assert.equal(ok.ok, true, JSON.stringify(ok.failures));
+
+  const inverted = xdocs.validate("XDOC.TAX.RESIDENCY", { ...base, valid_to: "2025-12-31" });
+  assert.ok(inverted.failures.some((f) => f.code === "RESIDENCY_WINDOW_INVALID"));
+
+  // Issued mid-year is normal for a 6166 covering that year.
+  const midYear = xdocs.validate("XDOC.TAX.RESIDENCY", { ...base, issued_date: "2026-06-01" });
+  assert.equal(midYear.ok, true, JSON.stringify(midYear.failures));
+
+  // Issued after the window closed is not.
+  const late = xdocs.validate("XDOC.TAX.RESIDENCY", { ...base, issued_date: "2027-03-01" });
+  assert.ok(late.failures.some((f) => f.code === "RESIDENCY_ISSUED_AFTER_VALIDITY"));
 });
