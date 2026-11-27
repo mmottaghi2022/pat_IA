@@ -93,7 +93,7 @@ discovered during an audit.
 notes. Each line traces to the accounts and events that produced it (IAS 1 / 2013/34
 Annex III–VI / ASC 205–235).
 
-## M6 — Layer 6: retention and audit trail
+## M6 — Layer 6: retention and audit trail  ✅ done
 
 Immutability enforcement at the document layer, retention schedule per `RT-*`, period
 freeze, machine-readable audit export (SAF-T / FEC / GoBD) — the `TAXDOC.AUDIT.FILE` type
@@ -263,3 +263,69 @@ Coverage after this: **36 covered · 19 partial · 36 missing · 4 n/a · weight
 Layer 2 went from 3/5/6 to **7 covered / 5 partial / 2 missing**. The two remaining
 Layer-2 gaps are BE-05 (sales returns register) and BE-15 (tax register), both recorded
 with reasons.
+
+
+---
+
+## M6 result
+
+Layer 6 is not a filing; it is the property that makes every other layer admissible. Two
+controls are enforced by **database triggers**, because a rule in application code is a
+rule the next script bypasses:
+
+```
+documents_evidence_immutable  UPDATE of sha256 / stored_name / size_bytes /
+                              original_filename / mime_type is refused
+documents_no_delete           a document row can never be deleted
+document_audit_no_update      the audit chain is append-only
+document_audit_no_delete
+```
+
+Status, page count and converter metadata still move — those are facts *about* the
+document, not the document. Verified on a real SQLite file:
+
+```
+document inserted           2f873098
+sha256 update refused      document evidence is immutable…
+size update refused        document evidence is immutable…
+status update allowed      validated
+DELETE refused             documents are evidence: they are retained, never deleted
+```
+
+**Retention** is a policy per class, seeded from the registry's §2 column and stamped when
+the document's type becomes known (in the pipeline, not by a human later):
+
+| Policy | Years | Basis |
+|---|---|---|
+`FIN-7Y` books, receipts, statements | 7 | VAT Dir. Art 247 (≥6y, national); IRC 6001 |
+`STAT-10Y` statements and reports | 10 | Dir. 2013/34 Art 30 |
+`PERM` contracts and governance | permanent | limitation periods; ASC 450 |
+
+Where the registry gives a range ("6–10 y") the **upper end** is taken: disposing early is
+unrecoverable, holding longer is not. An unknown document type falls to the longest finite
+policy. A legal hold clears the expiry entirely, and expiry only makes a document
+*eligible* for a recorded disposal decision — `canDispose()` always returns `allowed: false`,
+because this system retains evidence.
+
+**Audit export** (`documents/auditfile.js`): a canonical-JSON artefact containing the
+document manifest, artifacts, the audit chain slice, the Xdoc catalog snapshot and the
+registry coverage snapshot. Same period + same data ⇒ same bytes ⇒ same hash; the file is
+written `0440` and re-verifiable from disk (`verifyAll`), so "here is exactly what we handed
+over" is provable. Editing it after a `chmod` is caught by the hash — the test does exactly
+that.
+
+Tools: `export_audit_file`, `get_retention_status`.
+
+Coverage: **36 covered · 20 partial · 35 missing · 4 n/a · weighted 50.5%**.
+Layer 6: RT-01 N/A (immutability is a property), **RT-03 partial** (hashed export + enforced
+retention exist; WORM storage and multi-decade format migration do not), RT-02 missing
+(audit working papers belong to the auditor).
+
+### The milestone is complete
+
+M1 taxdoc · M2 envelope · M3 statutory gaps · M4 registry-as-data · M5 statements ·
+Layer-2 registers · M6 retention. 205 tests, 0 failures.
+
+What remains is not milestone work but the registry's **35 missing documents** — each with a
+recorded reason, queryable via `get_accounting_registry`, and each needing a decision before
+it is built (several require new accounts, and a dead account is worse than a missing one).

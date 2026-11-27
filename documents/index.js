@@ -17,6 +17,8 @@ const xdocs = require("./xdocs");
 const registry = require("./registry");
 const statements = require("./statements");
 const registers = require("./registers");
+const retention = require("./retention");
+const auditfile = require("./auditfile");
 const audit = require("./audit");
 const pipeline = require("./pipeline");
 const tools = require("./tools");
@@ -55,6 +57,13 @@ function setup({ pat, pool = null, migrate = true, watch = true } = {}) {
     console.error("[documents] recovery failed:", err.message);
   }
 
+  // Retention policies (Layer 6 defaults from the registry's §6 column).
+  try {
+    retention.seed(pat);
+  } catch (err) {
+    console.error("[documents] retention seed failed:", err.message);
+  }
+
   // Accounting registry coverage (95 documents across six layers). Data, not prose.
   let registrySeed = { total: 0 };
   try {
@@ -89,6 +98,8 @@ module.exports = {
   registry,
   statements,
   registers,
+  retention,
+  auditfile,
   audit,
   pipeline,
   tools,

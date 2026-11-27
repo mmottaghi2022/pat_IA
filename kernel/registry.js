@@ -163,6 +163,25 @@ const TOOLS = [
     },
   },
   {
+    name: "export_audit_file",
+    description: "Build the hashed, machine-readable audit export for a period (documents, artifacts, the audit chain, catalog and registry coverage) and verify it. This is the artefact an authority or auditor receives: its SHA-256 is recorded, so what was handed over cannot be disputed later.",
+    mode: "write", scope: "*", category: "document",
+    required: ["period_start", "period_end"],
+    properties: {
+      period_start: { type: "string", description: "YYYY-MM-DD" },
+      period_end: { type: "string", description: "YYYY-MM-DD" },
+      standard: { type: "string", description: "Label for the export, e.g. oecd_saft, fec_fr, gobd_de, pat_native" },
+      persist: { type: "boolean", description: "Write the export immutably to the evidence store (default true)" },
+    },
+  },
+  {
+    name: "get_retention_status",
+    description: "Retention posture: which policy each class of document falls under, what expires within 90 days, and what is unassigned. Evidence is never deleted — this reports, it does not purge.",
+    mode: "read", scope: "*", category: "document",
+    required: [],
+    properties: { as_of: { type: "string", description: "YYYY-MM-DD (defaults to today)" } },
+  },
+  {
     name: "propose_document_action",
     description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
     mode: "write", scope: "*", category: "document",

@@ -122,7 +122,7 @@ const M = {
   // --- Layer 6: retention & audit trail ----------------------------------
   "RT-01": ["not_applicable", [], "Immutability is a property of this system (hash-chained ledger, approvals, traces, document audit), not a stored document."],
   "RT-02": ["missing", [], "Audit working papers / engagement file: no type."],
-  "RT-03": ["missing", [], "E-archive: TAXDOC.AUDIT.FILE records an export; there is no retention/archive document."],
+  "RT-03": ["partial", ["TAXDOC.AUDIT.FILE"], "The hashed export exists (immutable, re-verifiable) and retention is enforced by database triggers; WORM storage and multi-decade format migration remain open."],
 };
 
 /** Look up coverage for a registry id; unknown ids default to missing. */

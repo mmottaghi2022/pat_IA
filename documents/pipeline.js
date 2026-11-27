@@ -21,6 +21,7 @@ const docling = require("./docling");
 const extract = require("./extract");
 const validate = require("./validate");
 const search = require("./search");
+const retention = require("./retention");
 
 const now = () => new Date().toISOString();
 
@@ -415,6 +416,13 @@ async function processDocument(documentId) {
     audit.append(documentId, "extraction_failed", { actor: "extractor", detail: { message: err.message } });
     openReview(documentId, { code: "EXTRACTION_FAILED", reason: err.message, severity: "blocking" });
     return;
+  }
+
+  // Retention is stamped as soon as the type is known — not by a human later.
+  try {
+    retention.assign(documentId, { sourceType: model.document_type });
+  } catch (err) {
+    audit.append(documentId, "retention_failed", { actor: "pipeline", detail: { message: err.message } });
   }
 
   await runValidation(documentId, { extraction, actor: "pipeline" });

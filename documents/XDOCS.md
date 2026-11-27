@@ -41,7 +41,7 @@ Intrastat, CbCR, DAC6, GIR, audit file); duty and import VAT enter through
 `ADOC.CUSTOMS.IMPORT`, because duty is inventory cost (TAX-5). Full specification:
 `documents/ACCOUNTING_DOCUMENTS_REGISTRY.md` part 10.
 
-## The system defaults (49)
+## The system defaults (53)
 
 ### Adoc — accounting
 
@@ -88,7 +88,7 @@ balance check cannot express: payroll that does not add up, a disposal whose gai
 with its proceeds, a lease payment split that does not reach the payment, a reconciliation
 claiming a difference that is not the difference.
 
-### reporting — financial statements
+### reporting — statements and registers
 
 | Type | Derived from | Refuses |
 |---|---|---|

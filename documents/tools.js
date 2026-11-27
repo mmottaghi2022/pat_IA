@@ -25,6 +25,8 @@ const xdocs = require("./xdocs");
 const registry = require("./registry");
 const statements = require("./statements");
 const registers = require("./registers");
+const retention = require("./retention");
+const auditfile = require("./auditfile");
 
 const TOOL_NAMES = [
   "ingest_document",
@@ -39,6 +41,8 @@ const TOOL_NAMES = [
   "get_accounting_registry",
   "render_financial_statement",
   "render_register",
+  "export_audit_file",
+  "get_retention_status",
 ];
 
 const owns = (name) => TOOL_NAMES.includes(name);
@@ -397,6 +401,44 @@ async function run(name, args = {}, persona = { name: "pat" }) {
             posting_period: (args.period_end || "").slice(0, 7) || null,
           },
           note: "Derived, not typed. A statutory basis with open_gaps will be refused — that is the point of the coverage map.",
+        };
+      }
+
+      case "export_audit_file": {
+        try {
+          const exported = auditfile.build({
+            periodStart: args.period_start,
+            periodEnd: args.period_end,
+            standard: args.standard || "pat_native",
+          });
+          const check = auditfile.verify({ text: exported.text, expectedHash: exported.sha256 });
+          if (!check.ok) return err("AUDIT_EXPORT_UNVERIFIED", check.reason);
+
+          const persisted = args.persist === false ? null : auditfile.save(exported, { periodEnd: args.period_end });
+          return {
+            success: true,
+            period: exported.body.period,
+            sha256: exported.sha256,
+            record_count: exported.record_count,
+            counts: exported.body.counts,
+            persisted,
+            verified: true,
+            note: persisted
+              ? "Export written immutably. Its hash is the artefact's identity — record it on TAXDOC.AUDIT.FILE."
+              : "Export built and verified but not persisted (persist=false).",
+          };
+        } catch (e) {
+          return err("AUDIT_EXPORT_FAILED", e.message);
+        }
+      }
+
+      case "get_retention_status": {
+        const status = retention.status({ asOf: args.as_of || undefined });
+        return {
+          success: true,
+          ...status,
+          policies: retention.policies().map((p) => ({ policy: p.policy_key, years: p.years, basis: p.legal_basis })),
+          note: "Evidence is retained, never deleted: the database refuses DELETE on documents. Expiry makes a document eligible for a recorded disposal decision, not for automatic removal.",
         };
       }
 
