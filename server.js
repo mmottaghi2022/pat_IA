@@ -13,6 +13,7 @@ const { buildSystemPrompt, chat } = require("./pat-ai");
 const crypto = require("crypto"); // Node crypto: randomUUID, createHash, randomBytes
 const { getToolSchemas, getToolsByIntent, getMcpToolSchemas, getTool } = require("./kernel/registry");
 const { execute } = require("./kernel/execute");
+const authority = require("./kernel/authority");
 const { route, nameMatches } = require("./memory/router");
 const { buildContext } = require("./memory/retriever");
 const { parseBom, formatBom } = require("./memory/bom-parser");
@@ -2851,7 +2852,7 @@ async function executeTool(tool, persona) {
 }
 
 /** Append one loop step (plan / act / observe / final) to the immutable pat_traces log. */
-function traceStep({ conversationId, persona, iteration, phase, content, toolName, toolArgs, toolResult, mode, scope }) {
+function traceStep({ conversationId, persona, iteration, phase, content, toolName, toolArgs, toolResult, mode, scope, blocked }) {
   const traceId = crypto.randomUUID();
   const payloadHash = crypto.createHash("sha256")
     .update(JSON.stringify({ phase, content, toolName, toolArgs, toolResult, persona: persona?.name }))
@@ -2886,7 +2887,10 @@ app.post("/api/mcp", async (req, res) => {
         const args = params?.arguments || {};
         const tool = getTool(toolName);
         if (!tool) return res.json({ error: { code: "UNKNOWN_TOOL", message: `Unknown tool: ${toolName}` } });
-        const result = await executeTool({ name: toolName, args }, req.body.persona || { name: "system", title: "MCP", dept: "system" });
+        const caller = req.body.persona || { name: "system", title: "MCP", dept: "system" };
+        const result = await execute({ name: toolName, args }, caller, executeTool, (t) =>
+          traceStep({ ...t, conversationId: null, persona: caller, iteration: null, phase: t.blocked ? "blocked" : "act" })
+        );
         return res.json({ result });
       }
       case "list_resources": {
@@ -3257,7 +3261,7 @@ app.post("/api/pat/chat", async (req, res) => {
 
       for (const tool of result.toolCalls) {
         const toolResult = await execute(tool, persona, executeTool, (t) =>
-          traceStep({ ...t, conversationId: conv.conversation_id, persona, iteration: iter, phase: "act" })
+          traceStep({ ...t, conversationId: conv.conversation_id, persona, iteration: iter, phase: t.blocked ? "blocked" : "act" })
         );
         allToolResults.push({ tool: tool.name, args: tool.args, result: toolResult });
         messages.push({ role: "tool", tool_call_id: tool.id, content: JSON.stringify(toolResult) });
@@ -3526,6 +3530,16 @@ app.get("/api/pat/pending-parties", (req, res) => {
 // separate door keeps both surfaces unambiguous and independently evolvable.
 // ============================================================================
 documents.setup({ pat, pool, migrate: true, watch: true });
+
+// Kernel authority: role comes from `persons`, never from the request body.
+// KERNEL_SCOPE_MODE=log records would-block denials without breaking a flow.
+const authorityState = authority.configure({
+  pat,
+  mode: process.env.KERNEL_SCOPE_MODE || "enforce",
+  grants: process.env.KERNEL_SCOPE_GRANTS,
+});
+console.log("[kernel] authority mode=" + authorityState.mode + (authorityState.grants.length ? " grants=" + authorityState.grants.join(",") : ""));
+
 app.use("/api/ingest", documents.routes());
 
 // Artifact + intake roots must never be reachable over HTTP, even though

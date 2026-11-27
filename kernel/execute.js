@@ -6,6 +6,7 @@
 // ============================================================================
 
 const { getTool } = require("./registry");
+const authority = require("./authority");
 
 /** Validate required args against the tool's schema. Returns an error string or null. */
 function validateArgs(tool, args) {
@@ -32,6 +33,39 @@ async function execute(toolCall, persona, implementation, trace) {
   if (!tool) return { success: false, error: `Unknown tool: ${name}` };
   if (tool.enabled === false) return { success: false, error: `Tool disabled: ${name}` };
 
+  // --- Authority: who is asking, and may they? ---------------------------
+  // Runs before validation so an unauthorised caller learns nothing about the
+  // schema. Role comes from `persons`, never from the request payload.
+  const actor = authority.resolve(persona);
+  const decision = authority.check(tool, actor);
+  if (!decision.allowed && !decision.wouldBlock) {
+    const denial = {
+      success: false,
+      code: decision.code,
+      error: decision.message,
+      tool: name,
+      scope: tool.scope,
+      actor: actor.name,
+      role: actor.role,
+    };
+    if (typeof trace === "function") {
+      try {
+        // A refusal is evidence, not silence: it lands in pat_traces.
+        trace({
+          toolName: name,
+          toolArgs: args,
+          toolResult: denial,
+          mode: tool.mode,
+          scope: tool.scope,
+          ms: 0,
+          blocked: true,
+          content: `denied ${name}: ${decision.message}`,
+        });
+      } catch (_) {}
+    }
+    return denial;
+  }
+
   const validationError = validateArgs(tool, args);
   if (validationError) {
     return { success: false, error: validationError };
@@ -47,7 +81,16 @@ async function execute(toolCall, persona, implementation, trace) {
 
   if (typeof trace === "function") {
     try {
-      trace({ toolName: name, toolArgs: args, toolResult: result, mode: tool.mode, scope: tool.scope, ms: Date.now() - startedAt });
+      trace({
+        toolName: name,
+        toolArgs: args,
+        toolResult: result,
+        mode: tool.mode,
+        scope: tool.scope,
+        ms: Date.now() - startedAt,
+        // log mode: the call ran, but the trace still records that it should not have
+        ...(decision.wouldBlock ? { blocked: true, content: `would_block ${name}: ${decision.message}` } : {}),
+      });
     } catch (_) {
       // tracing must never break the tool result
     }
@@ -56,4 +99,4 @@ async function execute(toolCall, persona, implementation, trace) {
   return result;
 }
 
-module.exports = { execute, validateArgs };
+module.exports = { execute, validateArgs, authority };
