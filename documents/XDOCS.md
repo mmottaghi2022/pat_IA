@@ -1,0 +1,127 @@
+# Xdocs — internal documents
+
+Three words, three different things. Getting them confused is how a system ends up
+with "an invoice" that is a PDF, a payable, and a workflow all at once.
+
+| Term | What it is | Where it lives |
+|---|---|---|
+| **`documents`** | The **attachment section**. Any file related to any object: a scooter's CAD drawing, a signed contract, a photo of a damaged crate, a scanned invoice. Evidence, not business truth. | `documents` (+ `owner_type`/`owner_id` to point at an object, party, Xdoc or workflow) |
+| **Xdoc** | An **internal document**: the typed business event a source document proves or describes. | `xdoc_types` + `xdoc_fields` + `xdoc_legs` |
+| **Adoc / wrdoc** | The two ledger-bearing Xdoc families: **Adoc** proves a transaction, **wrdoc** describes a stock movement. | same catalog, `family` column |
+
+```
+a PDF arrives                     it becomes                       which posts
+─────────────────────────────     ───────────────────────────      ───────────────
+documents (evidence, pages)  →    Xdoc (typed, validated)     →    ledger.entries
+                                  ADOC.PUR.INVOICE                 Dr 2100 / Dr 2200
+                                  WRDOC.GRN                        Dr 1200 / Cr 2100
+```
+
+## Families
+
+| Family | Verb | Posts to the ledger | Example |
+|---|---|---|---|
+| `accounting` (Adoc) | **proves** a transaction | yes (except reconciliation) | supplier invoice, payment, credit note, journal entry |
+| `warehouse` (wrdoc) | **describes** a movement | yes (except transfers) | goods receipt, issue to production, shipment, stock adjustment |
+| `operations` (Xdoc) | **commits** or approves | no | purchase order, object approval, contract |
+
+## The system defaults (18)
+
+### Adoc — accounting
+
+| Type | Proves | Ledger template | Next | Workflow |
+|---|---|---|---|---|
+`ADOC.PUR.INVOICE` | supplier's claim for payment | Dr 2100 GRNI (or Dr 1200 without a GRN) + Dr 2200 input tax / Cr 2000 payables | `ADOC.PAY.OUT` (hil_required) | Purchase Procedure · *match invoice to PO and receipt* |
+`ADOC.PUR.DEBIT_NOTE` | correction of a supplier invoice | Dr 2000 / Cr 1200 + Cr 2200 | `ADOC.PAY.OUT` | Purchase Procedure |
+`ADOC.PAY.OUT` | **cash left the business** (your example) | Dr 2000 / Cr 1001·1002·1004 (by `bank_account_code`) | — | Purchase Procedure · *process payment* |
+`ADOC.PAY.IN` | customer settled an invoice | Dr 1002 / Cr 1100 | — | — |
+`ADOC.SAL.INVOICE` | our claim on a customer | Dr 1100 / Cr 4000 + Cr 2300 output tax | `ADOC.PAY.IN` (awaiting_external) | — |
+`ADOC.SAL.CREDIT_NOTE` | reversal of a sales invoice | Dr 4000 + Dr 2300 / Cr 1100 | `ADOC.PAY.OUT` | — |
+`ADOC.CASH.EXPENSE` | petty-cash purchase | Dr 6000·5100 / Cr 1001 | — | — |
+`ADOC.JRNL.ADJ` | accrual, reclass, depreciation, FX, correction | lines from the payload, **must balance** | — | — |
+`ADOC.RECON.BANK` | statement line matched to internal movements | none (reconciles, posts nothing) | — | — |
+
+### wrdoc — warehouse
+
+| Type | Describes | Ledger template | Next | Workflow |
+|---|---|---|---|---|
+`WRDOC.GRN` | goods arrived against a PO | Dr 1200 / Cr 2100 (qty × unit cost) | `ADOC.PUR.INVOICE` (awaiting_external) | Purchase Procedure · *receive goods and record batch* |
+`WRDOC.ISSUE` | raw material into production | Dr 1210 / Cr 1200 | — | — |
+`WRDOC.PROD_RCV` | finished goods from production | Dr 1220 / Cr 1210 | — | — |
+`WRDOC.SHIP` | goods out to a customer | Dr 5000 COGS / Cr 1220 | `ADOC.SAL.INVOICE` (automatic) | — |
+`WRDOC.TRANSFER` | stock moved between warehouses | **none** — location ≠ value | — | — |
+`WRDOC.ADJUST` | count variance / shrinkage / scrap | Dr 5100 / Cr 1200 | — | — |
+
+### Xdoc — operations
+
+| Type | Commits | Posts | Next | Workflow |
+|---|---|---|---|---|
+`XDOC.PO` | a commitment to buy | no | `WRDOC.GRN` (awaiting_external) | Purchase Procedure · *create purchase order* |
+`XDOC.OBJ.APPROVAL` | a discovered object usable in purchasing | no | `XDOC.PO` (hil_required) | New Object Approval |
+`XDOC.CONTRACT` | terms governing future documents | no | — | — |
+
+## What each type must carry
+
+Required data is a row in `xdoc_fields`, with the standard that demands it:
+
+* **Purchase invoice** — supplier name, supplier tax ID, invoice number, doc date,
+  due date, currency, net, tax, gross, PO reference, line items.
+  *(VAT invoice content; three-way match PO ↔ GRN ↔ invoice; IAS 2 cost of purchase)*
+* **Outgoing payment** — payee, bank account code, amount, **value date**, method, and
+  **`settles`**: a payment must state which document(s) it settles.
+  *(IAS 7; IAS 21 value date)*
+* **Goods receipt** — item, quantity, uom, warehouse, received date, PO reference,
+  condition, unit cost. *(IAS 2)*
+* **Journal entry** — description, period, lines; debits must equal credits.
+* **Contract** — counterparty, effective date, term, payment terms, penalty,
+  termination notice. *(IFRS 15 contract existence; IAS 37)*
+
+## Validation (deterministic, no LLM)
+
+`xdocs.validate(type_code, payload)` returns `{ok, failures[], legs[], next_move, workflow}`.
+
+1. **Required fields** present, typed. Money must be a **decimal string**; a JS number
+   is rejected outright (floats never touch an amount).
+2. **Conditional legs** resolved: `grn_reference` picks GRNI vs inventory,
+   `bank_account_code` picks the cash account, `tax_amount>0` adds the tax leg.
+3. **Double-entry balance** in integer minor units (BigInt). Unbalanced → refused, never
+   "corrected".
+4. **Account codes** must exist in the chart of accounts. Adding a leg that references
+   a non-existent account is a catalog error, not a runtime surprise.
+5. Failures are returned with `field`, `code` and `standard_ref` — they open review
+   items, they do not mutate data.
+
+## How a source document becomes an Xdoc
+
+`xdocs.classify({document_type, fields})` — deterministic, never the model's choice:
+
+| Source | Candidates |
+|---|---|
+| invoice with a vendor | `ADOC.PUR.INVOICE` |
+| invoice with only a customer | `ADOC.SAL.INVOICE` |
+| receipt | `ADOC.CASH.EXPENSE`, `ADOC.PAY.OUT` |
+| bank statement | `ADOC.RECON.BANK` + **N ×** `ADOC.PAY.IN` / `ADOC.PAY.OUT` |
+| contract | `XDOC.CONTRACT` |
+| report | `ADOC.JRNL.ADJ` (usually none — memos only) |
+
+A bank statement is deliberately **not one Xdoc**: it is a reconciliation plus one
+payment document per matched line. A contract posts nothing at all.
+
+## Adding or changing a type
+
+The catalog is data. `documents/xdoc-catalog.js` seeds the tables; a row that a human
+has taken over (`is_system_default = 0`, or `status != 'approved'`) is never
+overwritten by a re-seed. New types and changed required fields are a catalog edit +
+review, exactly like a skill amendment — no deploy, no code path.
+
+## Deliberately not done yet
+
+* **Draft emission.** `propose_document_action` with `xdoc_type` validates and resolves
+  the legs, then records a *proposal* in SQLite. It does not create a row in
+  `core.documents`. Where drafts live (SQLite staging vs Postgres `status='draft'`) is
+  still an open decision.
+* **1:N materialisation.** Statements and reports need a parent/child model before they
+  can emit multiple Xdocs in one action.
+* **Numbering sequences** are declared (`PO-{YYYY}-{seq}`) but not allocated.
+* Types with no workflow yet (sales invoice, credit note, journal, issue, shipment) have
+  `workflow_skill_id = NULL` and are marked `approval_gate` only — visible, not hidden.

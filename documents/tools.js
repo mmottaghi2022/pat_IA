@@ -21,6 +21,7 @@ const { IntakeError } = require("./intake");
 const pipeline = require("./pipeline");
 const extract = require("./extract");
 const searchIndex = require("./search");
+const xdocs = require("./xdocs");
 
 const TOOL_NAMES = [
   "ingest_document",
@@ -31,6 +32,7 @@ const TOOL_NAMES = [
   "get_financial_extraction",
   "validate_financial_document",
   "propose_document_action",
+  "list_xdoc_types",
 ];
 
 const owns = (name) => TOOL_NAMES.includes(name);
@@ -322,10 +324,58 @@ async function run(name, args = {}, persona = { name: "pat" }) {
       }
 
       // ---------------------------------------------------------------------
+      case "list_xdoc_types": {
+        const types = xdocs.list({ family: args.family || null }).map((t) => ({
+          type_code: t.type_code,
+          family: t.family,
+          name: t.short_name,
+          purpose: t.purpose,
+          proves_transaction: !!t.proves_transaction,
+          requires_ledger: !!t.requires_ledger,
+          approval_gate: t.approval_gate,
+          next_move: t.next_move_type ? `${t.next_move_type} (${t.next_move_trigger})` : null,
+        }));
+        return {
+          success: true,
+          count: types.length,
+          families: {
+            accounting: "Adoc — proves a transaction (ledger effect)",
+            warehouse: "wrdoc — describes a stock movement",
+            operations: "Xdoc — commitment or approval, posts nothing",
+          },
+          types,
+          note: "Use get_document_summary for evidence, then propose_document_action with a type_code from this list.",
+        };
+      }
+
       case "propose_document_action": {
+        // An Xdoc is emitted only when it validates against the catalog: required
+        // data present, amounts as decimal strings, and the double-entry template
+        // balanced using account codes from the chart of accounts.
+        let xdoc = null;
+        const payload = { ...(args.payload || {}) };
+        if (args.xdoc_type) {
+          const verdict = xdocs.validate(args.xdoc_type, payload);
+          if (!verdict.ok) {
+            return err("XDOC_INVALID", `Cannot propose ${args.xdoc_type}: ${verdict.failures.length} validation failure(s)`, {
+              type: args.xdoc_type,
+              failures: verdict.failures,
+              required_fields: (xdocs.get(args.xdoc_type) || {}).fields?.filter((f) => f.required).map((f) => f.field) || [],
+            });
+          }
+          xdoc = {
+            type_code: verdict.type,
+            family: verdict.family,
+            purpose: verdict.prove,
+            legs: verdict.legs,
+            next_move: verdict.next_move,
+            workflow: verdict.workflow,
+          };
+        }
+
         const proposal = pipeline.proposeAction(args.document_id, {
           actionType: args.action_type,
-          payload: args.payload || {},
+          payload: xdoc ? { ...payload, xdoc } : payload,
           proposedBy: args.proposed_by || persona.name || "pat",
           rationale: args.rationale || "",
         });
@@ -336,7 +386,10 @@ async function run(name, args = {}, persona = { name: "pat" }) {
           action_type: proposal.action_type,
           status: proposal.status,
           payload: proposal.payload,
-          note: "Proposal recorded only. No ledger entry, PO, payment or supplier message was created. A human decision is required.",
+          xdoc: xdoc ? { type_code: xdoc.type_code, family: xdoc.family, legs: xdoc.legs, next_move: xdoc.next_move, workflow: xdoc.workflow } : null,
+          note: xdoc
+            ? "Draft internal document (" + xdoc.type_code + ") proposed with resolved double-entry legs. Nothing posted: the ledger write still requires human approval and the existing HIL/accounting gate."
+            : "Proposal recorded only. No ledger entry, PO, payment or supplier message was created. A human decision is required.",
         };
       }
 

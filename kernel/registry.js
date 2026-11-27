@@ -114,6 +114,15 @@ const TOOLS = [
     },
   },
   {
+    name: "list_xdoc_types",
+    description: "List the internal document (Xdoc) types — Adoc (accounting, proves a transaction), wrdoc (warehouse movement), Xdoc (operations commitment). Each carries its required fields, double-entry legs and the workflow it belongs to.",
+    mode: "read", scope: "*", category: "document",
+    required: [],
+    properties: {
+      family: { type: "string", enum: ["accounting", "warehouse", "operations"], description: "Filter by family" },
+    },
+  },
+  {
     name: "propose_document_action",
     description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
     mode: "write", scope: "*", category: "document",
@@ -124,6 +133,7 @@ const TOOLS = [
       payload: { type: "object", description: "Proposed values (amounts as decimal strings)" },
       rationale: { type: "string", description: "Why this action is appropriate" },
       proposed_by: { type: "string", description: "Who is proposing" },
+      xdoc_type: { type: "string", description: "Internal document type code (e.g. ADOC.PUR.INVOICE) from list_xdoc_types — validated against its required fields and double-entry template" },
     },
   },
 

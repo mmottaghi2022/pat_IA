@@ -13,6 +13,7 @@ const docling = require("./docling");
 const extract = require("./extract");
 const validate = require("./validate");
 const search = require("./search");
+const xdocs = require("./xdocs");
 const audit = require("./audit");
 const pipeline = require("./pipeline");
 const tools = require("./tools");
@@ -26,6 +27,15 @@ function setup({ pat, pool = null, migrate = true, watch = true } = {}) {
   configure({ pat, pool });
   const migrations = migrate ? runMigrations(pat) : { applied: [] };
   store.ensureRoots();
+
+  // Install/refresh the system-default Xdoc catalog (idempotent; never clobbers
+  // a type a human has edited or deprecated).
+  let xdocSeed = { created: 0, updated: 0, skipped: 0 };
+  try {
+    xdocSeed = xdocs.seed(pat);
+  } catch (err) {
+    console.error("[documents] xdoc catalog seed failed:", err.message);
+  }
 
   // Crash recovery before anything new is accepted: a document that entered the
   // system must never be silently stranded (queued forever, or stuck
@@ -49,7 +59,7 @@ function setup({ pat, pool = null, migrate = true, watch = true } = {}) {
       console.error("[documents] intake watcher disabled:", err.message);
     }
   }
-  return { ...migrations, recovery };
+  return { ...migrations, recovery, xdocs: xdocSeed };
 }
 
 module.exports = {
@@ -64,6 +74,7 @@ module.exports = {
   extract,
   validate,
   search,
+  xdocs,
   audit,
   pipeline,
   tools,

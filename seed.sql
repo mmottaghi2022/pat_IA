@@ -20,6 +20,10 @@ INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VA
   ('1500', 'Warehouse Equipment',                 4, 'asset',     'debit'),
   ('2000', 'Trade Payables',                      4, 'liability', 'credit'),
   ('2100', 'Goods Received, Not Invoiced',        4, 'liability', 'credit'),
+  -- Added with the Xdoc catalog (migrations/003_xdocs.sql): input/output tax are
+  -- balance-sheet accounts, never expense. Referenced by ADOC.PUR.INVOICE legs.
+  ('2200', 'Input Tax Receivable (VAT)',           4, 'asset',     'debit'),
+  ('2300', 'Output Tax Payable (VAT)',             4, 'liability', 'credit'),
   ('3000', 'Retained Earnings',                   4, 'equity',    'credit'),
   ('3900', 'Revaluation Reserve',                 4, 'equity',    'credit'),
   ('4000', 'Product Sales',                       4, 'revenue',   'credit'),

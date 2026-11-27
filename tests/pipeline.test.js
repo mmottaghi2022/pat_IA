@@ -334,3 +334,61 @@ test("ingest_document only accepts a bare filename from the intake folder", asyn
   assert.equal(ok.status, "queued");
   assert.equal(fs.existsSync(path.join(ROOT.intakeRoot, "dropped.pdf")), false, "file is moved out of intake");
 });
+
+// --- Xdoc integration: a validated document proposes a TYPED internal document --
+test("a validated document proposes a typed Xdoc with resolved double-entry legs", async () => {
+  const doc = (await getJson(`/api/ingest/${CLEAN_ID}`)).body;
+  const payload = {
+    doc_date: "2026-03-04",
+    currency: "USD",
+    supplier_name: "Acme Metals",
+    supplier_tax_id: "US-84-1122334",
+    invoice_number: "INV-1001",
+    due_date: "2026-04-03",
+    net_amount: "925.00",
+    tax_amount: "75.00",
+    gross_amount: "1000.00",
+    po_reference: "PO-2026-0001",
+    grn_reference: "GRN-2026-0001",
+    line_items: [{ description: "Steel bracket 40mm", quantity: "100", unit_price: "4.00", amount: "400.00" }],
+  };
+
+  const ok = await tools.run("propose_document_action", {
+    document_id: doc.document_id,
+    action_type: "record_invoice",
+    xdoc_type: "ADOC.PUR.INVOICE",
+    payload,
+    rationale: "vendor invoice matches the goods receipt",
+  });
+  assert.equal(ok.success, true, JSON.stringify(ok));
+  assert.equal(ok.xdoc.type_code, "ADOC.PUR.INVOICE");
+  assert.equal(ok.xdoc.family, "accounting");
+  assert.equal(ok.xdoc.workflow.skill_name, "Purchase Procedure");
+  const dr = ok.xdoc.legs.filter((l) => l.side === "debit").reduce((s, l) => s + Number(l.amount), 0);
+  const cr = ok.xdoc.legs.filter((l) => l.side === "credit").reduce((s, l) => s + Number(l.amount), 0);
+  assert.equal(dr.toFixed(2), cr.toFixed(2), "legs must balance");
+  assert.match(ok.note, /Nothing posted/);
+
+  // The proposal is still only a proposal.
+  assert.equal(ok.status, "proposed");
+});
+
+test("an Xdoc that fails validation is refused before any proposal is recorded", async () => {
+  const doc = (await getJson(`/api/ingest/${CLEAN_ID}`)).body;
+  const before = (await getJson(`/api/ingest/${doc.document_id}/actions`)).body.actions.length;
+
+  const bad = await tools.run("propose_document_action", {
+    document_id: doc.document_id,
+    action_type: "record_invoice",
+    xdoc_type: "ADOC.PUR.INVOICE",
+    payload: { doc_date: "2026-03-04", currency: "USD", supplier_name: "Acme Metals", net_amount: "925.00" },
+    rationale: "incomplete on purpose",
+  });
+  assert.equal(bad.success, false);
+  assert.equal(bad.code, "XDOC_INVALID");
+  assert.ok(bad.failures.length >= 5, "missing required fields must be listed");
+  assert.ok(bad.required_fields.includes("gross_amount"));
+
+  const after = (await getJson(`/api/ingest/${doc.document_id}/actions`)).body.actions.length;
+  assert.equal(after, before, "nothing may be recorded for an invalid Xdoc");
+});
