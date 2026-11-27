@@ -28,6 +28,8 @@ const audit = require("./audit");
 const store = require("./store");
 const registry = require("./registry");
 const xdocs = require("./xdocs");
+const retention = require("./retention");
+const { FAMILIES } = require("./xdocs");
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
@@ -137,6 +139,44 @@ function createRouter() {
     try {
       const layer = req.query.layer ? Number(req.query.layer) : null;
       return send(res, layer ? registry.dependencies(layer) : registry.coverage());
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  // --- Xdoc catalog (what Pat may create) + retention posture ------------
+  router.get("/xdocs", (req, res) => {
+    try {
+      const rows = xdocs.list({ family: req.query.family || null }).map((t) => ({
+        type_code: t.type_code,
+        family: t.family,
+        name: t.short_name,
+        purpose: t.purpose,
+        proves_transaction: !!t.proves_transaction,
+        requires_ledger: !!t.requires_ledger,
+        approval_gate: t.approval_gate,
+        numbering: t.numbering,
+        next_move: t.next_move_type ? `${t.next_move_type} (${t.next_move_trigger})` : null,
+        workflow: t.workflow_skill_id,
+        standard_ref: t.standard_ref,
+        fields_required: (xdocs.get(t.type_code).fields || []).filter((f) => f.required).length,
+        legs: (xdocs.get(t.type_code).legs || []).length,
+      }));
+      return send(res, { families: FAMILIES, count: rows.length, xdocs: rows });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/xdocs/:typeCode", (req, res) => {
+    const type = xdocs.get(req.params.typeCode);
+    if (!type) return res.status(404).json({ error: "unknown xdoc type", code: "NOT_FOUND" });
+    return send(res, { ...type, workflow_binding: xdocs.workflow(type.type_code) });
+  });
+
+  router.get("/retention", (req, res) => {
+    try {
+      return send(res, { ...retention.status({ asOf: req.query.as_of || undefined }), policies: retention.policies() });
     } catch (err) {
       return handleError(res, err);
     }

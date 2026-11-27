@@ -1645,6 +1645,419 @@ function WarehouseStructureModule() {
   );
 }
 
+
+// ============================================================================
+// INGEST — the document harness: what arrived, what it became, what blocks it.
+// Read-only by design: uploads happen through POST /api/ingest or the intake
+// folder, approvals through the same API. This tab is for seeing the queue.
+// ============================================================================
+const INGEST_STATUS = {
+  uploaded: { label: "uploaded", color: "#5C6660" },
+  queued: { label: "queued", color: "#8A6D3B" },
+  converting: { label: "converting", color: "#8A6D3B" },
+  converted: { label: "converted", color: "#2E4A3A" },
+  needs_review: { label: "needs review", color: "#7A2E2E" },
+  validated: { label: "validated", color: "#2E4A3A" },
+  failed: { label: "failed", color: "#7A2E2E" },
+};
+
+function IngestStatusChip({ status }) {
+  const meta = INGEST_STATUS[status] || { label: status || "—", color: "#5C6660" };
+  return (
+    <span className="text-xs px-2 py-0.5 rounded" style={{ color: meta.color, backgroundColor: "#F2F0E7", border: "1px solid #C9C6B8" }}>
+      {meta.label}
+    </span>
+  );
+}
+
+function IngestDetail({ id }) {
+  const [data, setData] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    setData(null);
+    Promise.all([
+      apiGet(`/ingest/${id}`, null),
+      apiGet(`/ingest/${id}/extraction`, null),
+      apiGet(`/ingest/${id}/validation`, null),
+      apiGet(`/ingest/${id}/reviews`, null),
+      apiGet(`/ingest/${id}/artifacts`, null),
+    ]).then(([doc, extraction, validation, reviews, artifacts]) => {
+      if (alive) setData({ doc, extraction, validation, reviews, artifacts });
+    });
+    return () => { alive = false; };
+  }, [id]);
+
+  if (!data) return <p className="text-sm" style={{ color: "#5C6660" }}>Loading document…</p>;
+  const { doc, extraction, validation, reviews, artifacts } = data;
+  if (!doc) return <p className="text-sm" style={{ color: "#7A2E2E" }}>Document not found.</p>;
+
+  const items = (extraction && extraction.line_items) || [];
+  const openReviews = ((reviews && reviews.reviews) || []).filter((r) => r.status === "open");
+
+  return (
+    <div className="p-5" style={{ backgroundColor: "#F2F0E7", border: "1px solid #C9C6B8" }}>
+      <div className="flex items-baseline justify-between mb-3">
+        <span className="font-mono text-sm" style={{ color: "#1C2B2E" }}>{doc.original_filename}</span>
+        <IngestStatusChip status={doc.status} />
+      </div>
+      <dl className="grid grid-cols-4 gap-3 text-sm mb-4">
+        <div><dt className="text-xs mb-0.5" style={{ color: "#5C6660" }}>type</dt><dd style={{ color: "#1C2B2E" }}>{doc.doc_type}</dd></div>
+        <div><dt className="text-xs mb-0.5" style={{ color: "#5C6660" }}>pages</dt><dd className="font-mono" style={{ color: "#1C2B2E" }}>{doc.page_count ?? "—"}</dd></div>
+        <div><dt className="text-xs mb-0.5" style={{ color: "#5C6660" }}>converter</dt><dd style={{ color: "#1C2B2E" }}>{doc.converter || "—"}{doc.converter_version ? ` ${doc.converter_version}` : ""}</dd></div>
+        <div><dt className="text-xs mb-0.5" style={{ color: "#5C6660" }}>sha256</dt><dd className="font-mono text-xs" style={{ color: "#1C2B2E" }}>{(doc.sha256 || "").slice(0, 16)}…</dd></div>
+      </dl>
+
+      {doc.error && (
+        <p className="text-sm mb-4 font-mono" style={{ color: "#7A2E2E" }}>{doc.error}</p>
+      )}
+
+      {items.length > 0 && (
+        <div className="mb-4">
+          <h4 className="text-sm mb-2" style={{ color: "#8A6D3B" }}>Line items</h4>
+          <table className="w-full text-sm">
+            <tbody className="font-mono" style={{ fontVariantNumeric: "tabular-nums" }}>
+              {items.map((it, i) => (
+                <tr key={i} style={{ borderBottom: "1px solid #DBD8CB" }}>
+                  <td className="py-1.5" style={{ color: "#5C6660" }}>{it.quantity ?? "—"}</td>
+                  <td className="py-1.5 font-sans" style={{ color: "#1C2B2E" }}>{(it.description || "").slice(0, 52)}</td>
+                  <td className="py-1.5 text-xs" style={{ color: it.resolved && it.resolved.sku ? "#2E4A3A" : "#7A2E2E" }}>
+                    {it.resolved && it.resolved.sku ? it.resolved.sku : "unresolved"}
+                  </td>
+                  <td className="py-1.5 text-right" style={{ color: "#1C2B2E" }}>{it.amount}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {validation && (
+        <p className="text-sm mb-3">
+          <span style={{ color: "#5C6660" }}>validation: </span>
+          <span style={{ color: validation.passed ? "#2E4A3A" : "#7A2E2E" }}>
+            {validation.passed ? "passed" : (validation.failures || []).map((f) => f.code).join(", ")}
+          </span>
+        </p>
+      )}
+
+      {openReviews.length > 0 && (
+        <div className="mb-3">
+          <h4 className="text-sm mb-1" style={{ color: "#8A6D3B" }}>Open reviews</h4>
+          {openReviews.map((r) => (
+            <p key={r.review_id} className="text-sm" style={{ color: r.severity === "blocking" ? "#7A2E2E" : "#5C6660" }}>
+              {r.severity === "blocking" ? "● " : "○ "}{r.code} — {r.reason}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {artifacts && (artifacts.artifacts || []).length > 0 && (
+        <p className="text-xs font-mono" style={{ color: "#5C6660" }}>
+          artifacts: {(artifacts.artifacts || []).map((a) => `${a.kind}${a.bytes ? ` (${Math.round(a.bytes / 1024)}k)` : ""}`).join(" · ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function IngestModule() {
+  const [docs, setDocs] = useState([]);
+  const [retention, setRetention] = useState(null);
+  const [health, setHealth] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    setIsLoading(true);
+    // /health returns 503 when the converter is down, so it is fetched raw: the
+    // body is the useful part, and a converter that is not running is the most
+    // common reason a document sits in the queue.
+    const healthReq = fetch(`${API_BASE}/ingest/health`)
+      .then((r) => r.json())
+      .catch(() => null);
+
+    Promise.all([apiGet("/ingest", { documents: [] }), apiGet("/ingest/retention", null), healthReq])
+      .then(([list, ret, h]) => {
+        setDocs((list && list.documents) || []);
+        setRetention(ret);
+        setHealth(h);
+      })
+      .finally(() => setIsLoading(false));
+  }, []);
+
+  if (isLoading) {
+    return <div className="flex items-center justify-center h-32"><span className="text-sm font-mono" style={{ color: "#5C6660" }}>Loading ingest queue…</span></div>;
+  }
+
+  const counts = docs.reduce((acc, d) => ({ ...acc, [d.status]: (acc[d.status] || 0) + 1 }), {});
+
+  return (
+    <Section
+      title="Ingest"
+      subtitle="Documents that arrived, what each became, and what is blocking it — original + converted artifacts, kept immutably"
+    >
+      {health && health.docling && health.docling.reachable === false && (
+        <div className="mb-6 px-4 py-3 text-sm" style={{ backgroundColor: "#F2F0E7", borderLeft: "3px solid #7A2E2E" }}>
+          <span style={{ color: "#7A2E2E" }}>Converter not reachable</span>
+          <span style={{ color: "#5C6660" }}> — {health.docling.error || health.docling.code}. Uploads will queue and fail until Docling Serve is running: </span>
+          <span className="font-mono text-xs" style={{ color: "#1C2B2E" }}>npm run docling:start</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-3 mb-6 text-sm">
+        {Object.keys(INGEST_STATUS).filter((k) => counts[k]).map((k) => (
+          <span key={k} className="flex items-center gap-2">
+            <IngestStatusChip status={k} />
+            <span className="font-mono" style={{ color: "#1C2B2E" }}>{counts[k]}</span>
+          </span>
+        ))}
+        {docs.length === 0 && <span style={{ color: "#5C6660" }}>No documents yet — POST a file to /api/ingest, or drop it in var/intake/.</span>}
+      </div>
+
+      {retention && (
+        <div className="grid grid-cols-4 gap-8 mb-8 text-sm">
+          <div>
+            <p className="text-xs mb-1" style={{ color: "#5C6660" }}>retained</p>
+            <p className="font-mono text-lg" style={{ color: "#1C2B2E" }}>{retention.total}</p>
+          </div>
+          <div>
+            <p className="text-xs mb-1" style={{ color: "#5C6660" }}>no policy</p>
+            <p className="font-mono text-lg" style={{ color: retention.unassigned ? "#7A2E2E" : "#1C2B2E" }}>{retention.unassigned}</p>
+          </div>
+          <div>
+            <p className="text-xs mb-1" style={{ color: "#5C6660" }}>expiring ≤90d</p>
+            <p className="font-mono text-lg" style={{ color: "#1C2B2E" }}>{retention.expiringWithin90Days}</p>
+          </div>
+          <div>
+            <p className="text-xs mb-1" style={{ color: "#5C6660" }}>past retention</p>
+            <p className="font-mono text-lg" style={{ color: retention.expired ? "#8A6D3B" : "#1C2B2E" }}>{retention.expired}</p>
+          </div>
+        </div>
+      )}
+
+      {docs.length > 0 && (
+        <table className="w-full text-sm mb-8">
+          <thead>
+            <tr className="text-xs" style={{ color: "#5C6660", borderBottom: "1px solid #C9C6B8" }}>
+              <th className="text-left py-2 font-normal">document</th>
+              <th className="text-left py-2 font-normal">type</th>
+              <th className="text-left py-2 font-normal">status</th>
+              <th className="text-right py-2 font-normal">pages</th>
+              <th className="text-right py-2 font-normal">received</th>
+            </tr>
+          </thead>
+          <tbody>
+            {docs.map((d) => (
+              <tr
+                key={d.document_id}
+                onClick={() => setSelected(d.document_id === selected ? null : d.document_id)}
+                className="cursor-pointer"
+                style={{ borderBottom: "1px solid #DBD8CB", backgroundColor: d.document_id === selected ? "#F2F0E7" : "transparent" }}
+              >
+                <td className="py-2 font-mono" style={{ color: "#1C2B2E" }}>{d.original_filename}</td>
+                <td className="py-2" style={{ color: "#1C2B2E" }}>{d.doc_type}</td>
+                <td className="py-2"><IngestStatusChip status={d.status} /></td>
+                <td className="py-2 text-right font-mono" style={{ color: "#1C2B2E" }}>{d.page_count ?? "—"}</td>
+                <td className="py-2 text-right font-mono text-xs" style={{ color: "#5C6660" }}>{(d.created_at || "").slice(0, 10)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {selected && <IngestDetail id={selected} />}
+    </Section>
+  );
+}
+
+// ============================================================================
+// XDOCS — the internal-document catalog and registry coverage.
+// "Which documents can the books produce or receive, and which are missing."
+// ============================================================================
+function XdocsModule() {
+  const [catalog, setCatalog] = useState(null);
+  const [coverage, setCoverage] = useState(null);
+  const [family, setFamily] = useState("all");
+  const [selected, setSelected] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [showGaps, setShowGaps] = useState(false);
+
+  useEffect(() => {
+    Promise.all([apiGet("/ingest/xdocs", null), apiGet("/ingest/registry/coverage", null)])
+      .then(([cat, cov]) => { setCatalog(cat); setCoverage(cov); });
+  }, []);
+
+  useEffect(() => {
+    if (!selected) { setDetail(null); return; }
+    apiGet(`/ingest/xdocs/${selected}`, null).then(setDetail);
+  }, [selected]);
+
+  if (!catalog || !coverage) {
+    return <div className="flex items-center justify-center h-32"><span className="text-sm font-mono" style={{ color: "#5C6660" }}>Loading catalog…</span></div>;
+  }
+
+  const families = catalog.families || [];
+  const rows = (catalog.xdocs || []).filter((x) => family === "all" || x.family === family);
+  const t = coverage.totals || {};
+  const gaps = (coverage.gaps || []).slice(0, 40);
+
+  const FAMILY_LABEL = {
+    accounting: "Adoc — proves a transaction",
+    warehouse: "wrdoc — describes a movement",
+    operations: "Xdoc — commitment / approval",
+    tax: "taxdoc — declares to an authority",
+    reporting: "statements & registers",
+  };
+
+  return (
+    <Section
+      title="Xdocs & Registry"
+      subtitle="Internal documents Pat may create, and coverage of the 95 standard accounting documents"
+    >
+      {/* coverage */}
+      <div className="grid grid-cols-5 gap-6 mb-8 text-sm">
+        {[["covered", t.covered, "#2E4A3A"], ["partial", t.partial, "#8A6D3B"], ["missing", t.missing, "#7A2E2E"], ["not applicable", t.not_applicable, "#5C6660"], ["weighted", `${coverage.percentCovered}%`, "#1C2B2E"]].map(([label, value, color]) => (
+          <div key={label}>
+            <p className="text-xs mb-1" style={{ color: "#5C6660" }}>{label}</p>
+            <p className="font-mono text-xl" style={{ color }}>{value ?? "—"}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* layers */}
+      <div className="mb-8">
+        {Object.keys(coverage.byLayer || {}).sort().map((layer) => {
+          const l = coverage.byLayer[layer];
+          const pct = l.total ? (l.covered / l.total) * 100 : 0;
+          return (
+            <div key={layer} className="flex items-center gap-3 mb-1.5 text-sm">
+              <span className="w-4 font-mono text-xs" style={{ color: "#5C6660" }}>L{layer}</span>
+              <div className="flex-1 h-2" style={{ backgroundColor: "#DBD8CB" }}>
+                <div className="h-2" style={{ width: `${pct}%`, backgroundColor: "#2E4A3A" }} />
+              </div>
+              <span className="font-mono text-xs w-28 text-right" style={{ color: "#5C6660" }}>{l.covered}/{l.total} covered</span>
+            </div>
+          );
+        })}
+      </div>
+
+      <button
+        onClick={() => setShowGaps(!showGaps)}
+        className="text-sm mb-4 underline"
+        style={{ color: "#8A6D3B" }}
+      >
+        {showGaps ? "hide" : "show"} {coverage.gaps ? coverage.gaps.length : 0} gaps
+      </button>
+
+      {showGaps && (
+        <table className="w-full text-sm mb-8">
+          <tbody>
+            {gaps.map((g) => (
+              <tr key={g.registry_id} style={{ borderBottom: "1px solid #DBD8CB" }}>
+                <td className="py-1.5 font-mono text-xs w-20" style={{ color: "#5C6660" }}>{g.registry_id}</td>
+                <td className="py-1.5" style={{ color: "#1C2B2E" }}>{g.name}</td>
+                <td className="py-1.5 text-xs w-16" style={{ color: g.coverage === "missing" ? "#7A2E2E" : "#8A6D3B" }}>{g.coverage}</td>
+                <td className="py-1.5 text-xs" style={{ color: "#5C6660" }}>{(g.reason || "").slice(0, 70)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {/* catalog */}
+      <div className="flex gap-2 mb-4 flex-wrap">
+        {["all", ...families].map((f) => (
+          <button
+            key={f}
+            onClick={() => { setFamily(f); setSelected(null); }}
+            className="text-sm px-3 py-1 rounded"
+            style={{
+              color: family === f ? "#F2F0E7" : "#1C2B2E",
+              backgroundColor: family === f ? "#1C2B2E" : "#F2F0E7",
+              border: "1px solid #C9C6B8",
+            }}
+            title={FAMILY_LABEL[f] || "all families"}
+          >
+            {f}
+          </button>
+        ))}
+      </div>
+
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-xs" style={{ color: "#5C6660", borderBottom: "1px solid #C9C6B8" }}>
+            <th className="text-left py-2 font-normal">type</th>
+            <th className="text-left py-2 font-normal">document</th>
+            <th className="text-left py-2 font-normal">posts</th>
+            <th className="text-left py-2 font-normal">gate</th>
+            <th className="text-right py-2 font-normal">fields</th>
+            <th className="text-right py-2 font-normal">legs</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((x) => (
+            <tr
+              key={x.type_code}
+              onClick={() => setSelected(x.type_code === selected ? null : x.type_code)}
+              className="cursor-pointer"
+              style={{ borderBottom: "1px solid #DBD8CB", backgroundColor: x.type_code === selected ? "#F2F0E7" : "transparent" }}
+            >
+              <td className="py-2 font-mono text-xs" style={{ color: "#8A6D3B" }}>{x.type_code}</td>
+              <td className="py-2" style={{ color: "#1C2B2E" }}>{x.name}</td>
+              <td className="py-2 text-xs" style={{ color: x.requires_ledger ? "#2E4A3A" : "#5C6660" }}>{x.requires_ledger ? "ledger" : "none"}</td>
+              <td className="py-2 text-xs" style={{ color: "#5C6660" }}>{x.approval_gate}</td>
+              <td className="py-2 text-right font-mono" style={{ color: "#1C2B2E" }}>{x.fields_required}</td>
+              <td className="py-2 text-right font-mono" style={{ color: "#1C2B2E" }}>{x.legs}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {detail && (
+        <div className="mt-6 p-5" style={{ backgroundColor: "#F2F0E7", border: "1px solid #C9C6B8" }}>
+          <div className="flex items-baseline justify-between mb-2">
+            <span className="font-mono text-sm" style={{ color: "#8A6D3B" }}>{detail.type_code}</span>
+            <span className="text-xs" style={{ color: "#5C6660" }}>{detail.family} · {detail.requires_ledger ? "posts to the ledger" : "posts nothing"}</span>
+          </div>
+          <p className="text-sm mb-3" style={{ color: "#1C2B2E" }}>{detail.purpose}</p>
+          <p className="text-xs mb-4 font-mono" style={{ color: "#5C6660" }}>{detail.standard_ref || ""}</p>
+
+          {detail.legs && detail.legs.length > 0 && (
+            <table className="w-full text-sm mb-4">
+              <tbody className="font-mono" style={{ fontVariantNumeric: "tabular-nums" }}>
+                {detail.legs.map((l, i) => (
+                  <tr key={i} style={{ borderBottom: "1px solid #DBD8CB" }}>
+                    <td className="py-1 w-16 text-xs" style={{ color: l.side === "debit" ? "#7A2E2E" : "#2E4A3A" }}>{l.side}</td>
+                    <td className="py-1 w-16" style={{ color: "#1C2B2E" }}>{l.account_code}</td>
+                    <td className="py-1 text-xs font-sans" style={{ color: "#5C6660" }}>{l.amount_expr}{l.condition ? ` · if ${l.condition}` : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          <div className="grid grid-cols-2 gap-6 text-sm">
+            <div>
+              <h4 className="text-xs mb-1" style={{ color: "#8A6D3B" }}>required fields</h4>
+              <p className="font-mono text-xs" style={{ color: "#1C2B2E" }}>
+                {(detail.fields || []).filter((f) => f.required).map((f) => f.field).join(", ") || "—"}
+              </p>
+            </div>
+            <div>
+              <h4 className="text-xs mb-1" style={{ color: "#8A6D3B" }}>workflow</h4>
+              <p className="text-xs" style={{ color: "#1C2B2E" }}>
+                {detail.workflow_binding ? `${detail.workflow_binding.skill_name} — ${detail.workflow_binding.step}` : "no skill bound"}
+                {detail.next_move_type ? ` · next: ${detail.next_move_type}` : ""}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function MainPlatform() {
   const [module, setModule] = useState("ledger");
   const [overdueCount, setOverdueCount] = useState(FOLLOWUPS.filter((f) => f.overdue).length);
@@ -1664,6 +2077,8 @@ function MainPlatform() {
     { id: "warehouse", label: "Warehouse" },
     { id: "whstructure", label: "Warehouse Structure" },
     { id: "documents", label: "Documents" },
+    { id: "ingest", label: "Ingest" },
+    { id: "xdocs", label: "Xdocs & Registry" },
     { id: "bom", label: "BOM" },
     { id: "pending", label: "Pending" },
     { id: "orgchart", label: "Org Chart" },
@@ -1731,6 +2146,8 @@ function MainPlatform() {
           {module === "warehouse" && <WarehouseModule />}
           {module === "whstructure" && <WarehouseStructureModule />}
           {module === "documents" && <DocumentsModule />}
+          {module === "ingest" && <IngestModule />}
+          {module === "xdocs" && <XdocsModule />}
           {module === "bom" && <BomModule />}
           {module === "pending" && <PendingModule />}
           {module === "orgchart" && <OrgChartModule />}
