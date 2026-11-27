@@ -20,6 +20,13 @@ const { computeCompleteness } = require("./memory/schemas");
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL || "postgres://localhost/core" });
 
+// An idle client in the pool raises an unhandled 'error' event when Postgres
+// goes away (e.g. the DB is stopped before the server). Without a listener the
+// whole process crashes with a FATAL 57P01 instead of shutting down cleanly.
+pool.on("error", (err) => {
+  console.error("[pg] idle client error:", err.message);
+});
+
 // ============================================================================
 // PAT LAYER — SQLite for chat, messages, skills, workflows
 // Separate from the Postgres accounting/warehouse core.
@@ -3508,4 +3515,40 @@ app.get("/api/pat/pending-parties", (req, res) => {
 app.use(express.static('.'));
 
 const PORT = process.env.PORT || 4000;
-app.listen(PORT, () => console.log(`Pat backend listening on :${PORT}`));
+const server = app.listen(PORT, () => console.log(`Pat backend listening on :${PORT}`));
+
+// Graceful shutdown: stop accepting connections, drain the Postgres pool, close
+// the SQLite handle, then exit. Triggered by scripts/stop.sh (SIGTERM).
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\nReceived ${signal} — shutting down Pat backend...`);
+
+  // Force-exit if something hangs (open SSE streams, long queries).
+  const forceExit = setTimeout(() => {
+    console.error("Shutdown timed out — forcing exit.");
+    process.exit(1);
+  }, 5000);
+  forceExit.unref();
+
+  server.close(() => {
+    Promise.resolve()
+      .then(() => pool.end())
+      .catch((err) => console.error("[pg] pool.end failed:", err.message))
+      .then(() => {
+        try {
+          pat.close();
+        } catch (err) {
+          console.error("[sqlite] close failed:", err.message);
+        }
+      })
+      .then(() => {
+        console.log("Pat backend stopped.");
+        process.exit(0);
+      });
+  });
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
