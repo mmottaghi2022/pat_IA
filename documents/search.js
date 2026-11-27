@@ -133,16 +133,36 @@ function indexAll() {
   return { indexed, candidates: rows.length };
 }
 
+// Question words and connectives. Without this, an OR retry on "what did we pay
+// for the chargers" matches every chunk containing "the", and the packet fills
+// with noise that looks like evidence.
+const STOPWORDS = new Set([
+  "the", "a", "an", "and", "or", "of", "to", "in", "on", "at", "by", "for", "from", "with",
+  "is", "are", "was", "were", "be", "been", "being", "do", "does", "did", "done",
+  "what", "which", "who", "whom", "whose", "when", "where", "why", "how",
+  "we", "our", "us", "i", "me", "my", "you", "your", "it", "its", "this", "that", "these", "those",
+  "show", "tell", "give", "please", "can", "could", "should", "would", "will", "shall", "may", "might",
+  "there", "here", "about", "into", "any", "all", "some", "not", "no", "yes", "if", "then", "than",
+  "have", "has", "had", "so", "as", "but", "also", "just", "very", "more", "most", "much", "many",
+]);
+
+/** Meaningful query tokens: no stopwords, no punctuation, at most 12. */
+function queryTerms(query) {
+  return String(query || "")
+    .toLowerCase()
+    .split(/\s+/)
+    .map((t) => t.replace(/["'()[\]{}?!.,;:]+/g, "").trim())
+    .filter((t) => t.length > 1 && /[a-z0-9]/i.test(t) && !STOPWORDS.has(t))
+    .slice(0, 12);
+}
+
 /**
- * Turn free text into a safe FTS5 expression. Every token is quoted, so
- * operator characters in the query are inert.
+ * Turn free text into a safe FTS5 expression. Every term is quoted, so operator
+ * characters in the query are inert, and stopwords are dropped so an OR retry
+ * cannot match the whole corpus.
  */
 function matchExpression(query, operator = "AND") {
-  const terms = String(query || "")
-    .split(/\s+/)
-    .map((t) => t.replace(/["']/g, "").trim())
-    .filter((t) => /[a-z0-9]/i.test(t))
-    .slice(0, 12);
+  const terms = queryTerms(query);
   if (!terms.length) return null;
   return terms.map((t) => `"${t}"`).join(` ${operator} `);
 }
@@ -184,9 +204,12 @@ function search(query, { documentId = null, docType = null, statuses = null, lim
     return pat.prepare(sql).all(expr, ...params, cap);
   };
 
+  const terms = queryTerms(query);
   let strategy = "and";
-  let rows = run(matchExpression(query, "AND"));
-  if (!rows.length) {
+  let rows = terms.length ? run(matchExpression(query, "AND")) : [];
+  // OR is a recall retry for a real question, not a licence to match "the".
+  // It needs at least two meaningful terms to be worth running.
+  if (!rows.length && terms.length >= 2) {
     strategy = "or";
     rows = run(matchExpression(query, "OR"));
   }
@@ -227,6 +250,8 @@ function stats() {
 }
 
 module.exports = {
+  queryTerms,
+  STOPWORDS,
   chunkDocument,
   indexDocument,
   indexAll,

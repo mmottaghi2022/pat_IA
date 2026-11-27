@@ -49,9 +49,20 @@ function nameMatches(name, lowerText) {
   if (!n) return false;
   if (text.includes(n)) return true;
 
-  const nameTokens = n.split(" ").filter((w) => w.length >= 3);
-  const textTokens = normalize(text).split(" ").filter((w) => w.length >= 3);
-  return nameTokens.some((nt) => textTokens.some((tt) => nt.includes(tt) || tt.includes(nt)));
+  // Token overlap, but only between tokens long enough to mean something and
+  // only as prefix/substring between tokens of 5+ characters. With a flat
+  // `tt.includes(nt)` and a 3-character floor, "cash position" matched the object
+  // "Battery Pack Li-Ion 48V 30Ah" — because "ion" is inside "position" — and
+  // dragged three unrelated documents into an answer about cash.
+  const nameTokens = n.split(" ").filter((w) => w.length >= 4);
+  const textTokens = normalize(text).split(" ").filter((w) => w.length >= 4);
+  return nameTokens.some((nt) =>
+    textTokens.some((tt) => {
+      if (tt === nt) return true;
+      if (nt.length < 5 || tt.length < 5) return false;
+      return nt.includes(tt) || tt.includes(nt);
+    })
+  );
 }
 
 /** Route a raw message into an envelope: { intent, entities, quantities, confidence }. */
@@ -60,8 +71,18 @@ async function route(message, db) {
   const lower = text.toLowerCase();
   const entities = { objects: [], parties: [], persons: [], skills: [] };
 
+  // A missing table means "nothing to match", not a crash: the router must work
+  // against a fresh pat.db and in tests that do not build the full schema.
+  const safe = (fn, fallback) => {
+    try {
+      return fn();
+    } catch (_) {
+      return fallback;
+    }
+  };
+
   // Objects (SQLite)
-  const objects = db.pat.prepare("SELECT object_id, name, object_type, sku, promotion_status FROM objects").all();
+  const objects = safe(() => db.pat.prepare("SELECT object_id, name, object_type, sku, promotion_status FROM objects").all(), []);
   for (const o of objects) {
     if (nameMatches(o.name, lower)) entities.objects.push(o);
   }
@@ -73,19 +94,19 @@ async function route(message, db) {
       if (nameMatches(p.name, lower)) entities.parties.push({ ...p, pending_id: null });
     }
   } catch (_) {}
-  const pending = db.pat.prepare("SELECT pending_id, name, party_type, promotion_status FROM pending_parties").all();
+  const pending = safe(() => db.pat.prepare("SELECT pending_id, name, party_type, promotion_status FROM pending_parties").all(), []);
   for (const p of pending) {
     if (nameMatches(p.name, lower)) entities.parties.push({ party_id: null, name: p.name, party_type: p.party_type, pending_id: p.pending_id });
   }
 
   // Persons (SQLite)
-  const persons = db.pat.prepare("SELECT person_id, name, role FROM persons").all();
+  const persons = safe(() => db.pat.prepare("SELECT person_id, name, role FROM persons").all(), []);
   for (const p of persons) {
     if (nameMatches(p.name, lower)) entities.persons.push(p);
   }
 
   // Skills (SQLite)
-  const skills = db.pat.prepare("SELECT skill_id, name, version, status FROM skills").all();
+  const skills = safe(() => db.pat.prepare("SELECT skill_id, name, version, status FROM skills").all(), []);
   for (const s of skills) {
     if (nameMatches(s.name, lower)) entities.skills.push(s);
   }

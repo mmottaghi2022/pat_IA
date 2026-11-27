@@ -3191,6 +3191,21 @@ app.post("/api/pat/chat", async (req, res) => {
       contextBlocks.push("ENTITY " + e.type.toUpperCase() + ": " + e.name + " [" + e.promotion_status + "] — " + (parts.join(", ") || "complete") + (c.blocked ? " [BLOCKED — collect before next step]" : "") + (c.next_required ? " next_required=" + c.next_required : ""));
     }
 
+    // Document evidence: the harness's corpus, cited by page. This goes in BEFORE
+    // precedents because it is the strongest evidence a turn can carry — an actual
+    // document page, not a recollection.
+    if (packet.documents && packet.documents.length) {
+      contextBlocks.push(
+        "DOCUMENT EVIDENCE (page-cited, from ingested documents — quote the page when you use it):"
+      );
+      for (const d of packet.documents) {
+        contextBlocks.push(
+          `  [${d.document_id.slice(0, 8)}] ${d.document_type} p${d.page ?? "?"}` +
+            `${d.kind === "table" ? " (table)" : ""}: ${String(d.snippet || "").replace(/\s+/g, " ").slice(0, 220)}`
+        );
+      }
+    }
+
     if (packet.precedents.length) {
       contextBlocks.push("RECENT DECISIONS (precedents): " + packet.precedents.map((p) => (p.decision_point_id || "?") + "→" + p.decision + " by " + p.decided_by).join("; "));
     }

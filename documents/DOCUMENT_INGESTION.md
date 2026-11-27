@@ -210,6 +210,28 @@ Hard-won details, now encoded in `tests/docling-extraction.test.js`:
 Prohibited by the harness. `assertLocal()` in `documents/docling.js` rejects a
 non-loopback/private host before a single byte is sent.
 
+### Retrieval reaches the prompt
+
+`memory/retriever.js` puts page-cited snippets from the ingested corpus into the context
+packet (`packet.documents`), and `server.js` renders them as:
+
+```
+DOCUMENT EVIDENCE (page-cited, from ingested documents — quote the page when you use it):
+  [87972679] purchase_order p1: … [REVERSE] [CHARGE] (ART 196, DIR. 2006/112/EC) …
+```
+
+Three properties make evidence in a prompt safe, and each is tested:
+
+* **cited** — `document_id` + page, or it is not evidence;
+* **relevant** — query terms drop stopwords first, so an OR retry cannot match every
+  chunk containing "the", and a question about cash does not drag in battery specs
+  (that happened: the router's token matching let "ion" match inside "position");
+* **deduplicated** — one hit per document, and identical snippets collapsed.
+
+Retrieval stays lexical (FTS5). The measured case for embeddings has not changed: literal
+recall@5 100%, paraphrase 80%, page accuracy 100% on the bench. Revisit when real-question
+recall drops below ~0.90, or when questions are consistently semantic or cross-language.
+
 ### Re-extraction after an extractor change
 
 Conversion is keyed on the file's SHA-256, so **re-uploading the same bytes returns the
