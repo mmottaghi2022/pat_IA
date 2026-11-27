@@ -1,35 +1,164 @@
-#!/bin/bash
-# Start all Pat services: backend server + all panes
-cd /Users/mehdimottaghi/projects/pat_IA
+#!/usr/bin/env bash
+# ============================================================================
+# Start the whole Pat system:  Postgres check → backend → 8 personas → 4 vendors
+#
+#   ./scripts/start.sh                  everything
+#   ./scripts/start.sh --personas-only  copilots tab only
+#   ./scripts/start.sh --vendors-only   vendors tab only
+#   ./scripts/start.sh --skip-db-check  bring panes up even if core DB is down
+#   ./scripts/start.sh --force          take over panes holding another agent
+#
+# Idempotent: stale Pat CLI processes are cleared first and a healthy backend is
+# reused, so re-running never double-spawns. Exits non-zero if anything failed.
+#
+# Why the Postgres check: the backend starts fine with the DB down and then
+# 500s every data route (that is exactly how the last outage looked "silent").
+# ============================================================================
+set -uo pipefail
+source "$(dirname "$0")/pat-manifest.sh"
+cd "$PAT_DIR" || { echo "cannot cd to $PAT_DIR"; exit 1; }
 
-# 1. Start backend (if not already running)
-if lsof -i :4000 -sTCP:LISTEN > /dev/null 2>&1; then
-  echo "Backend already running on :4000"
+SKIP_DB=0
+FORCE=0
+SCOPE=all
+for arg in "$@"; do
+  case "$arg" in
+    --skip-db-check) SKIP_DB=1 ;;
+    --force)         FORCE=1 ;;
+    --personas-only) SCOPE=personas ;;
+    --vendors-only)  SCOPE=vendors ;;
+    -h|--help)       sed -n '3,16p' "$0"; exit 0 ;;
+    *)               echo "Unknown option: $arg  (try --help)"; exit 2 ;;
+  esac
+done
+
+# --- 0. preflight -----------------------------------------------------------
+step "0/4  Preflight"
+command -v node >/dev/null 2>&1 || { say_err "node not found on PATH"; exit 1; }
+[ -d node_modules ] || { say_err "node_modules missing — run: npm install"; exit 1; }
+say_ok "node $(node -v)"
+
+HAVE_HERDR=1
+if command -v herdr >/dev/null 2>&1; then
+  say_ok "herdr present"
+  if [ "${HERDR_ENV:-}" = "1" ]; then
+    say_ok "HERDR_ENV=1 — pane control allowed"
+  else
+    say_warn "HERDR_ENV is not 1 — panes will not start (run from a herdr session)"
+  fi
 else
-  echo "Starting Pat backend..."
-  nohup node server.js > /tmp/pat_server.log 2>&1 &
+  HAVE_HERDR=0
+  say_warn "herdr not found — backend only"
+fi
+
+# --- 1. Postgres ------------------------------------------------------------
+step "1/4  Postgres ($(pat_db_url))"
+if [ "$SKIP_DB" = 1 ]; then
+  say_warn "skipped by --skip-db-check — data routes will 500 until Postgres is up"
+elif pat_db_check; then
+  say_ok "core DB reachable and answering"
+else
+  say_err "core DB unreachable"
+  printf '      You run Postgres by hand in this setup — start it, then re-run.\n'
+  printf '      Careful: the cluster on :5433 belongs to E_os_v13, not Pat.\n'
+  exit 1
+fi
+
+# --- 2. clear stale CLI processes (makes start idempotent) ------------------
+step "2/4  Clearing stale Pat CLI processes ($SCOPE)"
+stale="$(pat_cli_pids "$SCOPE")"
+if [ -n "$stale" ]; then
+  stale_n=$(printf '%s\n' "$stale" | wc -l | tr -d ' ')
+  printf '%s\n' "$stale" | xargs kill -TERM 2>/dev/null
+  sleep 1
+  leftover="$(pat_cli_pids "$SCOPE")"
+  if [ -n "$leftover" ]; then
+    printf '%s\n' "$leftover" | xargs kill -9 2>/dev/null
+    sleep 0.5
+  fi
+  say_ok "cleared $stale_n stale process(es)"
+else
+  say_ok "none running"
+fi
+
+# --- 3. backend -------------------------------------------------------------
+step "3/4  Backend on :$PAT_PORT"
+existing="$(pat_port_pids)"
+if [ -n "$existing" ]; then
+  if pat_http_ok; then
+    say_ok "already running (pid $(printf '%s' "$existing" | tr '\n' ' ')) and responding"
+  else
+    say_err "port $PAT_PORT is held by pid $(printf '%s' "$existing" | tr '\n' ' ') but nothing answers"
+    printf '      Run scripts/stop.sh to clear it, then start again.\n'
+    exit 1
+  fi
+else
+  : > "$PAT_LOG"
+  nohup node server.js > "$PAT_LOG" 2>&1 &
+  backend_pid=$!
+  if pat_wait_http 20; then
+    say_ok "started (pid $backend_pid) — log $PAT_LOG"
+  else
+    say_err "backend did not answer within 20s"
+    say_info "last log lines:"
+    tail -n 8 "$PAT_LOG" 2>/dev/null | sed 's/^/        /'
+    exit 1
+  fi
+fi
+
+# --- 4. panes ---------------------------------------------------------------
+step "4/4  Panes ($SCOPE)"
+if [ "$HAVE_HERDR" = 0 ]; then
+  say_warn "skipped — herdr unavailable"
+elif [ "${HERDR_ENV:-}" != "1" ]; then
+  say_warn "skipped — HERDR_ENV is not 1"
+else
+  while IFS= read -r entry; do
+    [ -z "$entry" ] && continue
+    pane="$(pat_field "$entry" 1)"
+    cmd="$(pat_field "$entry" 2)"
+    label="$(pat_field "$entry" 3)"
+
+    if ! herdr pane get "$pane" >/dev/null 2>&1; then
+      say_err "$label — pane $pane does not exist"
+      continue
+    fi
+
+    foreign="$(pat_pane_agent "$pane")"
+    if [ -n "$foreign" ] && [ "$FORCE" != 1 ]; then
+      # A skip, not a failure: the final Verify counts the mismatch and fails the run.
+      say_warn "$label — pane $pane is running '$foreign'; refusing to type over it (use --force)"
+      continue
+    fi
+    [ -n "$foreign" ] && say_warn "$label — taking over pane $pane from '$foreign' (--force)"
+
+    if herdr pane run "$pane" "$cmd" >/dev/null 2>&1; then
+      say_ok "$label → $pane"
+    else
+      say_err "$label — pane run failed on $pane"
+    fi
+  done < <(pat_roster "$SCOPE")
   sleep 2
 fi
 
-# 2. Start panes — 8 personas
-echo "Starting persona panes..."
-herdr pane run wE:pS  'node pat-cli.js --name "Alex Morgan" --title "CEO" --dept "Executive"'
-herdr pane run wE:pV  'node pat-cli.js --name "Tom Reyes" --title "Head of Operations" --dept "Operations"'
-herdr pane run wE:pW  'node pat-cli.js --name "Sam Okafor" --title "Warehouse Supervisor" --dept "Operations"'
-herdr pane run wE:pX  'node pat-cli.js --name "Lee Park" --title "Production Supervisor" --dept "Operations"'
-herdr pane run wE:pT  'node pat-cli.js --name "Jane Lee" --title "Head of Finance" --dept "Finance"'
-herdr pane run wE:pY  'node pat-cli.js --name "Priya Nair" --title "Accountant" --dept "Finance"'
-herdr pane run wE:p11 'node pat-cli.js --name "Ink" --title "HIL" --dept "IT"'
-herdr pane run wE:p0  'node pat-cli.js --name "Pip" --title "Head of Procurement" --dept "Purchase"'
+# --- verify ------------------------------------------------------------------
+step "Verify"
+pat_http_ok && say_ok "backend answering at $PAT_URL" || say_err "backend not answering"
 
-# 3. Start panes — 4 vendors
-echo "Starting vendor panes..."
-herdr pane run wE:p13 'node pat-vendor-cli.js --name "Acme Metals"'
-herdr pane run wE:p14 'node pat-vendor-cli.js --name "Bosch Inc"'
-herdr pane run wE:p15 'node pat-vendor-cli.js --name "Continental Tires GmbH"'
-herdr pane run wE:p16 'node pat-vendor-cli.js --name "Northwind Co"'
+if [ "$HAVE_HERDR" = 1 ] && [ "${HERDR_ENV:-}" = "1" ]; then
+  running=$(pat_cli_pids "$SCOPE" | wc -l | tr -d ' ')
+  expected=$(pat_roster "$SCOPE" | wc -l | tr -d ' ')
+  if [ "$running" -ge "$expected" ]; then
+    say_ok "CLI processes: $running/$expected"
+  else
+    say_err "CLI processes: $running/$expected"
+  fi
+fi
 
-sleep 3
-echo "✅ Pat started."
-echo "   Server: http://localhost:4000"
-echo "   Panes:  $(ps aux | grep -E 'pat-cli|pat-vendor-cli' | grep -v grep | wc -l | tr -d ' ') running"
+echo
+if [ "$PAT_FAILURES" -eq 0 ]; then
+  echo "✅ Pat is up — dashboard $PAT_URL"
+  exit 0
+fi
+echo "⚠️  Up with $PAT_FAILURES problem(s) — see ✗ above"
+exit 1
