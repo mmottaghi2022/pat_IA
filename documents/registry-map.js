@@ -75,11 +75,11 @@ const M = {
   "GL-06": ["covered", ["ADOC.RECON.VAT"], ""],
   "GL-07": ["covered", ["ADOC.STOCK.VALUATION"], ""],
   "GL-08": ["covered", ["ADOC.FA.DEPRECIATION"], ""],
-  "GL-09": ["missing", [], "Impairment test file: no type (IAS 36.126-133 disclosure depends on it)."],
+  "GL-09": ["covered", ["ADOC.IMPAIRMENT"], ""],
   "GL-10": ["covered", ["ADOC.ECL.PROVISION"], ""],
   "GL-11": ["covered", ["ADOC.PROVISION"], ""],
   "GL-12": ["missing", [], "Consolidation worksheet: no type."],
-  "GL-13": ["missing", [], "Closing checklist + journal approval matrix: no type."],
+  "GL-13": ["covered", ["XDOC.PERIOD.CLOSE"], ""],
 
   // --- Layer 4: financial statements (M5) --------------------------------
   "FS-01": ["covered", ["FS-01"], ""],

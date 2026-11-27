@@ -182,6 +182,19 @@ const TOOLS = [
     properties: { as_of: { type: "string", description: "YYYY-MM-DD (defaults to today)" } },
   },
   {
+    name: "close_period",
+    description: "Close and lock an accounting period against a checklist: refuses while items are open, refuses a waiver without a named approver, and locks the period (with the trial-balance hash) so a later VAT return can only be filed against the books as they were at close.",
+    mode: "write", scope: "*", category: "document",
+    required: ["period_key", "checklist", "trial_balance_hash"],
+    properties: {
+      period_key: { type: "string", description: "YYYY-MM" },
+      entity: { type: "string", description: "Reporting entity" },
+      checklist: { type: "array", description: "[{item, owner, status: open|done|waived, evidence_ref}]" },
+      trial_balance_hash: { type: "string", description: "Hash of the extract the close was performed against" },
+      approved_by: { type: "string", description: "Required when any item is waived" },
+    },
+  },
+  {
     name: "propose_document_action",
     description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
     mode: "write", scope: "*", category: "document",

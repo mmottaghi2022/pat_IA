@@ -41,6 +41,7 @@ const TOOL_NAMES = [
   "get_accounting_registry",
   "render_financial_statement",
   "render_register",
+  "close_period",
   "export_audit_file",
   "get_retention_status",
 ];
@@ -439,6 +440,60 @@ async function run(name, args = {}, persona = { name: "pat" }) {
           ...status,
           policies: retention.policies().map((p) => ({ policy: p.policy_key, years: p.years, basis: p.legal_basis })),
           note: "Evidence is retained, never deleted: the database refuses DELETE on documents. Expiry makes a document eligible for a recorded disposal decision, not for automatic removal.",
+        };
+      }
+
+      case "close_period": {
+        const periodKey = String(args.period_key || "");
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) return err("BAD_PERIOD", "period_key must be YYYY-MM");
+
+        const items = Array.isArray(args.checklist) ? args.checklist : [];
+        const openItems = items.filter((i) => i && (i.status === "open" || !i.status)).length;
+        const waivedItems = items.filter((i) => i && i.status === "waived").length;
+
+        const payload = {
+          entity: args.entity || "Pat Industries",
+          doc_date: `${periodKey}-01`,
+          currency: "USD",
+          posting_period: periodKey,
+          doc_number: `CLOSE-${periodKey}`,
+          checklist: items,
+          open_items: openItems,
+          waived_items: waivedItems,
+          trial_balance_hash: args.trial_balance_hash || null,
+          // Waivers need a person behind them, not just a status.
+          approved_by: args.approved_by || null,
+        };
+
+        const verdict = xdocs.validate("XDOC.PERIOD.CLOSE", payload);
+        if (!verdict.ok) {
+          return err("CLOSE_REFUSED", `Period ${periodKey} cannot be closed: ${verdict.failures.length} blocker(s)`, {
+            period_key: periodKey,
+            failures: verdict.failures,
+            locked: false,
+          });
+        }
+
+        const existing = xdocs.getPeriodLock(periodKey);
+        if (existing && existing.extract_hash !== payload.trial_balance_hash) {
+          return err("PERIOD_ALREADY_LOCKED", `Period ${periodKey} is already locked against a different extract (${existing.extract_hash.slice(0, 12)}). Reopen it first if the books changed.`, {
+            period_key: periodKey,
+            locked: true,
+          });
+        }
+
+        const lock = xdocs.lockPeriod(periodKey, {
+          lockedBy: args.approved_by || "close_period",
+          extractHash: payload.trial_balance_hash,
+        });
+
+        return {
+          success: true,
+          period_key: periodKey,
+          locked: true,
+          lock,
+          checklist: { items: items.length, open: openItems, waived: waivedItems },
+          note: "Period locked. A TAXDOC filing for this period can now only be made against this extract (PERIOD_NOT_LOCKED / EXTRACT_HASH_MISMATCH otherwise).",
         };
       }
 

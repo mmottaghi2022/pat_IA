@@ -72,6 +72,8 @@ const ACCOUNT_CODES = {
   "2450": "Provisions (warranty / restructuring)",
   "6400": "Impairment Loss — Trade Receivables",
   "6500": "Warranty & Restructuring Expense",
+  "1690": "Accumulated Impairment — PPE",
+  "6600": "Impairment Loss — Non-current Assets",
 };
 
 const CATALOG_VERSION = 1;
@@ -1597,6 +1599,56 @@ const CATALOG = [
       { leg_no: 7, side: "debit", account_code: "2450", amount_expr: "released", condition: "released>0" },
       { leg_no: 8, side: "credit", account_code: "6500", amount_expr: "released", condition: "released>0" },
     ],
+  }),
+
+  TYPE({
+    type_code: "ADOC.IMPAIRMENT",
+    family: "accounting",
+    short_name: "Impairment loss / reversal",
+    purpose: "Writes an asset or cash-generating unit down to its recoverable amount (IAS 36), or reverses a prior impairment up to that prior loss. Goodwill impairment is never reversed.",
+    numbering: "IMP-{YYYY}-{seq}",
+    approval_gate: "accounting",
+    standard_ref: "IAS 36.59-64, 110-116, 124, 126-133; ASC 360-10-35 (registry GL-09)",
+    fields: [
+      { field: "asset_id", data_type: "string", required: 1 },
+      { field: "asset_description", data_type: "string", required: 1 },
+      { field: "asset_class", data_type: "enum", required: 1, enum_values: ["ppe", "intangible", "goodwill", "cgu"], notes: "goodwill impairment can never be reversed (IAS 36.124)" },
+      { field: "cgu_id", data_type: "string", required: 0, notes: "Cash-generating unit, when the test is at CGU level" },
+      { field: "carrying_amount", data_type: "decimal", required: 1 },
+      { field: "recoverable_amount", data_type: "decimal", required: 1, notes: "Higher of value in use and fair value less costs of disposal" },
+      { field: "method", data_type: "enum", required: 1, enum_values: ["value_in_use", "fair_value_less_costs"] },
+      { field: "discount_rate", data_type: "decimal", required: 0, notes: "Pre-tax rate used for value in use (IAS 36.55)" },
+      { field: "direction", data_type: "enum", required: 1, enum_values: ["impairment", "reversal"] },
+      { field: "impairment_loss", data_type: "decimal", required: 1, notes: "Absolute amount" },
+      { field: "prior_impairment", data_type: "decimal", required: 0, notes: "Cumulative prior impairment of this asset — the ceiling for a reversal" },
+    ],
+    legs: [
+      { leg_no: 1, side: "debit", account_code: "6600", amount_expr: "impairment_loss", condition: "direction=impairment" },
+      { leg_no: 2, side: "credit", account_code: "1690", amount_expr: "impairment_loss", condition: "direction=impairment" },
+      { leg_no: 3, side: "debit", account_code: "1690", amount_expr: "impairment_loss", condition: "direction=reversal" },
+      { leg_no: 4, side: "credit", account_code: "6600", amount_expr: "impairment_loss", condition: "direction=reversal" },
+    ],
+  }),
+
+  TYPE({
+    type_code: "XDOC.PERIOD.CLOSE",
+    family: "operations",
+    short_name: "Period close checklist",
+    purpose: "The evidence that a period was closed deliberately: every control item accounted for, waivers approved by a named person, and the trial balance the close was performed against. Closing a period locks it, which is what makes a filed return checkable.",
+    numbering: "CLOSE-{YYYY}-{MM}",
+    requires_ledger: 0,
+    approval_gate: "accounting",
+    workflow_skill_id: null,
+    standard_ref: "ISA 230; SOX 404; registry GL-13",
+    fields: [
+      { field: "entity", data_type: "string", required: 1 },
+      { field: "checklist", data_type: "array", required: 1, notes: "[{item, owner, status: open|done|waived, evidence_ref, note}]" },
+      { field: "open_items", data_type: "integer", required: 1, notes: "Count of items still open; must be 0 to close" },
+      { field: "waived_items", data_type: "integer", required: 1, notes: "Count of waivers; each needs a named approver" },
+      { field: "trial_balance_hash", data_type: "string", required: 1, notes: "The extract the close was performed against" },
+      { field: "approver_matrix", data_type: "array", required: 0, notes: "[{journal_type, required_role}] — who may approve which adjustment" },
+    ],
+    legs: [],
   }),
 ];
 

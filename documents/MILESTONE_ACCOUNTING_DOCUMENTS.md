@@ -362,3 +362,34 @@ Two decisions worth recording:
 Coverage overall: **40 covered · 20 partial · 31 missing · 4 n/a · weighted 54.9%**.
 Layer 3: 7 covered / 1 partial / 3 missing (GL-09 impairment, GL-12 consolidation,
 GL-13 closing checklist).
+
+
+---
+
+## Post-milestone: GL-09 impairment and GL-13 period close
+
+| Type | Registry | Posts | Rule |
+|---|---|---|---|
+`ADOC.IMPAIRMENT` | GL-09 impairment test file | Dr 6600 / Cr 1690 (or reverse) | `IMPAIRMENT_DOES_NOT_ARISE`, `GOODWILL_REVERSAL_PROHIBITED`, `REVERSAL_EXCEEDS_PRIOR_IMPAIRMENT` |
+`XDOC.PERIOD.CLOSE` | GL-13 closing checklist + approval matrix | no | `CLOSE_WITH_OPEN_ITEMS`, `CLOSE_WITHOUT_TRIAL_BALANCE`, `CLOSE_WAIVED_WITHOUT_APPROVAL`, `CLOSE_ITEM_COUNT_MISMATCH` |
+
+Two accounts: `1690` Accumulated Impairment — PPE (contra-asset), `6600` Impairment Loss —
+Non-current Assets.
+
+Three decisions worth recording:
+
+* **The write-down amount is checked against the shortfall**, not merely posted. An
+  impairment that does not equal carrying − recoverable is refused, and so is an
+  "impairment" of an asset worth more than its carrying amount.
+* **Goodwill reversals are refused outright** (IAS 36.124). This is the only rule in the
+  catalog that encodes a legal prohibition rather than a consistency check.
+* **Closing is a control, not a status change.** `close_period` validates the checklist,
+  refuses while anything is open, requires a named approver for every waiver, and then
+  **locks the period against the trial-balance hash**. That lock is what makes
+  `TAXDOC.VAT.RETURN` checkable: a return can only be filed against the books as they were
+  at close, and re-closing against a different extract is refused (`PERIOD_ALREADY_LOCKED`)
+  rather than silently re-locked.
+
+Coverage: **42 covered · 20 partial · 29 missing · 4 n/a · weighted 57.1%**.
+Layer 3 is now 9 covered / 1 partial / 1 missing — only GL-12 (consolidation) remains, and
+it is genuinely a different project: it needs a group structure the system does not model.

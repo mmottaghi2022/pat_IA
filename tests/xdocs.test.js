@@ -41,16 +41,16 @@ xdocs.seed(pat);
 test("the system defaults install idempotently", () => {
   const again = xdocs.seed(pat);
   assert.equal(again.created, 0);
-  assert.ok(again.updated >= 57);
-  assert.equal(xdocs.list().length, 57);
+  assert.ok(again.updated >= 59);
+  assert.equal(xdocs.list().length, 59);
 });
 
 test("all four families are present, with Adoc proving transactions", () => {
   const types = xdocs.list();
   const byFamily = (f) => types.filter((t) => t.family === f);
-  assert.equal(byFamily("accounting").length, 25);
+  assert.equal(byFamily("accounting").length, 26);
   assert.equal(byFamily("warehouse").length, 6);
-  assert.equal(byFamily("operations").length, 3);
+  assert.equal(byFamily("operations").length, 4);
   assert.equal(byFamily("tax").length, 12, "the taxdoc family (registry part 10)");
   assert.equal(byFamily("reporting").length, 11, "5 statements + 6 registers");
   // Only Adoc claims to prove a transaction.
@@ -862,4 +862,134 @@ test("a provision must roll forward, and utilisation pays cash not the P&L", () 
   const f = broken.failures.find((x) => x.code === "PROVISION_DOES_NOT_ROLL");
   assert.ok(f, JSON.stringify(broken.failures));
   assert.match(f.message, /opening 5000\.00 \+ charge 1200\.00/);
+});
+
+
+// ===========================================================================
+// GL-09 impairment and GL-13 period close
+// ===========================================================================
+const IMPAIR = {
+  ...ENV, asset_id: "FA-1", asset_description: "Forklift", asset_class: "ppe",
+  carrying_amount: "12000.00", recoverable_amount: "9000.00", method: "value_in_use",
+  discount_rate: "8.00", direction: "impairment", impairment_loss: "3000.00",
+};
+
+test("an impairment writes the asset down by exactly the shortfall", () => {
+  const r = xdocs.validate("ADOC.IMPAIRMENT", IMPAIR);
+  assert.equal(r.ok, true, JSON.stringify(r.failures));
+  assert.deepEqual(r.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 1690", "debit 6600"]);
+
+  const wrong = xdocs.validate("ADOC.IMPAIRMENT", { ...IMPAIR, impairment_loss: "2500.00" });
+  assert.equal(wrong.ok, false);
+  assert.ok(wrong.failures.some((f) => f.code === "IMPAIRMENT_DOES_NOT_ARISE"));
+});
+
+test("you cannot impair an asset that is worth more than its carrying amount", () => {
+  const r = xdocs.validate("ADOC.IMPAIRMENT", { ...IMPAIR, recoverable_amount: "15000.00" });
+  assert.equal(r.ok, false);
+  assert.match(r.failures.find((f) => f.code === "IMPAIRMENT_DOES_NOT_ARISE").message, /nothing to impair/);
+});
+
+test("goodwill impairment can never be reversed (IAS 36.124)", () => {
+  const reversal = {
+    ...IMPAIR, asset_class: "goodwill", direction: "reversal", impairment_loss: "1000.00", prior_impairment: "3000.00",
+  };
+  const r = xdocs.validate("ADOC.IMPAIRMENT", reversal);
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "GOODWILL_REVERSAL_PROHIBITED"), JSON.stringify(r.failures));
+
+  // The same reversal on a normal asset is allowed, and reverses the legs.
+  const ppe = xdocs.validate("ADOC.IMPAIRMENT", { ...reversal, asset_class: "ppe" });
+  assert.equal(ppe.ok, true, JSON.stringify(ppe.failures));
+  assert.deepEqual(ppe.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 6600", "debit 1690"]);
+});
+
+test("a reversal cannot exceed the cumulative prior impairment", () => {
+  const r = xdocs.validate("ADOC.IMPAIRMENT", {
+    ...IMPAIR, direction: "reversal", impairment_loss: "5000.00", prior_impairment: "3000.00",
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "REVERSAL_EXCEEDS_PRIOR_IMPAIRMENT"));
+
+  const none = xdocs.validate("ADOC.IMPAIRMENT", { ...IMPAIR, direction: "reversal", impairment_loss: "100.00" });
+  assert.ok(none.failures.some((f) => f.code === "REVERSAL_WITHOUT_PRIOR_IMPAIRMENT"));
+});
+
+// --- period close -----------------------------------------------------------
+const checklist = (open = 0) => [
+  { item: "Bank reconciliations signed off", owner: "Priya Nair", status: "done" },
+  { item: "Sub-ledger to control reconciled", owner: "Priya Nair", status: "done" },
+  ...Array.from({ length: open }, (_, i) => ({ item: `Open item ${i + 1}`, owner: "Priya Nair", status: "open" })),
+];
+
+const closeDoc = (over = {}) => ({
+  doc_date: "2026-04-01", currency: "USD", posting_period: "2026-03", doc_number: "CLOSE-2026-03",
+  entity: "Pat Industries", checklist: checklist(), open_items: 0, waived_items: 0,
+  trial_balance_hash: "a".repeat(64), ...over,
+});
+
+test("a clean checklist closes the period", () => {
+  const r = xdocs.validate("XDOC.PERIOD.CLOSE", closeDoc());
+  assert.equal(r.ok, true, JSON.stringify(r.failures));
+});
+
+test("a period cannot be closed with items still open", () => {
+  const r = xdocs.validate("XDOC.PERIOD.CLOSE", closeDoc({ checklist: checklist(2), open_items: 2 }));
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "CLOSE_WITH_OPEN_ITEMS"));
+});
+
+test("a close must name the extract it was performed against", () => {
+  const r = xdocs.validate("XDOC.PERIOD.CLOSE", closeDoc({ trial_balance_hash: undefined }));
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "CLOSE_WITHOUT_TRIAL_BALANCE"));
+});
+
+test("a waiver needs a named approver, and the count must match the rows", () => {
+  const waived = [{ item: "Accrual not booked", owner: "Priya Nair", status: "waived" }];
+  const noApprover = xdocs.validate("XDOC.PERIOD.CLOSE", closeDoc({ checklist: waived, waived_items: 1 }));
+  assert.equal(noApprover.ok, false);
+  assert.ok(noApprover.failures.some((f) => f.code === "CLOSE_WAIVED_WITHOUT_APPROVAL"));
+
+  const ok = xdocs.validate("XDOC.PERIOD.CLOSE", closeDoc({ checklist: waived, waived_items: 1, approved_by: "Alex Morgan" }));
+  assert.equal(ok.ok, true, JSON.stringify(ok.failures));
+
+  const miscounted = xdocs.validate("XDOC.PERIOD.CLOSE", closeDoc({ checklist: checklist(1), open_items: 0 }));
+  assert.equal(miscounted.ok, false);
+  assert.ok(miscounted.failures.some((f) => f.code === "CLOSE_ITEM_COUNT_MISMATCH" || f.code === "CLOSE_WITH_OPEN_ITEMS"));
+});
+
+test("close_period refuses while items are open, then locks the period", async () => {
+  const tools = documents.tools;
+  const hash = "b".repeat(64);
+
+  const refused = await tools.run("close_period", {
+    period_key: "2026-05", checklist: checklist(1), trial_balance_hash: hash,
+  });
+  assert.equal(refused.success, false);
+  assert.equal(refused.code, "CLOSE_REFUSED");
+  assert.equal(refused.locked, false);
+  assert.ok(refused.failures.some((f) => f.code === "CLOSE_WITH_OPEN_ITEMS"));
+  assert.equal(xdocs.getPeriodLock("2026-05"), null, "a refused close must not lock anything");
+
+  const ok = await tools.run("close_period", {
+    period_key: "2026-05", checklist: checklist(), trial_balance_hash: hash, approved_by: "Priya Nair",
+  });
+  assert.equal(ok.success, true, JSON.stringify(ok));
+  assert.equal(ok.locked, true);
+  assert.equal(xdocs.getPeriodLock("2026-05").extract_hash, hash);
+
+  // The lock is what makes a filing checkable.
+  assert.equal(xdocs.checkFilingGate("TAXDOC.VAT.RETURN", { period_key: "2026-05", ledger_extract_hash: hash }).ok, true);
+  const stale = xdocs.checkFilingGate("TAXDOC.VAT.RETURN", { period_key: "2026-05", ledger_extract_hash: "c".repeat(64) });
+  assert.ok(stale.failures.some((f) => f.code === "EXTRACT_HASH_MISMATCH"));
+
+  // Re-closing against a different extract is refused rather than silently relocked.
+  const relock = await tools.run("close_period", {
+    period_key: "2026-05", checklist: checklist(), trial_balance_hash: "c".repeat(64),
+  });
+  assert.equal(relock.success, false);
+  assert.equal(relock.code, "PERIOD_ALREADY_LOCKED");
+
+  xdocs.unlockPeriod("2026-05");
 });

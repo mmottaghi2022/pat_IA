@@ -45,6 +45,7 @@ const NON_SUPPLY_DOCUMENTS = new Set([
   "ADOC.STOCK.VALUATION",
   "ADOC.ECL.PROVISION",
   "ADOC.PROVISION",
+  "ADOC.IMPAIRMENT",
 ]);
 
 const FAMILY_ENVELOPE = {
@@ -451,6 +452,55 @@ const TYPE_RULES = {
     const expected = data.direction === "release" ? opening - amount : opening + amount;
     if (expected !== closing) {
       add("ECL_ALLOWANCE_DOES_NOT_ROLL", `opening ${fromMinor(opening)} ${data.direction === "release" ? "-" : "+"} ${fromMinor(amount)} != closing ${fromMinor(closing)}`);
+    }
+  },
+
+  "ADOC.IMPAIRMENT"(data, add) {
+    const carrying = scaled(data.carrying_amount);
+    const recoverable = scaled(data.recoverable_amount);
+    const loss = scaled(data.impairment_loss) ?? 0n;
+    const prior = scaled(data.prior_impairment) ?? 0n;
+
+    if (data.direction === "impairment") {
+      if (carrying != null && recoverable != null) {
+        const headroom = carrying - recoverable;
+        if (headroom <= 0n) {
+          add("IMPAIRMENT_DOES_NOT_ARISE", `carrying ${fromMinor(carrying)} is not above recoverable ${fromMinor(recoverable)} — there is nothing to impair`);
+        } else if (headroom !== loss) {
+          add("IMPAIRMENT_DOES_NOT_ARISE", `carrying ${fromMinor(carrying)} - recoverable ${fromMinor(recoverable)} = ${fromMinor(headroom)} != stated loss ${fromMinor(loss)}`);
+        }
+      }
+    } else {
+      // IAS 36.124: goodwill impairment is never reversed. This is the one rule in
+      // the catalog that is a legal prohibition, not a consistency check.
+      if (data.asset_class === "goodwill") {
+        add("GOODWILL_REVERSAL_PROHIBITED", "impairment of goodwill may not be reversed (IAS 36.124)");
+      }
+      if (prior === 0n) {
+        add("REVERSAL_WITHOUT_PRIOR_IMPAIRMENT", "a reversal needs prior_impairment: there is nothing to reverse");
+      } else if (loss > prior) {
+        add("REVERSAL_EXCEEDS_PRIOR_IMPAIRMENT", `reversal ${fromMinor(loss)} exceeds cumulative prior impairment ${fromMinor(prior)} (IAS 36.116)`);
+      }
+    }
+  },
+
+  "XDOC.PERIOD.CLOSE"(data, add) {
+    const items = Array.isArray(data.checklist) ? data.checklist : [];
+    const openFromRows = items.filter((i) => i && (i.status === "open" || !i.status)).length;
+    const waivedFromRows = items.filter((i) => i && i.status === "waived");
+    const statedOpen = Number(data.open_items ?? 0);
+
+    if (statedOpen > 0 || openFromRows > 0) {
+      add("CLOSE_WITH_OPEN_ITEMS", `cannot close: ${statedOpen || openFromRows} checklist item(s) are still open`);
+    }
+    if (!data.trial_balance_hash) {
+      add("CLOSE_WITHOUT_TRIAL_BALANCE", "a close must name the trial balance extract it was performed against (ISA 230)");
+    }
+    if (waivedFromRows.length && !data.approved_by) {
+      add("CLOSE_WAIVED_WITHOUT_APPROVAL", `${waivedFromRows.length} item(s) waived without a named approver`);
+    }
+    if (Number(data.open_items ?? 0) !== openFromRows) {
+      add("CLOSE_ITEM_COUNT_MISMATCH", `open_items says ${statedOpen} but ${openFromRows} checklist row(s) are open`);
     }
   },
 
