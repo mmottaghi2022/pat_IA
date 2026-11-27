@@ -399,3 +399,122 @@ test("an Xdoc that fails validation is refused before any proposal is recorded",
   const after = (await getJson(`/api/ingest/${doc.document_id}/actions`)).body.actions.length;
   assert.equal(after, before, "nothing may be recorded for an invalid Xdoc");
 });
+
+// --- re-conversion (an extractor fix must be able to reach an ingested file) --
+test("re-convert rebuilds the model without touching the evidence", async () => {
+  const doc = (await getJson(`/api/ingest/${CLEAN_ID}`)).body;
+  const before = {
+    sha256: doc.sha256,
+    storedName: doc.original_filename,
+    extractions: documents.db().prepare("SELECT count(*) c FROM document_extractions WHERE document_id = ?").get(CLEAN_ID).c,
+  };
+
+  // An extractor change is simulated by swapping the converter's output. The
+  // document's text BLOCKS are what the extractor reads (markdown is a fallback),
+  // so the JSON fixture is what has to change.
+  const original = { markdown: fake.docling.state.markdown, json: JSON.parse(JSON.stringify(fake.docling.state.json)) };
+  const changed = JSON.parse(JSON.stringify(fake.docling.state.json));
+  changed.texts[1].text = "Invoice No. INV-9999";
+  fake.docling.state.json = changed;
+  fake.docling.state.markdown = helpers.SAMPLE_MD.replace("Invoice No. INV-1001", "Invoice No. INV-9999");
+  try {
+    const res = await fetch(`${base}/api/ingest/${CLEAN_ID}/reconvert`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ actor: "operator", reason: "extractor fix" }),
+    });
+    assert.equal(res.status, 202);
+    const accepted = await res.json();
+    assert.equal(accepted.status, "queued");
+    assert.equal(accepted.evidence_unchanged, before.sha256);
+
+    await processAll();
+
+    const after = (await getJson(`/api/ingest/${CLEAN_ID}`)).body;
+    assert.equal(after.sha256, before.sha256, "the original hash is unchanged");
+    assert.equal(after.original_filename, before.storedName, "the filename is unchanged");
+    assert.ok(["needs_review", "validated"].includes(after.status), after.status);
+
+    // A NEW extraction row, with the new model; the old one is history.
+    const extractions = documents.db()
+      .prepare("SELECT payload FROM document_extractions WHERE document_id = ? ORDER BY created_at, rowid")
+      .all(CLEAN_ID);
+    assert.equal(extractions.length, before.extractions + 1, "the model is versioned, not overwritten");
+    assert.match(extractions[extractions.length - 1].payload, /INV-9999/, "the new run used the new extractor output");
+
+    // The audit trail says why the work was redone.
+    const audit = await getJson(`/api/ingest/${CLEAN_ID}/audit`);
+    const event = audit.body.events.find((e) => e.event === "reconversion_requested");
+    assert.ok(event, "re-conversion is recorded");
+    assert.equal(event.actor, "operator");
+    assert.equal(event.detail.reason, "extractor fix");
+  } finally {
+    fake.docling.state.markdown = original.markdown;
+    fake.docling.state.json = original.json;
+    await fetch(`${base}/api/ingest/${CLEAN_ID}/reconvert`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ actor: "test", reason: "restore" }),
+    });
+    await processAll();
+  }
+});
+
+test("re-conversion supersedes stale reviews instead of deleting them", async () => {
+  const broken = helpers.withTotal("999.00");
+  const original = { markdown: fake.docling.state.markdown, json: fake.docling.state.json };
+  fake.docling.state.markdown = broken.markdown;
+  fake.docling.state.json = broken.json;
+  let id;
+  try {
+    const res = await upload(Buffer.concat([pdf, Buffer.from("% review case\n")]), {}, "review-case.pdf");
+    id = (await res.json()).document_id;
+    await processAll();
+    assert.ok((await getJson(`/api/ingest/${id}/reviews?open=1`)).body.reviews.length > 0, "a stale blocker exists");
+
+    // Fix the underlying issue, then re-convert.
+    fake.docling.state.markdown = original.markdown;
+    fake.docling.state.json = original.json;
+    const rc = await fetch(`${base}/api/ingest/${id}/reconvert`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ actor: "operator" }) });
+    assert.equal(rc.status, 202);
+    assert.ok((await rc.json()).reviews_superseded >= 1);
+    await processAll();
+
+    // The arithmetic blocker is gone; a DUPLICATE_INVOICE blocker may legitimately
+    // remain (this fixture shares its invoice number with an earlier document), so
+    // the assertion is scoped to the code that was superseded.
+    const stillOpen = (await getJson(`/api/ingest/${id}/reviews?open=1`)).body.reviews;
+    assert.equal(stillOpen.filter((r) => r.code === "SUBTOTAL_TAX_MISMATCH").length, 0, "the arithmetic blocker is closed");
+    assert.equal(stillOpen.filter((r) => r.code === "LINE_ITEM_SUM_MISMATCH").length, 0, "the line-item blocker is closed");
+
+    const all = (await getJson(`/api/ingest/${id}/reviews`)).body.reviews;
+    assert.ok(all.some((r) => /superseded/.test(r.resolution || "")), "the row survives, resolved with a reason");
+  } finally {
+    fake.docling.state.markdown = original.markdown;
+    fake.docling.state.json = original.json;
+  }
+});
+
+test("re-conversion refuses the states it cannot act on", async () => {
+  const missing = await fetch(`${base}/api/ingest/00000000-0000-0000-0000-000000000000/reconvert`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+  });
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).code, "NOT_FOUND");
+});
+
+test("a converted document is stamped with its retention policy", async () => {
+  // A fresh document: an earlier one may predate the fix, and the test should
+  // assert the behaviour of the pipeline, not the history of the fixture.
+  const res = await upload(Buffer.concat([pdf, Buffer.from("% retention case\n")]), {}, "retention-case.pdf");
+  const id = (await res.json()).document_id;
+  await processAll();
+  const doc = (await getJson(`/api/ingest/${id}`)).body;
+  assert.ok(doc.retention_policy, "retention must be assigned during conversion, not left null");
+  assert.equal(doc.retention_policy, "FIN-7Y", "an invoice is books-and-records");
+  assert.match(doc.retention_until, /^\d{4}-\d{2}-\d{2}$/);
+
+  // And it must not have failed: the audit trail records every attempt.
+  const audit = await getJson(`/api/ingest/${id}/audit`);
+  assert.equal(audit.body.events.filter((e) => e.event === "retention_failed").length, 0, "no retention failures");
+});

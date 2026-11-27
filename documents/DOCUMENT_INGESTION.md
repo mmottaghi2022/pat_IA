@@ -232,13 +232,33 @@ Retrieval stays lexical (FTS5). The measured case for embeddings has not changed
 recall@5 100%, paraphrase 80%, page accuracy 100% on the bench. Revisit when real-question
 recall drops below ~0.90, or when questions are consistently semantic or cross-language.
 
-### Re-extraction after an extractor change
+### Re-conversion after an extractor change
 
 Conversion is keyed on the file's SHA-256, so **re-uploading the same bytes returns the
-existing document and does not re-run extraction.** After a change to `extract.js`,
-already-ingested documents keep the model they were given. There is no re-extract
-endpoint yet; this is a known gap, not a workaround, and it is why verification runs use
-a perturbed copy of the file (a trailing comment changes the hash but not the content).
+existing document and never re-runs the extractor.** After a change to `extract.js`,
+already-ingested documents keep the model they were given. Use:
+
+```bash
+curl -X POST localhost:4000/api/ingest/<document_id>/reconvert \
+     -H 'content-type: application/json' \
+     -d '{"actor":"operator","reason":"extractor fix"}'
+# 202 { status: "queued", reviews_superseded: 1, evidence_unchanged: "<sha256>" }
+```
+
+What it does and does not touch:
+
+* **Evidence is untouched** — the original's bytes, filename and hash are immutable
+  (triggers enforce it); only derived artifacts (`document.json`, `document.md`) and the
+  model are rebuilt.
+* **The model is versioned, not overwritten** — a new `document_extractions` row is
+  appended; the previous one stays as history.
+* **Stale reviews are superseded**, not deleted: open reviews from the old run are
+  resolved with `superseded by re-conversion`, so the queue clears without losing rows.
+* **Refused** while a conversion is in flight (409 `IN_PROGRESS`) or when there is no
+  original artifact (409 `NO_ORIGINAL`).
+
+Verified by backfilling all 13 documents in the live DB: 13 → 0 without a retention
+policy, and the one previously `failed` document converted cleanly.
 
 ### Air-gap (either option)
 

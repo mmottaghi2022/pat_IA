@@ -30,6 +30,7 @@ const now = () => new Date().toISOString();
 const PUBLIC_COLUMNS = `document_id, status, original_filename, mime_type, size_bytes, sha256,
   page_count, doc_type, uploaded_by, source_channel, error, attempts, quarantine_state,
   converter, converter_version, parser_version, conversion_duration_ms, converted_at,
+  retention_policy, retention_until, immutable_at, owner_type, owner_id, tags,
   created_at, updated_at`;
 
 function getDocument(documentId) {
@@ -448,7 +449,7 @@ async function processDocument(documentId) {
 
   // Retention is stamped as soon as the type is known — not by a human later.
   try {
-    retention.assign(documentId, { sourceType: model.document_type });
+    retention.assign(documentId, { sourceType: extraction.document_type });
   } catch (err) {
     audit.append(documentId, "retention_failed", { actor: "pipeline", detail: { message: err.message } });
   }
@@ -694,10 +695,76 @@ function resumeQueued({ actor = "boot" } = {}) {
   return summary;
 }
 
+
+// --- re-conversion (operator action) ---------------------------------------
+/**
+ * Re-run conversion + extraction for an existing document.
+ *
+ * Why it exists: conversion is keyed on SHA-256, so an identical upload returns
+ * the existing document and never re-runs the extractor. Without this, every fix
+ * to extract.js applies only to documents that have not been ingested yet — and
+ * verification has to perturb files to get a fresh conversion.
+ *
+ * What it does NOT do: touch the evidence. The original's bytes, name and hash are
+ * immutable (triggers enforce it); only derived artifacts and the model are rebuilt.
+ * Prior extractions stay in the table — the model is history, not state.
+ */
+function reconvert(documentId, { actor = "api", reason = null } = {}) {
+  const pat = db();
+  const doc = pat.prepare("SELECT * FROM documents WHERE document_id = ?").get(documentId);
+  if (!doc) {
+    const err = new Error("document not found");
+    err.code = "NOT_FOUND";
+    err.status = 404;
+    throw err;
+  }
+  if (doc.status === "converting") {
+    const err = new Error("document is converting right now — wait for it to finish");
+    err.code = "IN_PROGRESS";
+    err.status = 409;
+    throw err;
+  }
+  const original = pat
+    .prepare("SELECT relative_path FROM document_artifacts WHERE document_id = ? AND kind = 'original'")
+    .get(documentId);
+  if (!original) {
+    const err = new Error("no original artifact — nothing to re-convert");
+    err.code = "NO_ORIGINAL";
+    err.status = 409;
+    throw err;
+  }
+
+  // Stale open reviews are consequences of the OLD extraction. Superseding them
+  // clears the queue without deleting history: the rows stay, resolved.
+  const superseded = pat
+    .prepare("SELECT review_id FROM document_reviews WHERE document_id = ? AND status = 'open'")
+    .all(documentId)
+    .map((r) => r.review_id);
+  for (const reviewId of superseded) {
+    pat
+      .prepare("UPDATE document_reviews SET status = 'resolved', resolved_by = ?, resolution = ?, resolved_at = ? WHERE review_id = ?")
+      .run(actor, "superseded by re-conversion", now(), reviewId);
+  }
+
+  // Fresh retry budget, and the record of why this run exists.
+  setStatus(documentId, "queued", { error: null, attempts: 0 });
+  audit.append(documentId, "reconversion_requested", { actor, detail: { reason, reviews_superseded: superseded.length } });
+
+  enqueue(documentId);
+  return {
+    document_id: documentId,
+    status: "queued",
+    reviews_superseded: superseded.length,
+    evidence_unchanged: doc.sha256,
+    previous_status: doc.status,
+  };
+}
+
 module.exports = {
   accept,
   ingestFromIntake,
   processDocument,
+  reconvert,
   enqueue,
   drain,
   resumeQueued,

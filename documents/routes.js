@@ -150,6 +150,24 @@ function createRouter() {
     }
   });
 
+  // --- re-conversion (operator action) -----------------------------------
+  // Not exposed as an MCP tool on purpose: re-running the extractor over stored
+  // evidence is an operator decision, not something a persona should trigger
+  // mid-conversation. Pat can see the result; a human decides to redo the work.
+  router.post("/:id/reconvert", (req, res) => {
+    try {
+      const result = pipeline.reconvert(req.params.id, {
+        actor: req.body?.actor || "api",
+        reason: req.body?.reason || null,
+      });
+      return send(res, { ...result, queued: true }, 202);
+    } catch (err) {
+      if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message, code: err.code });
+      if (err.code === "IN_PROGRESS" || err.code === "NO_ORIGINAL") return res.status(409).json({ error: err.message, code: err.code });
+      return handleError(res, err);
+    }
+  });
+
   // --- house secretary: the front office ---------------------------------
   router.get("/hs/registry", (req, res) => {
     try {
