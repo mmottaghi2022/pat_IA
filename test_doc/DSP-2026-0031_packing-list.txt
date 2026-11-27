@@ -1,0 +1,91 @@
+Pat
+Manufacturing
+B.V.
+Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands
+Tel +31 10 429 8800 · sales@patsystems.eu · www.patsystems.eu
+VAT NL8234.567.89.B01 · KvK 87654321
+IBAN NL91ABNA0417164300 · BIC ABNANL2A
+Packing List No DSP-2026-0031
+Date 2026-11-26
+PO Number PO-2026-0142
+Order reference SO-2026-0118
+Dispatch date 2026-11-26
+Delivery term DAP
+Rotterdam
+PACKING
+LIST
+DISPATCH DOCUMENTS · 129 PACKAGES · ROAD FREIGHT
+SHIP FROM
+Pat
+Manufacturing
+B.V.
+Dispatch desk · warehouse D
+Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands
+VAT NL8234.567.89.B01
+SHIP TO
+Nordwind
+Mobility
+B.V.
+Attn. Ms J. Visser, Purchasing
+Schiemond 20 · 3024 EE Rotterdam · The Netherlands
+VAT NL8612.345.67.B01
+Receiving hours: Mon–Fri 07:00–15:00 CET
+Dock booking ref: SO-2026-0118
+PACKAGES ITEM DESCRIPTION SELLER
+OBJECT
+ID QUANTITY NET
+KG GROSS
+KG
+100 SC-S1-100 PAT Scooter S1 — Complete
+Vehicle (model S1, 45 km/h,
+48V)
+HS 87116000 · crate
+4695fa1b-4fc3-4785-bb86-adc513329fba 100 EA 7,800.0 8,600.0
+25 SC-BAT-48 Battery Pack Li-Ion 48V 30Ah
+(UN3480, class 9)
+HS 85076000 · carton of 4
+5781c103-fb42-4131-ad47-6fe30b10ecc9 100 EA 1,150.0 1,230.0
+4 SC-CHG-54 Charger 54.6V 4A — EU plug
+HS 85044055 · carton of 25
+c99b0a61-876f-4f2d-a769-c0f71f68d118 100 EA 120.0 150.0
+129 Shipment
+summary 300
+EA 9 ,070.0 9 ,9 80.0
+HANDLING
+Battery packs: lithium-ion, UN 3480, class
+9, 100 units, 1,230 kg gross.
+Keep upright. Do not stack more than 3
+crates high.
+Temperature range −10 °C to +40 °C. No
+air freight.
+MARKS
+AND
+NUMBERS
+NWM/ROT/PO-2026-0142 · crate 1–100
+NWM/ROT/PO-2026-0142 · carton B1–
+B25
+NWM/ROT/PO-2026-0142 · carton C1–C4
+DELIVERY
+Delivery term: DAP Rotterdam,
+Schiemond 20 (Incoterms® 2020)
+Delivery date: 2026-11-26
+Volume 169.24 m³ · carrier Pat Logistics,
+plate 42-BD-PT
+Counted and packed by: R. de Boer (warehouse). Checked by: M. Yilmaz (dispatch).
+Received in good order and condition (signature and company stamp): ______________________________________________ .
+Document type: packing_list
+Document number: DSP-2026-0031
+Document date: 2026-11-26
+Currency: EUR
+Chargeable event date: 2026-11-26
+Delivery date: 2026-11-26
+Delivery term: DAP Rotterdam, Schiemond 20 (Incoterms® 2020)
+Payment due date: n/a
+Payment terms: 30 days net
+PO number: PO-2026-0142
+Seller: Pat Manufacturing B.V.
+Customer: Nordwind Mobility B.V.
+Object SC-S1-100 = 4695fa1b-4fc3-4785-bb86-adc513329fba
+Object SC-BAT-48 = 5781c103-fb42-4131-ad47-6fe30b10ecc9
+Object SC-CHG-54 = c99b0a61-876f-4f2d-a769-c0f71f68d118
+Pat Manufacturing B.V. · VAT NL8234.567.89.B01 · KvK 87654321 DSP-2026-0031 · page 1 of 1

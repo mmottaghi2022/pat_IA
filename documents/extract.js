@@ -15,7 +15,7 @@
 const { sanitizeText } = require("./intake");
 
 const EXTRACTOR_VERSION = "1.0.0";
-const DOC_TYPES = ["invoice", "receipt", "bank_statement", "contract", "report", "unknown"];
+const DOC_TYPES = ["invoice", "proforma_invoice", "packing_list", "receipt", "bank_statement", "contract", "report", "unknown"];
 
 // --- money ------------------------------------------------------------------
 /**
@@ -36,6 +36,19 @@ function normalizeAmount(raw) {
   }
   s = s.replace(/[^\d.,]/g, "");
   if (!s) return null;
+
+  // "8234.567.89" is a VAT registration number, not an amount. If the same
+  // separator repeats, every group except the first must be exactly three digits
+  // (thousands) or the final group must be the 1-2 digit decimal tail. Anything
+  // else is an identifier that happened to look numeric (finding F1).
+  const groups = s.split(/[.,]/);
+  if (groups.length > 2) {
+    // A thousands-grouped number never starts with a 4+ digit group, and every
+    // middle group is exactly three digits. With one separator it is just a
+    // decimal number ("1225.00"), so this only fires on grouping.
+    if (groups[0].length > 3) return null;
+    if (!groups.slice(1, -1).every((g) => g.length === 3)) return null;
+  }
 
   const lastComma = s.lastIndexOf(",");
   const lastDot = s.lastIndexOf(".");
@@ -91,6 +104,17 @@ function normalizeAmount(raw) {
   intPart = intPart.replace(/^0+(?=\d)/, "");
   const sign = negative ? "-" : "";
   return `${sign}${intPart}.${fracPart}`;
+}
+
+/** Quantity: keep the digits, drop thousands separators, keep up to 4 decimals. */
+function normalizeQuantity(raw) {
+  const s = String(raw || "").replace(/[^\d.,]/g, "").replace(/,/g, "");
+  if (!s) return null;
+  const [i, f] = s.split(".");
+  const int = (i || "0").replace(/^0+(?=\d)/, "");
+  if (!f) return int;
+  const frac = f.slice(0, 4).replace(/0+$/, "");
+  return frac ? `${int}.${frac}` : int;
 }
 
 const CURRENCY_SYMBOL = { $: "USD", "€": "EUR", "£": "GBP", "¥": "JPY" };
@@ -181,15 +205,34 @@ function findEvidence(units, needle, fallbackText) {
 
 // --- classification ---------------------------------------------------------
 function classify(ref, text) {
+  const full = `${ref} ${text}`;
+
+  // A document that declares its own type wins. The machine-readable block at the
+  // foot of a document is the most reliable signal there is, and guessing against
+  // it is how a proforma becomes a receivable (finding F6).
+  const declared = /document\s*type\s*[:=]\s*([a-z_]+)/i.exec(full);
+  if (declared && DOC_TYPES.includes(declared[1].toLowerCase())) {
+    return { type: declared[1].toLowerCase(), confidence: 0.99, scores: { declared: 1 } };
+  }
+
   const t = `${ref} ${text}`.toLowerCase();
   const score = {
     invoice: 0,
+    proforma_invoice: 0,
+    packing_list: 0,
     receipt: 0,
     bank_statement: 0,
     contract: 0,
     report: 0,
   };
   const has = (re) => re.test(t);
+
+  // F6: a proforma is an OFFER, not a receivable; a packing list carries no money.
+  if (has(/\bpro\s*-?\s*forma\b/)) score.proforma_invoice += 6;
+  if (has(/\bnot an invoice\b|creates no receivable|must not be posted/)) score.proforma_invoice += 3;
+  if (has(/\bpacking\s*(list|slip)\b|\bdispatch documents\b/)) score.packing_list += 6;
+  if (has(/\bgross weight\b|\bnet weight\b/)) score.packing_list += 2;
+  if (has(/\bpackages?\b/) && !has(/\btotal due\b|\bamount payable\b/)) score.packing_list += 2;
 
   if (has(/\binvoice\b|\btax invoice\b|\binv[- #]/)) score.invoice += 3;
   if (has(/invoice\s*(no|number|#)/)) score.invoice += 2;
@@ -204,6 +247,11 @@ function classify(ref, text) {
   if (has(/\breport\b|\bsummary of\b|\bquarterly\b|\bannual\b/)) score.report += 1;
   if (has(/\btotal\b/) && score.invoice > 0) score.invoice += 1;
   if (has(/\btotal\b/) && score.receipt > 0) score.receipt += 1;
+
+  // "PROFORMA INVOICE" and "PACKING LIST ... invoice reference" both contain the
+  // word invoice; the distinguishing signal has to outweigh it.
+  if (score.proforma_invoice > 0) score.invoice = Math.max(0, score.invoice - 4);
+  if (score.packing_list > 0) score.invoice = Math.max(0, score.invoice - 4);
 
   const ranked = Object.entries(score).sort((a, b) => b[1] - a[1]);
   if (!ranked[0][1]) return { type: "unknown", confidence: 0, scores: score };
@@ -242,14 +290,28 @@ function scanFields(markdown, units) {
   take("vendor_name", /(?:from|vendor|supplier|seller)\s*[:\-]\s*([^\n]{2,80})/i);
   take("customer_name", /(?:bill\s*to|customer|sold\s*to|client)\s*[:\-]\s*([^\n]{2,80})/i);
   take("statement_period", /(?:statement\s*period|period)\s*[:\-]\s*([^\n]{4,60})/i);
-  take("po_number", /\b(?:po|purchase\s*order)\s*(?:no\.?|number|#)?\s*[:#-]?\s*([A-Za-z0-9][A-Za-z0-9\-/]{2,24})/i);
+  // NOTE: the separator class must NOT contain "-": it would consume the hyphen
+  // of "PO number PO-2026-0142" and capture "2026-0142" (finding F5).
+  take("po_number", /\b(?:po\b|purchase\s*order)\s*(?:no\.?|number|#)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/]{2,24})/i);
+  take("document_number", /document\s*number\s*[:#]\s*([A-Za-z0-9][A-Za-z0-9\-/_.]{2,32})/i);
+  take("document_date", /(?:document|doc)\s*date\s*[:\-]?\s*([A-Za-z0-9][^\n]{4,30})/i, (v) => normalizeDate(v));
+  take("packing_list_reference", /packing\s*list\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/]{2,24})/i);
+
+  // F1: an amount is only an amount if it is INTRODUCED by a currency token or a
+  // colon. Without this, "VAT NL8234.567.89.B01" reads 823456789.00 as the tax and
+  // every real VAT invoice fails TAX_EXCEEDS_TOTAL. The label, then a currency
+  // marker (symbol or ISO code) *or* a colon, then the number.
+  const CUR = "(?:[€$£¥]|EUR|USD|GBP|CHF|CAD|AUD|MXN|JPY|CNY|INR)";
+  const INTRO = `(?:\\s*${CUR}\\s*|\\s*[:=]\\s*)`;
+  const NUM = "(-?\\s?\\d[\\d,.'’]*(?:\\s?[€$£¥]|\\s?(?:EUR|USD|GBP|CHF|CAD|AUD|MXN|JPY|CNY|INR))?)";
+  const amountRe = (label) => new RegExp(label + "\\s*" + INTRO + "\\s*" + NUM, "i");
 
   const amounts = [
-    ["subtotal", /(?:sub\s*-?\s*total|subtotal)\s*[:]?[^\n\d]{0,10}([($€£¥]?\s?-?[\d][\d,.'’\s]*)/i],
-    ["tax", /(?:\btax\b|\bvat\b|\bgst\b|\bsales\s*tax)\s*(?:\([^)]*\))?\s*[:]?[^\n\d]{0,10}([($€£¥]?\s?-?[\d][\d,.'’\s]*)/i],
-    ["total", /(?:grand\s*total|\btotal\b\s*(?:due|amount)?|amount\s*due|balance\s*due)\s*[:]?[^\n\d]{0,10}([($€£¥]?\s?-?[\d][\d,.'’\s]*)/i],
-    ["opening_balance", /opening\s*balance\s*[:]?[^\n\d]{0,10}([($€£¥]?\s?-?[\d][\d,.'’\s]*)/i],
-    ["closing_balance", /closing\s*balance\s*[:]?[^\n\d]{0,10}([($€£¥]?\s?-?[\d][\d,.'’\s]*)/i],
+    ["subtotal", amountRe("(?:sub\\s*-?\\s*total|subtotal|net\\s*amount|net\\s*value|taxable\\s*amount)")],
+    ["tax", amountRe("(?:\\btax\\b|\\bvat\\b|\\bgst\\b|\\bsales\\s*tax)")],
+    ["total", amountRe("(?:grand\\s*total|total\\s*due|amount\\s*payable|total\\s*amount|\\btotal\\b|amount\\s*due|balance\\s*due)")],
+    ["opening_balance", amountRe("opening\\s*balance")],
+    ["closing_balance", amountRe("closing\\s*balance")],
   ];
   for (const [key, re] of amounts) {
     const m = re.exec(markdown);
@@ -259,6 +321,10 @@ function scanFields(markdown, units) {
     const currency = detectCurrency(m[0])?.currency || null;
     found[key] = { value: amount, currency, evidenceText: m[0] };
   }
+
+  // A proforma or packing list declares a "Document date" rather than an invoice
+  // date; without this they fail the date requirement for no good reason.
+  if (!found.invoice_date && found.document_date) found.invoice_date = { ...found.document_date };
 
   const currencyHit = detectCurrency(markdown);
   if (currencyHit) found.currency = { value: currencyHit.currency, evidenceText: "" };
@@ -274,27 +340,71 @@ function scanFields(markdown, units) {
 /** Conservative line-item extraction: a row with a description and >=2 amounts. */
 function scanLineItems(markdown, units) {
   const items = [];
+  const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+  const SKU_RE = /\b[A-Z]{2,}(?:-[A-Z0-9]{1,10}){1,4}\b/g;
+  const MONEY_RE = /[($€£¥]?\s?-?\d[\d,.'’]*\.\d{2}\b/g;
+  const QTY_RE = /\b(\d[\d,]*)\s*(EA|PCS|PC|SET|BOX|KIT|KG|MTR|M|L)\b/i;
+
+  // A line item's description and SKU usually sit on the 1–3 lines ABOVE its
+  // numeric row, interleaved with HS codes and model notes. Keep a small rolling
+  // buffer rather than a single "last line" (which is usually "HS 87116000").
+  let pendingLines = [];
+
   for (const line of String(markdown || "").split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (trimmed.length < 8 || trimmed.length > 300) continue;
+    if (trimmed.length < 8 || trimmed.length > 400) continue;
     if (/^\|?\s*-{2,}/.test(trimmed)) continue;
-    const moneyTokens = trimmed.match(/[($€£¥]?\s?-?\d[\d,.'’]*\.\d{2}\b/g);
-    if (!moneyTokens || moneyTokens.length < 2) continue;
-    if (/sub\s*total|grand\s*total|\btax\b|\bvat\b|balance|total\s*due/i.test(trimmed)) continue;
+    if (/sub\s*total|grand\s*total|net amount|\btax\b|\bvat\b|amount payable|total due|balance due/i.test(trimmed)) continue;
 
-    const amounts = moneyTokens.map((t) => normalizeAmount(t)).filter(Boolean);
-    const description = trimmed
-      .replace(/[($€£¥]?\s?-?\d[\d,.'’]*\.\d{2}\b/g, "")
-      .replace(/\|/g, " ")
-      .replace(/\s{2,}/g, " ")
-      .trim();
-    if (!description || description.length < 3) continue;
+    // Positions matter: the LAST money token is the line amount, the one before it
+    // is the unit price. A row needs at least two to be a line item.
+    const money = [];
+    let m;
+    MONEY_RE.lastIndex = 0;
+    while ((m = MONEY_RE.exec(trimmed))) money.push({ raw: m[0], value: normalizeAmount(m[0]), index: m.index, end: m.index + m[0].length });
+    const amounts = money.filter((x) => x.value);
+    if (amounts.length < 2) {
+      // Not a line item — but it may describe the next one.
+      const isCaption = /^(sub\s*total|grand\s*total|net amount|total|tax|vat|amount payable|balance due)\b/i.test(trimmed);
+      if (!isCaption && /[A-Za-z]/.test(trimmed) && !/^HS\s*\d{4,10}$/i.test(trimmed)) {
+        pendingLines.push(trimmed);
+        if (pendingLines.length > 3) pendingLines.shift();
+      }
+      continue;
+    }
+
+    const qtyMatch = QTY_RE.exec(trimmed);
+    const quantity = qtyMatch ? normalizeQuantity(qtyMatch[1]) : null;
+    const uom = qtyMatch ? qtyMatch[2].toUpperCase() : null;
+
+    const uuids = trimmed.match(UUID_RE) || [];
+    const skuSource = `${trimmed} ${pendingLines.join(" ")}`;
+    const skus = (skuSource.match(SKU_RE) || []).filter((c) => !/^[A-Z]{2,}-\d{6}$/.test(c));
+
+    // Prefer the buffered line that carries an SKU; otherwise the longest one.
+    const skuLike = pendingLines.find((l) => /\b[A-Z]{2,}(?:-[A-Z0-9]{1,10}){1,4}\b/.test(l));
+    const source = skuLike || pendingLines.slice().sort((a, b) => b.length - a.length)[0] || trimmed;
+    let description = source;
+    if (qtyMatch) description = description.replace(qtyMatch[0], " ");
+    for (const a of amounts) description = description.replace(a.raw, " ");
+    for (const u of uuids) description = description.replace(u, " ");
+    for (const sku of skus) description = description.replace(sku, " ");
+    description = description.replace(/\bHS\s*\d{6,10}\b/gi, " ").replace(/[|·]/g, " ").replace(/\s{2,}/g, " ").trim();
+
+    pendingLines = [];
+    const last = amounts[amounts.length - 1];
+    const prev = amounts[amounts.length - 2];
 
     items.push({
-      description: description.slice(0, 160),
-      quantity: null,
-      unit_price: amounts.length >= 3 ? amounts[amounts.length - 2] : null,
-      amount: amounts[amounts.length - 1],
+      description: description.replace(/\s{2,}/g, " ").trim().slice(0, 160) || null,
+      quantity: quantity || null,
+      uom,
+      unit_price: amounts.length >= 2 ? prev.value : null,
+      amount: last.value,
+      identifiers: {
+        object_ids: uuids,
+        skus: [...new Set(skus)],
+      },
       evidence: findEvidence(units, trimmed.slice(0, 40), trimmed),
     });
   }

@@ -19,6 +19,7 @@ const statements = require("./statements");
 const registers = require("./registers");
 const retention = require("./retention");
 const auditfile = require("./auditfile");
+const resolve = require("./resolve");
 const audit = require("./audit");
 const pipeline = require("./pipeline");
 const tools = require("./tools");
@@ -100,6 +101,7 @@ module.exports = {
   registers,
   retention,
   auditfile,
+  resolve,
   audit,
   pipeline,
   tools,

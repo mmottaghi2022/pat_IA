@@ -1707,6 +1707,53 @@ const CATALOG = [
     ],
     legs: [],
   }),
+
+  TYPE({
+    type_code: "XDOC.PROFORMA",
+    family: "operations",
+    short_name: "Proforma invoice / offer",
+    purpose: "An offer and a payment instruction, explicitly not a demand for payment. It creates no receivable; it is the predecessor of a purchase order and an invoice.",
+    numbering: "PF-{YYYY}-{seq}",
+    requires_ledger: 0,
+    proves_transaction: 0,
+    next_move_type: "XDOC.PO",
+    next_move_trigger: "hil_required",
+    approval_gate: "accounting",
+    standard_ref: "Offer/quotation practice; IFRS 15 contract negotiation (registry SD-01)",
+    fields: [
+      { field: "supplier_name", data_type: "string", required: 1 },
+      { field: "customer_name", data_type: "string", required: 1 },
+      { field: "proforma_number", data_type: "string", required: 1 },
+      { field: "valid_until", data_type: "date", required: 0, notes: "An offer with no validity window cannot be enforced" },
+      { field: "total_value", data_type: "decimal", required: 1 },
+      { field: "currency", data_type: "currency", required: 1 },
+      { field: "line_items", data_type: "array", required: 0 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "WRDOC.PACKING",
+    family: "warehouse",
+    short_name: "Packing list",
+    purpose: "Shipment evidence: packages, quantities, weights and marks. Carries no money and posts nothing; it supports a dispatch, it is not a movement itself.",
+    numbering: "PL-{YYYY}-{seq}",
+    requires_ledger: 0,
+    proves_transaction: 0,
+    next_move_type: "WRDOC.SHIP",
+    next_move_trigger: "awaiting_external",
+    approval_gate: "none",
+    standard_ref: "Incoterms 2020; carrier documentation (registry SD-05)",
+    fields: [
+      { field: "packing_list_number", data_type: "string", required: 1 },
+      { field: "dispatch_date", data_type: "date", required: 1 },
+      { field: "package_count", data_type: "integer", required: 0 },
+      { field: "gross_weight_kg", data_type: "decimal", required: 0 },
+      { field: "net_weight_kg", data_type: "decimal", required: 0 },
+      { field: "lines", data_type: "array", required: 0 },
+    ],
+    legs: [],
+  }),
 ];
 
 module.exports = { CATALOG, CATALOG_VERSION, ACCOUNT_CODES, COMMON };

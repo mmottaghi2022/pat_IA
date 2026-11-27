@@ -1,0 +1,102 @@
+Pat
+Manufacturing
+B.V.
+Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands
+Tel +31 10 429 8800 · sales@patsystems.eu · www.patsystems.eu
+VAT NL8234.567.89.B01 · KvK 87654321
+IBAN NL91ABNA0417164300 · BIC ABNANL2A
+Invoice No INV-2026-0001
+Invoice Date 2026-11-24
+Chargeable event date 2026-11-26
+Due Date 2026-12-24
+PO Number PO-2026-0142
+Order reference SO-2026-0118
+Proforma reference PI-2026-0007
+INVOICE
+COMMERCIAL INVOICE · VAT INVOICE PER DIRECTIVE 2006/112/EC ART 226
+BILL TO
+Nordwind
+Mobility
+B.V.
+Attn. Ms J. Visser, Purchasing
+Schiemond 20 · 3024 EE Rotterdam · The Netherlands
+VAT NL8612.345.67.B01
+SHIP TO
+Nordwind
+Mobility
+B.V.
+Attn. Ms J. Visser, Purchasing
+Schiemond 20 · 3024 EE Rotterdam · The Netherlands
+VAT NL8612.345.67.B01
+Receiving hours: Mon–Fri 07:00–15:00 CET
+Dock booking ref: SO-2026-0118
+ITEM DESCRIPTION SELLER
+OBJECT
+ID QTY UOM UNIT
+PRICE AMOUNT
+SC-S1-100 PAT Scooter S1 — Complete Vehicle
+(model S1, 45 km/h, 48V)
+HS 87116000
+4695fa1b-4fc3-4785-bb86-adc513329fba 100 EA 1225.00 122500.00
+SC-BAT-48 Battery Pack Li-Ion 48V 30Ah
+(UN3480, class 9)
+HS 85076000
+5781c103-fb42-4131-ad47-6fe30b10ecc9 100 EA 180.00 18000.00
+SC-CHG-54 Charger 54.6V 4A — EU plug
+HS 85044055
+c99b0a61-876f-4f2d-a769-c0f71f68d118 100 EA 45.00 4500.00
+Net Amount EUR 145,000.00
+VAT EUR 30,450.00 (21.00%)
+Total
+Due EUR
+175,450.00
+Amount in words: One
+hundred
+seventy-ﬁve
+thousand
+four
+hundred
+ﬁfty
+euro
+DELIVERY
+Delivery term: DAP Rotterdam,
+Schiemond 20 (Incoterms® 2020)
+Delivery date: 2026-11-26
+Packing list: DSP-2026-0031 (129
+packages)
+PAYMENT
+Payment terms: 30 days net
+Due date: 2026-12-24
+IBAN NL91ABNA0417164300 · BIC
+ABNANL2A
+Payment reference: INV-2026-0001
+TAX
+NOTES
+Domestic supply, VAT charged at the
+standard rate.
+VAT id seller NL8234.567.89.B01 · buyer
+NL8612.345.67.B01
+No reverse charge applies to this supply.
+Title passes on full payment. Late payment bears interest at the ECB rate plus 8 points (Directive 2011/7/EU). Goods remain the seller's property until paid
+in full.
+Line 1 unit price already includes the agreed 2% volume discount.
+Document type: invoice
+Document number: INV-2026-0001
+Document date: 2026-11-24
+Currency: EUR
+Net amount: 145,000.00
+VAT amount: 30,450.00
+Amount payable: 175,450.00
+Total due: 175,450.00
+Chargeable event date: 2026-11-26
+Delivery date: 2026-11-26
+Delivery term: DAP Rotterdam, Schiemond 20 (Incoterms® 2020)
+Payment due date: 2026-12-24
+Payment terms: 30 days net
+PO number: PO-2026-0142
+Seller: Pat Manufacturing B.V.
+Customer: Nordwind Mobility B.V.
+Object SC-S1-100 = 4695fa1b-4fc3-4785-bb86-adc513329fba
+Object SC-BAT-48 = 5781c103-fb42-4131-ad47-6fe30b10ecc9
+Object SC-CHG-54 = c99b0a61-876f-4f2d-a769-c0f71f68d118
+Pat Manufacturing B.V. · VAT NL8234.567.89.B01 · KvK 87654321 INV-2026-0001 · page 1 of 1

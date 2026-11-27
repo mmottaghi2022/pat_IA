@@ -1,0 +1,152 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Invoice INV-2026-0001</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm 12mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 8.6pt;
+         color: #16181d; line-height: 1.38; margin: 0; }
+  h1 { font-size: 16pt; letter-spacing: .01em; margin: 0 0 1.5mm 0; font-weight: 700; }
+  .sub { font-size: 7.2pt; letter-spacing: .1em; color: #6b7280; text-transform: uppercase; }
+  .top { display: flex; justify-content: space-between; gap: 8mm; align-items: flex-start;
+         border-bottom: 1.4pt solid #16181d; padding-bottom: 3mm; }
+  .seller { font-size: 8pt; flex: 0 0 86mm; }
+  .seller .name { font-weight: 700; font-size: 9.6pt; }
+  .meta { text-align: right; flex: 1; }
+  .meta table { margin-left: auto; border-collapse: collapse; }
+  .meta td { padding: .5mm 0 .5mm 3mm; vertical-align: top; font-size: 8pt; }
+  .meta td.k { color: #6b7280; text-align: right; white-space: nowrap; }
+  .meta td.v { font-weight: 600; text-align: right; }
+  .party { display: flex; gap: 8mm; margin: 3mm 0 2mm 0; }
+  .party > div { flex: 1; border: .6pt solid #d6dae1; border-radius: 1.2mm; padding: 2.4mm 3mm; }
+  .party .label { font-size: 6.8pt; letter-spacing: .12em; text-transform: uppercase; color: #6b7280; margin-bottom: 1mm; }
+  .party .name { font-weight: 700; font-size: 9pt; }
+  table.lines { width: 100%; border-collapse: collapse; margin-top: 1.5mm; }
+  table.lines th { background: #16181d; color: #fff; font-size: 6.9pt; text-transform: uppercase;
+                   letter-spacing: .07em; padding: 1.8mm 1.6mm; text-align: left; font-weight: 600; }
+  table.lines td { padding: 0.95mm 1.5mm; border-bottom: .5pt solid #e3e6ea; vertical-align: top; }
+  table.lines tr:nth-child(even) td { background: #f7f8fa; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mono { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 7pt; color: #374151; }
+  td.oid { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 6.1pt; color: #111827; white-space: nowrap; }
+  .sku { font-weight: 700; font-size: 8.2pt; white-space: nowrap; }
+  .totals { margin-top: 2mm; display: flex; justify-content: flex-end; }
+  .totals table { border-collapse: collapse; min-width: 74mm; }
+  .totals td { padding: 1.3mm 2mm; font-size: 8.6pt; }
+  .totals td.k { color: #4b5563; text-align: right; white-space: nowrap; }
+  .totals td.v { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .totals tr.grand td { border-top: 1.2pt solid #16181d; font-weight: 700; font-size: 10.5pt; }
+  .grid { display: flex; gap: 5mm; margin-top: 2.2mm; }
+  .grid > div { flex: 1; }
+  .block { border-top: .6pt solid #d6dae1; padding-top: 1.8mm; }
+  .block h3 { font-size: 7pt; letter-spacing: .02em; text-transform: uppercase; color: #6b7280;
+              margin: 0 0 1.2mm 0; font-weight: 700; }
+  .block p { margin: 0 0 1mm 0; }
+  .kv { width: 100%; border-collapse: collapse; }
+  .kv td { padding: .45mm 0; font-size: 8pt; vertical-align: top; }
+  .kv td.k { color: #6b7280; width: 34mm; }
+  .kv td.v { font-weight: 600; }
+  .words { margin-top: 2mm; font-size: 8pt; color: #374151; }
+  .words b { font-weight: 700; }
+  .note { margin-top: 1.6mm; font-size: 7.3pt; color: #4b5563; border-left: 1.6pt solid #c7cdd6;
+          padding-left: 2.6mm; }
+  .note p { margin: 0 0 .8mm 0; }
+  .footer { margin-top: 1.4mm; border-top: 1.4pt solid #16181d; padding-top: 1.2mm;
+            display: flex; justify-content: space-between; font-size: 6.6pt; color: #6b7280; }
+  .data { margin-top: 1.4mm; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 6pt;
+          color: #4b5563; line-height: 1.18; }
+  table.datatbl { width: 100%; border-collapse: collapse; }
+  table.datatbl td { padding: .2mm 3mm .2mm 0; vertical-align: top; white-space: nowrap; }
+  .flag { display: inline-block; border: .8pt solid #b42318; color: #b42318; border-radius: 1mm;
+          padding: .3mm 1.6mm; font-size: 6.6pt; letter-spacing: .1em; text-transform: uppercase; }
+</style></head><body>
+  <div class="top">
+    <div class="seller">
+      <div class="name">Pat Manufacturing B.V.</div>
+      <div>Waalhaven Z.z. 21 · 3089 JH Rotterdam · The Netherlands</div>
+      <div>Tel +31 10 429 8800 · sales@patsystems.eu · www.patsystems.eu</div>
+      <div>VAT NL8234.567.89.B01 · KvK 87654321</div>
+      <div>IBAN NL91ABNA0417164300 · BIC ABNANL2A</div>
+    </div>
+    <div class="meta"><table><tr><td class="k">Invoice No</td><td class="v">INV-2026-0001</td></tr><tr><td class="k">Invoice Date</td><td class="v">2026-11-24</td></tr><tr><td class="k">Chargeable event date</td><td class="v">2026-11-26</td></tr><tr><td class="k">Due Date</td><td class="v">2026-12-24</td></tr><tr><td class="k">PO Number</td><td class="v">PO-2026-0142</td></tr><tr><td class="k">Order reference</td><td class="v">SO-2026-0118</td></tr><tr><td class="k">Proforma reference</td><td class="v">PI-2026-0007</td></tr></table></div>
+  </div>
+  <h1 style="margin-top:3mm">INVOICE</h1>
+  <div class="sub">Commercial invoice · VAT invoice per Directive 2006/112/EC Art 226</div>
+  <div class="party">
+    <div><div class="label">Bill To</div>
+      <div class="name">Nordwind Mobility B.V.</div>
+      <div>Attn. Ms J. Visser, Purchasing</div>
+      <div>Schiemond 20 · 3024 EE Rotterdam · The Netherlands</div>
+      <div>VAT NL8612.345.67.B01</div>
+      
+    </div>
+    <div><div class="label">Ship To</div>
+      <div class="name">Nordwind Mobility B.V.</div>
+      <div>Attn. Ms J. Visser, Purchasing</div>
+      <div>Schiemond 20 · 3024 EE Rotterdam · The Netherlands</div>
+      <div>VAT NL8612.345.67.B01</div>
+      <div>Receiving hours: Mon–Fri 07:00–15:00 CET</div><div>Dock booking ref: SO-2026-0118</div>
+    </div>
+  </div>
+  <table class="lines">
+    <colgroup><col style="width:19mm"><col style="width:58mm"><col style="width:44mm"><col style="width:11mm"><col style="width:9mm"><col style="width:18mm"><col style="width:20mm"></colgroup>
+    <thead><tr><th>Item</th><th>Description</th><th>Seller object ID</th><th class="num">Qty</th><th>UOM</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead>
+    <tbody><tr>
+    <td><span class="sku">SC-S1-100</span></td>
+    <td>PAT Scooter S1 — Complete Vehicle (model S1, 45 km/h, 48V)<div class="mono">HS 87116000</div></td>
+    <td class="oid">4695fa1b-4fc3-4785-bb86-adc513329fba</td>
+    <td class="num">100</td>
+    <td>EA</td>
+    <td class="num">1225.00</td>
+    <td class="num">122500.00</td>
+  </tr><tr>
+    <td><span class="sku">SC-BAT-48</span></td>
+    <td>Battery Pack Li-Ion 48V 30Ah (UN3480, class 9)<div class="mono">HS 85076000</div></td>
+    <td class="oid">5781c103-fb42-4131-ad47-6fe30b10ecc9</td>
+    <td class="num">100</td>
+    <td>EA</td>
+    <td class="num">180.00</td>
+    <td class="num">18000.00</td>
+  </tr><tr>
+    <td><span class="sku">SC-CHG-54</span></td>
+    <td>Charger 54.6V 4A — EU plug<div class="mono">HS 85044055</div></td>
+    <td class="oid">c99b0a61-876f-4f2d-a769-c0f71f68d118</td>
+    <td class="num">100</td>
+    <td>EA</td>
+    <td class="num">45.00</td>
+    <td class="num">4500.00</td>
+  </tr></tbody>
+  </table>
+  <div class="totals"><table>
+    <tr><td class="k">Net Amount</td><td class="v">EUR 145,000.00</td></tr>
+    <tr><td class="k">VAT</td><td class="v">EUR 30,450.00 (21.00%)</td></tr>
+    <tr class="grand"><td class="k">Total Due</td><td class="v">EUR 175,450.00</td></tr>
+  </table></div>
+  <div class="words">Amount in words: <b>One hundred seventy-five thousand four hundred fifty euro</b></div>
+  <div class="grid">
+    <div class="block"><h3>Delivery</h3>
+      <p>Delivery term: DAP Rotterdam, Schiemond 20 (Incoterms® 2020)</p>
+      <p>Delivery date: 2026-11-26</p>
+      <p>Packing list: DSP-2026-0031 (129 packages)</p>
+    </div>
+    <div class="block"><h3>Payment</h3>
+      <p>Payment terms: 30 days net</p>
+      <p>Due date: 2026-12-24</p>
+      <p>IBAN NL91ABNA0417164300 · BIC ABNANL2A</p>
+      <p>Payment reference: INV-2026-0001</p>
+    </div>
+    <div class="block"><h3>Tax notes</h3>
+      <p>Domestic supply, VAT charged at the standard rate.</p>
+      <p>VAT id seller NL8234.567.89.B01 · buyer NL8612.345.67.B01</p>
+      <p>No reverse charge applies to this supply.</p>
+    </div>
+  </div>
+  <div class="note">
+    <p>Title passes on full payment. Late payment bears interest at the ECB rate plus 8 points
+    (Directive 2011/7/EU). Goods remain the seller's property until paid in full.</p>
+    <p>Line 1 unit price already includes the agreed 2% volume discount.</p>
+  </div>
+  <div class="data">Document type: invoice<br>Document number: INV-2026-0001<br>Document date: 2026-11-24<br>Currency: EUR<br>Net amount: 145,000.00<br>VAT amount: 30,450.00<br>Amount payable: 175,450.00<br>Total due: 175,450.00<br>Chargeable event date: 2026-11-26<br>Delivery date: 2026-11-26<br>Delivery term: DAP Rotterdam, Schiemond 20 (Incoterms® 2020)<br>Payment due date: 2026-12-24<br>Payment terms: 30 days net<br>PO number: PO-2026-0142<br>Seller: Pat Manufacturing B.V.<br>Customer: Nordwind Mobility B.V.<br>Object SC-S1-100 = 4695fa1b-4fc3-4785-bb86-adc513329fba<br>Object SC-BAT-48 = 5781c103-fb42-4131-ad47-6fe30b10ecc9<br>Object SC-CHG-54 = c99b0a61-876f-4f2d-a769-c0f71f68d118</div>
+  <div class="footer">
+      <div>Pat Manufacturing B.V. · VAT NL8234.567.89.B01 · KvK 87654321</div>
+      <div>INV-2026-0001 · page 1 of 1</div>
+    </div>
+</body></html>

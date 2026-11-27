@@ -22,6 +22,7 @@ const extract = require("./extract");
 const validate = require("./validate");
 const search = require("./search");
 const retention = require("./retention");
+const resolveMaster = require("./resolve");
 
 const now = () => new Date().toISOString();
 
@@ -401,6 +402,25 @@ async function processDocument(documentId) {
       extractor_version: model.extractor_version,
       warnings: model.warnings || [],
     };
+    // Item-master resolution: an object_id in the text is evidence, not a match.
+    // Unresolved lines raise a review item rather than becoming a silent null.
+    let resolution = { resolved: 0, unresolved: [], warnings: [] };
+    if (Array.isArray(extraction.line_items) && extraction.line_items.length) {
+      const r = resolveMaster.resolveLines(extraction.line_items);
+      extraction.line_items = r.lines;
+      resolution = { resolved: r.resolved, unresolved: r.unresolved, warnings: r.warnings };
+      extraction.warnings = [...(extraction.warnings || []), ...r.warnings];
+      for (const w of r.warnings) {
+        openReview(documentId, {
+          code: w.code,
+          reason: w.message,
+          // A warning, not a blocker: a supplier's SKU typo must not stop the
+          // document, but it must be visible before an action is proposed.
+          severity: "warning",
+        });
+      }
+    }
+
     const extractionId = crypto.randomUUID();
     db()
       .prepare("INSERT INTO document_extractions (extraction_id, document_id, extractor, extractor_version, document_type, payload) VALUES (?,?,?,?,?,?)")
@@ -408,7 +428,15 @@ async function processDocument(documentId) {
     db().prepare("UPDATE documents SET doc_type = ?, updated_at = ? WHERE document_id = ?").run(model.document_type, now(), documentId);
     audit.append(documentId, "extraction", {
       actor: "extractor",
-      detail: { extractor: model.extractor, version: model.extractor_version, document_type: model.document_type, fields: Object.keys(model.fields).length, line_items: model.line_items.length },
+      detail: {
+        extractor: model.extractor,
+        version: model.extractor_version,
+        document_type: model.document_type,
+        fields: Object.keys(model.fields).length,
+        line_items: model.line_items.length,
+        items_resolved: resolution.resolved,
+        items_unresolved: resolution.unresolved.length,
+      },
     });
     extraction.extraction_id = extractionId;
   } catch (err) {

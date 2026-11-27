@@ -308,6 +308,7 @@ async function run(name, args = {}, persona = { name: "pat" }) {
           extractor_version: ex.extractor_version,
           fields: ex.payload.fields,
           line_items: ex.payload.line_items,
+          unresolved_items: (ex.payload.warnings || []).filter((w) => w.code === "LINE_ITEM_UNRESOLVED"),
           classification: ex.payload.classification || null,
           page_count: ex.payload.page_count,
           money_convention: "decimal strings — never floats",

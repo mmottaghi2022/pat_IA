@@ -901,9 +901,11 @@ function validate(typeCode, payload = {}) {
   }
 
   // IAS 21.21: an amount in a foreign currency is unverifiable without the rate
-  // and the date it was taken.
+  // and the date it was taken — but only for a document that POSTS. A proforma or
+  // an offer in EUR is not yet a monetary item; the rate belongs on the document
+  // that eventually hits the ledger.
   const functional = getConfig().functionalCurrency;
-  if (data.currency && String(data.currency).toUpperCase() !== functional) {
+  if (type.requires_ledger && data.currency && String(data.currency).toUpperCase() !== functional) {
     for (const field of ["fx_rate", "fx_rate_date"]) {
       if (data[field] === undefined || data[field] === null || data[field] === "") {
         failures.push({
@@ -955,6 +957,11 @@ function validate(typeCode, payload = {}) {
 // source taxonomy → candidate internal documents. Never a free choice by the LLM.
 const SOURCE_BINDINGS = {
   invoice: ["ADOC.PUR.INVOICE", "ADOC.SAL.INVOICE"],
+  // A proforma is an OFFER (SD-01) and a packing list is shipment evidence (SD-05).
+  // Neither posts: ingesting both a proforma and its invoice must never produce
+  // two receivables for one shipment.
+  proforma_invoice: ["XDOC.PROFORMA"],
+  packing_list: ["WRDOC.PACKING"],
   receipt: ["ADOC.CASH.EXPENSE", "ADOC.PAY.OUT"],
   bank_statement: ["ADOC.RECON.BANK", "ADOC.PAY.IN", "ADOC.PAY.OUT"],
   contract: ["XDOC.CONTRACT"],

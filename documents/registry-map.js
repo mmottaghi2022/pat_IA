@@ -18,11 +18,11 @@
 
 const M = {
   // --- Layer 1: evidence & commercial ------------------------------------
-  "SD-01": ["missing", [], "Quotation has no Xdoc: an offer is not a commitment until a PO exists."],
+  "SD-01": ["covered", ["XDOC.PROFORMA"], ""],
   "SD-02": ["missing", [], "Sales order: XDOC.PO covers the purchase side only."],
   "SD-03": ["covered", ["XDOC.PO"], ""],
   "SD-04": ["covered", ["XDOC.CONTRACT"], ""],
-  "SD-05": ["partial", ["WRDOC.SHIP"], "Shipment document exists; carrier document (CMR/B/L/AWB) is not modelled."],
+  "SD-05": ["covered", ["WRDOC.PACKING", "WRDOC.SHIP"], ""],
   "SD-06": ["covered", ["WRDOC.GRN"], ""],
   "SD-07": ["covered", ["WRDOC.ISSUE"], ""],
   "SD-08": ["partial", ["WRDOC.PROD_RCV"], "Production receipt exists; the production order itself does not."],

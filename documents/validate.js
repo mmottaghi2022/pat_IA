@@ -14,6 +14,11 @@ const { db, pg } = require("./config");
 
 const REQUIRED_FIELDS = {
   invoice: ["invoice_number", "invoice_date", "vendor_name", "total", "currency"],
+  // An offer needs a number and a value; it does not need an invoice date, and it
+  // must never be mistaken for a receivable (finding F6).
+  proforma_invoice: ["document_number", "total", "currency"],
+  // A packing list carries quantities and weights, no money at all.
+  packing_list: ["document_number"],
   receipt: ["vendor_name", "total", "currency"],
   bank_statement: ["account_number", "opening_balance", "closing_balance", "currency"],
   contract: ["vendor_name"],
@@ -130,9 +135,12 @@ async function validateDocument(doc, extraction) {
     if (unparsable) {
       fail("LINE_ITEM_BAD_AMOUNT", `${unparsable} line item(s) have an unparsable amount`);
     }
-    const target = minor.subtotal ?? minor.total;
+    // F2: line items are NET. Comparing them to the gross total fails every
+    // correct VAT invoice, so the target is subtotal, else total minus tax.
+    const netTotal = minor.subtotal ?? (minor.total != null && minor.tax != null ? minor.total - minor.tax : minor.total);
+    const target = netTotal;
     if (target != null) {
-      const label = minor.subtotal != null ? "subtotal" : "total";
+      const label = minor.subtotal != null ? "subtotal" : minor.tax != null ? "total minus tax" : "total";
       if (sum === target) {
         pass("LINE_ITEM_SUM", `${items.length} item(s) sum to ${fromMinor(sum)} = ${label}`);
       } else {
