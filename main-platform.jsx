@@ -2058,6 +2058,163 @@ function XdocsModule() {
   );
 }
 
+
+// ============================================================================
+// SECRETARY — the front office register: what came in, what went out, who holds
+// it now. Read-only here: filing, forwarding and delivery are the secretary's
+// own actions (and are recorded as such), not something Pat clicks through.
+// ============================================================================
+const HS_STATE = {
+  received: "#5C6660", identified: "#5C6660", stored: "#8A6D3B", ingested: "#8A6D3B",
+  linked: "#2E4A3A", filed: "#2E4A3A", forwarded: "#8A6D3B", held: "#7A2E2E",
+  returned: "#7A2E2E", rejected: "#7A2E2E", closed: "#5C6660", reopened: "#8A6D3B",
+};
+
+function SecretaryDetail({ hsId }) {
+  const [row, setRow] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    setRow(null);
+    apiGet(`/ingest/hs/${hsId}`, null).then((r) => { if (alive) setRow(r); });
+    return () => { alive = false; };
+  }, [hsId]);
+
+  if (!row) return <p className="text-sm" style={{ color: "#5C6660" }}>Loading register entry…</p>;
+
+  return (
+    <div className="p-5" style={{ backgroundColor: "#F2F0E7", border: "1px solid #C9C6B8" }}>
+      <div className="flex items-baseline justify-between mb-3">
+        <span className="font-mono text-sm" style={{ color: "#1C2B2E" }}>{row.hs_id}</span>
+        <span className="text-xs px-2 py-0.5" style={{ color: HS_STATE[row.state] || "#5C6660", border: "1px solid #C9C6B8" }}>{row.state}</span>
+      </div>
+
+      <dl className="grid grid-cols-4 gap-3 text-sm mb-4">
+        <div><dt className="text-xs mb-0.5" style={{ color: "#5C6660" }}>corridor</dt><dd style={{ color: "#1C2B2E" }}>{row.corridor}</dd></div>
+        <div><dt className="text-xs mb-0.5" style={{ color: "#5C6660" }}>holdings</dt><dd style={{ color: "#1C2B2E" }}>{row.assignee || "—"}</dd></div>
+        <div><dt className="text-xs mb-0.5" style={{ color: "#5C6660" }}>place</dt><dd style={{ color: "#1C2B2E" }}>{row.place_code || "—"}</dd></div>
+        <div><dt className="text-xs mb-0.5" style={{ color: "#5C6660" }}>workflow</dt><dd className="font-mono text-xs" style={{ color: "#1C2B2E" }}>{(row.workflow_instance_id || "").slice(0, 8) || "—"}</dd></div>
+      </dl>
+
+      {row.tags && row.tags.xdoc && (
+        <p className="text-sm mb-3">
+          <span style={{ color: "#5C6660" }}>tagged: </span>
+          <span className="font-mono" style={{ color: "#8A6D3B" }}>{row.tags.xdoc}{row.tags.xdoc_no ? `:${row.tags.xdoc_no}` : ""}</span>
+          <span className="text-xs" style={{ color: "#5C6660" }}> (v{row.tags.tag_version})</span>
+        </p>
+      )}
+
+      {row.deliveries && row.deliveries.length > 0 && (
+        <div className="mb-3">
+          <h4 className="text-xs mb-1" style={{ color: "#8A6D3B" }}>deliveries</h4>
+          {row.deliveries.map((d) => (
+            <p key={d.delivery_id} className="text-xs font-mono" style={{ color: "#5C6660" }}>
+              {d.recipient} · copy {(d.copy_sha256 || "").slice(0, 12)}… · {(d.delivered_at || "").slice(0, 19)}
+            </p>
+          ))}
+        </div>
+      )}
+
+      <h4 className="text-xs mb-1" style={{ color: "#8A6D3B" }}>trace</h4>
+      <table className="w-full text-xs">
+        <tbody className="font-mono">
+          {(row.trace || []).map((t) => (
+            <tr key={t.trace_id} style={{ borderBottom: "1px solid #DBD8CB" }}>
+              <td className="py-1 w-32" style={{ color: "#1C2B2E" }}>{t.event}</td>
+              <td className="py-1 w-24" style={{ color: "#5C6660" }}>{t.actor}</td>
+              <td className="py-1" style={{ color: "#5C6660" }}>
+                {t.detail ? JSON.stringify(t.detail).slice(0, 92) : ""}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SecretaryModule() {
+  const [data, setData] = useState(null);
+  const [corridor, setCorridor] = useState("all");
+  const [selected, setSelected] = useState(null);
+  const [chain, setChain] = useState(null);
+
+  useEffect(() => {
+    Promise.all([apiGet("/ingest/hs/registry", null), apiGet("/ingest/hs/trace/verify", null)])
+      .then(([reg, c]) => { setData(reg); setChain(c); });
+  }, []);
+
+  if (!data) {
+    return <div className="flex items-center justify-center h-32"><span className="text-sm font-mono" style={{ color: "#5C6660" }}>Loading register…</span></div>;
+  }
+
+  const entries = (data.entries || []).filter((e) => corridor === "all" || e.corridor === corridor);
+
+  return (
+    <Section title="House Secretary" subtitle="Every document that entered or left, with its immutable ID, custodian and trace">
+      <div className="flex gap-6 items-center mb-6 text-sm">
+        {["all", "in", "out", "internal"].map((c) => (
+          <button
+            key={c}
+            onClick={() => { setCorridor(c); setSelected(null); }}
+            className="px-3 py-1 rounded text-sm"
+            style={{
+              color: corridor === c ? "#F2F0E7" : "#1C2B2E",
+              backgroundColor: corridor === c ? "#1C2B2E" : "#F2F0E7",
+              border: "1px solid #C9C6B8",
+            }}
+          >
+            {c}
+          </button>
+        ))}
+        <span className="ml-auto font-mono text-xs" style={{ color: chain && chain.ok ? "#2E4A3A" : "#7A2E2E" }}>
+          trace chain {chain && chain.ok ? `intact (${chain.count})` : "BROKEN"}
+        </span>
+      </div>
+
+      <p className="text-xs mb-4" style={{ color: "#5C6660" }}>
+        places: {(data.places || []).map((p) => p.place_code).join(" · ")}
+      </p>
+
+      {entries.length === 0 ? (
+        <p className="text-sm" style={{ color: "#5C6660" }}>Nothing in the register yet.</p>
+      ) : (
+        <table className="w-full text-sm mb-6">
+          <thead>
+            <tr className="text-xs" style={{ color: "#5C6660", borderBottom: "1px solid #C9C6B8" }}>
+              <th className="text-left py-2 font-normal">ID</th>
+              <th className="text-left py-2 font-normal">subject</th>
+              <th className="text-left py-2 font-normal">state</th>
+              <th className="text-left py-2 font-normal">held by</th>
+              <th className="text-left py-2 font-normal">tagged</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((e) => (
+              <tr
+                key={e.hs_id}
+                onClick={() => setSelected(e.hs_id === selected ? null : e.hs_id)}
+                className="cursor-pointer"
+                style={{ borderBottom: "1px solid #DBD8CB", backgroundColor: e.hs_id === selected ? "#F2F0E7" : "transparent" }}
+              >
+                <td className="py-2 font-mono text-xs" style={{ color: "#1C2B2E" }}>{e.hs_id}</td>
+                <td className="py-2" style={{ color: "#1C2B2E" }}>{(e.subject || e.counterparty_name || "—").slice(0, 40)}</td>
+                <td className="py-2 text-xs" style={{ color: HS_STATE[e.state] || "#5C6660" }}>{e.state}</td>
+                <td className="py-2 text-xs" style={{ color: "#5C6660" }}>{e.assignee || "—"}</td>
+                <td className="py-2 font-mono text-xs" style={{ color: "#8A6D3B" }}>
+                  {e.tags && e.tags.xdoc ? e.tags.xdoc : "untagged"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {selected && <SecretaryDetail hsId={selected} />}
+    </Section>
+  );
+}
+
 function MainPlatform() {
   const [module, setModule] = useState("ledger");
   const [overdueCount, setOverdueCount] = useState(FOLLOWUPS.filter((f) => f.overdue).length);
@@ -2078,6 +2235,7 @@ function MainPlatform() {
     { id: "whstructure", label: "Warehouse Structure" },
     { id: "documents", label: "Documents" },
     { id: "ingest", label: "Ingest" },
+    { id: "secretary", label: "Secretary" },
     { id: "xdocs", label: "Xdocs & Registry" },
     { id: "bom", label: "BOM" },
     { id: "pending", label: "Pending" },
@@ -2147,6 +2305,7 @@ function MainPlatform() {
           {module === "whstructure" && <WarehouseStructureModule />}
           {module === "documents" && <DocumentsModule />}
           {module === "ingest" && <IngestModule />}
+          {module === "secretary" && <SecretaryModule />}
           {module === "xdocs" && <XdocsModule />}
           {module === "bom" && <BomModule />}
           {module === "pending" && <PendingModule />}

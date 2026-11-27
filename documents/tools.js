@@ -27,6 +27,7 @@ const statements = require("./statements");
 const registers = require("./registers");
 const retention = require("./retention");
 const auditfile = require("./auditfile");
+const houseSecretary = require("./house_secretary");
 
 const TOOL_NAMES = [
   "ingest_document",
@@ -42,6 +43,8 @@ const TOOL_NAMES = [
   "render_financial_statement",
   "render_register",
   "close_period",
+  "hs_lookup",
+  "hs_status",
   "export_audit_file",
   "get_retention_status",
 ];
@@ -403,6 +406,57 @@ async function run(name, args = {}, persona = { name: "pat" }) {
             posting_period: (args.period_end || "").slice(0, 7) || null,
           },
           note: "Derived, not typed. A statutory basis with open_gaps will be refused — that is the point of the coverage map.",
+        };
+      }
+
+      case "hs_lookup": {
+        if (args.hs_id) {
+          const row = houseSecretary.get(args.hs_id);
+          if (!row) return err("NOT_FOUND", `No register entry ${args.hs_id}`);
+          return { success: true, ...row, trace: houseSecretary.trace(row.hs_id) };
+        }
+        const entries = houseSecretary.list({
+          corridor: args.corridor || null,
+          state: args.state || null,
+          assignee: args.assignee || null,
+          limit: Number(args.limit) || 25,
+        });
+        return {
+          success: true,
+          places: houseSecretary.places(),
+          count: entries.length,
+          entries: entries.map((r) => ({
+            hs_id: r.hs_id,
+            corridor: r.corridor,
+            from_code: r.from_code,
+            to_code: r.to_code,
+            subject: r.subject,
+            state: r.state,
+            assignee: r.assignee,
+            xdoc: r.tags.xdoc || null,
+            place: r.place_code,
+            document_id: r.document_id,
+            created_at: r.created_at,
+          })),
+          note: "IDs are immutable. The Xdoc is a tag applied after ingest, never a rewrite of the ID.",
+        };
+      }
+
+      case "hs_status": {
+        const row = houseSecretary.get(args.hs_id);
+        if (!row) return err("NOT_FOUND", `No register entry ${args.hs_id}`);
+        return {
+          success: true,
+          hs_id: row.hs_id,
+          corridor: row.corridor,
+          state: row.state,
+          assignee: row.assignee,
+          place: row.place_code,
+          tags: row.tags,
+          xdoc_ref: row.xdoc_ref,
+          workflow_instance_id: row.workflow_instance_id,
+          deliveries: row.deliveries.map((d) => ({ recipient: d.recipient, at: d.delivered_at, copy_sha256: d.copy_sha256 })),
+          trace: houseSecretary.trace(row.hs_id).map((t) => ({ event: t.event, actor: t.actor, at: t.created_at, detail: t.detail })),
         };
       }
 

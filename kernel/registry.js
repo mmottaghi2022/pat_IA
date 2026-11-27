@@ -148,6 +148,26 @@ const TOOLS = [
     },
   },
   {
+    name: "hs_lookup",
+    description: "Look up the house secretary register: every document that entered or left, with its immutable ID, custodian, state, tags and trace. Read-only — filing, forwarding and delivery happen on the secretary's own surface, not through Pat.",
+    mode: "read", scope: "*", category: "secretary",
+    required: [],
+    properties: {
+      hs_id: { type: "string", description: "One register entry, e.g. IN-ACME-CEO-20260304-001-7F" },
+      corridor: { type: "string", enum: ["in", "out", "internal"], description: "Filter by corridor" },
+      state: { type: "string", description: "Filter by state (stored, forwarded, held, linked, closed, …)" },
+      assignee: { type: "string", description: "Filter by who holds it" },
+      limit: { type: "number", description: "Max entries (default 25)" },
+    },
+  },
+  {
+    name: "hs_status",
+    description: "Where a document is now and what happened to it: state, assignee, open workflow, deliveries and the hash-chained trace.",
+    mode: "read", scope: "*", category: "secretary",
+    required: ["hs_id"],
+    properties: { hs_id: { type: "string", description: "Register ID" } },
+  },
+  {
     name: "render_register",
     description: "Build a Layer-2 register from its population: VAT.SALES / VAT.PURCHASE (per-line output or input VAT, reconciled to the GL movement) or AR.AGING / AP.AGING (balances by aging bucket, reconciled to the control account). Derived, posts nothing, never plugs a difference.",
     mode: "read", scope: "*", category: "document",

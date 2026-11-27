@@ -29,6 +29,7 @@ const store = require("./store");
 const registry = require("./registry");
 const xdocs = require("./xdocs");
 const retention = require("./retention");
+const hs = require("./house_secretary");
 const { FAMILIES } = require("./xdocs");
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -73,6 +74,11 @@ function send(res, result, status = 200) {
 function handleError(res, err) {
   if (err instanceof intake.IntakeError) {
     return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+  // Module-level validation errors (unknown place, incomplete outgoing, …) carry
+  // their own 4xx status; collapsing them into a 500 hides a caller mistake.
+  if (err && err.status && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ error: err.message, code: err.code || "BAD_REQUEST", ...(err.fields ? { fields: err.fields } : {}) });
   }
   console.error("[documents] route error:", err.message);
   return res.status(500).json({ error: err.message, code: "INTERNAL" });
@@ -139,6 +145,134 @@ function createRouter() {
     try {
       const layer = req.query.layer ? Number(req.query.layer) : null;
       return send(res, layer ? registry.dependencies(layer) : registry.coverage());
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  // --- house secretary: the front office ---------------------------------
+  router.get("/hs/registry", (req, res) => {
+    try {
+      return send(res, {
+        places: hs.places(),
+        entries: hs.list({
+          corridor: req.query.corridor || null,
+          state: req.query.state || null,
+          assignee: req.query.assignee || null,
+          limit: req.query.limit,
+        }),
+      });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/hs/trace/verify", (_req, res) => send(res, hs.verifyChain()));
+
+  router.get("/hs/:hsId", (req, res) => {
+    const row = hs.get(req.params.hsId);
+    if (!row) return res.status(404).json({ error: "register entry not found", code: "NOT_FOUND" });
+    return send(res, { ...row, trace: hs.trace(row.hs_id) });
+  });
+
+  router.post("/hs/in", rawMultipart, rawBinary, async (req, res) => {
+    try {
+      let buffer, filename, mime, fields = {};
+      if (req.is("multipart/form-data")) {
+        const parsed = intake.parseMultipart(req.body, req.get("content-type"));
+        buffer = parsed.buffer; filename = parsed.filename; mime = parsed.mime; fields = parsed.fields;
+      } else {
+        buffer = req.body;
+        filename = req.get("x-filename");
+        mime = (req.get("content-type") || "").split(";")[0];
+        if (!filename) throw new intake.IntakeError("FILENAME_REQUIRED", 'Send "X-Filename" or multipart/form-data');
+      }
+      const result = await hs.receive({
+        buffer, filename, mime,
+        from: req.get("x-from") || fields.from || undefined,
+        to: req.get("x-to") || fields.to || "PAT",
+        partyName: req.get("x-from") || fields.from || null,
+        subject: req.get("x-subject") || fields.subject || undefined,
+        place: req.get("x-place") || fields.place || undefined,
+        uploadedBy: req.get("x-uploaded-by") || fields.uploaded_by || "api",
+      });
+      return send(res, result, 201);
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.post("/hs/out", (req, res) => {
+    try {
+      const result = hs.registerOutgoing({
+        department: req.body?.department,
+        person: req.body?.person,
+        subject: req.body?.subject,
+        place: req.body?.place,
+        documentId: req.body?.document_id || null,
+        to: req.body?.to || "EXTERNAL",
+        checksumValue: req.body?.checksum || null,
+      });
+      return send(res, result, 201);
+    } catch (err) {
+      if (err.code === "OUTGOING_INCOMPLETE") return res.status(400).json({ error: err.message, code: err.code, fields: err.fields });
+      return handleError(res, err);
+    }
+  });
+
+  router.post("/hs/:hsId/forward", (req, res) => {
+    try {
+      return send(res, hs.forward(req.params.hsId, {
+        to: req.body?.to,
+        reason: req.body?.reason,
+        actor: req.body?.actor || "api",
+        ruleId: req.body?.rule_id || null,
+        ruleVersion: req.body?.rule_version || null,
+      }));
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.post("/hs/:hsId/hold", (req, res) => {
+    try {
+      return send(res, hs.hold(req.params.hsId, { reason: req.body?.reason, actor: req.body?.actor || "api" }));
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.post("/hs/:hsId/link", (req, res) => {
+    try {
+      return send(res, hs.linkXdoc(req.params.hsId, {
+        xdocType: req.body?.xdoc_type,
+        xdocNumber: req.body?.xdoc_number || null,
+        actor: req.body?.actor || "api",
+      }));
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.post("/hs/:hsId/deliver", (req, res) => {
+    try {
+      return send(res, hs.deliver(req.params.hsId, {
+        recipient: req.body?.recipient,
+        xdocPayload: req.body?.xdoc_payload || null,
+        actor: req.body?.actor || "api",
+      }), 201);
+    } catch (err) {
+      const status = err.code === "NO_DOCUMENT" ? 409 : err.code === "CHECKSUM_MISMATCH" ? 409 : 500;
+      return res.status(status).json({ error: err.message, code: err.code || "ERROR" });
+    }
+  });
+
+  router.post("/hs/:hsId/close", (req, res) => {
+    try {
+      return send(res, hs.closeOnWorkflow(req.params.hsId, {
+        instanceId: req.body?.workflow_instance_id,
+        actor: req.body?.actor || "api",
+      }));
     } catch (err) {
       return handleError(res, err);
     }

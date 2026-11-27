@@ -20,6 +20,7 @@ const registers = require("./registers");
 const retention = require("./retention");
 const auditfile = require("./auditfile");
 const resolve = require("./resolve");
+const houseSecretary = require("./house_secretary");
 const audit = require("./audit");
 const pipeline = require("./pipeline");
 const tools = require("./tools");
@@ -58,6 +59,14 @@ function setup({ pat, pool = null, migrate = true, watch = true } = {}) {
     console.error("[documents] recovery failed:", err.message);
   }
 
+  // House secretary: places + the default custody workflow.
+  let hsSeed = { places: 0, workflows: 0 };
+  try {
+    hsSeed = houseSecretary.seed(pat);
+  } catch (err) {
+    console.error("[documents] house secretary seed failed:", err.message);
+  }
+
   // Retention policies (Layer 6 defaults from the registry's §6 column).
   try {
     retention.seed(pat);
@@ -80,7 +89,7 @@ function setup({ pat, pool = null, migrate = true, watch = true } = {}) {
       console.error("[documents] intake watcher disabled:", err.message);
     }
   }
-  return { ...migrations, recovery, xdocs: xdocSeed, registry: registrySeed };
+  return { ...migrations, recovery, xdocs: xdocSeed, registry: registrySeed, houseSecretary: hsSeed };
 }
 
 module.exports = {
@@ -102,6 +111,7 @@ module.exports = {
   retention,
   auditfile,
   resolve,
+  houseSecretary,
   audit,
   pipeline,
   tools,
