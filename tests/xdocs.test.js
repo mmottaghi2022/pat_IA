@@ -41,18 +41,18 @@ xdocs.seed(pat);
 test("the system defaults install idempotently", () => {
   const again = xdocs.seed(pat);
   assert.equal(again.created, 0);
-  assert.ok(again.updated >= 53);
-  assert.equal(xdocs.list().length, 53);
+  assert.ok(again.updated >= 57);
+  assert.equal(xdocs.list().length, 57);
 });
 
 test("all four families are present, with Adoc proving transactions", () => {
   const types = xdocs.list();
   const byFamily = (f) => types.filter((t) => t.family === f);
-  assert.equal(byFamily("accounting").length, 23);
+  assert.equal(byFamily("accounting").length, 25);
   assert.equal(byFamily("warehouse").length, 6);
   assert.equal(byFamily("operations").length, 3);
   assert.equal(byFamily("tax").length, 12, "the taxdoc family (registry part 10)");
-  assert.equal(byFamily("reporting").length, 9, "5 statements (M5) + 4 registers (L2)");
+  assert.equal(byFamily("reporting").length, 11, "5 statements + 6 registers");
   // Only Adoc claims to prove a transaction.
   for (const t of byFamily("accounting")) assert.equal(t.proves_transaction, 1, t.type_code);
   for (const t of [...byFamily("warehouse"), ...byFamily("operations"), ...byFamily("tax"), ...byFamily("reporting")]) {
@@ -771,4 +771,95 @@ test("wht on a payment reclassifies the withheld tax to its liability", () => {
   const r = xdocs.validate("ADOC.WHT", M3_CASES["ADOC.WHT"]);
   assert.deepEqual(r.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 2420", "debit 2000"]);
   assert.equal(r.next_move.type, "TAXDOC.WHT.DECLARATION");
+});
+
+
+// ===========================================================================
+// The last Layer-2 gaps and the provision documents (BE-05, BE-15, GL-10, GL-11)
+// ===========================================================================
+const VAT_LINE = (over = {}) => ({
+  reference: "CN-1", original_invoice_ref: "AR-INV-1", tax_point_date: "2026-03-20",
+  customer: "Northwind Co", vat_category_code: "S", rate: "20.00",
+  base_amount: "100.00", tax_amount: "20.00", ...over,
+});
+
+test("the sales returns register refuses a credit note that names no invoice", () => {
+  const base = {
+    ...ENV, entity: "Pat Industries", vat_id: "IE1",
+    lines: [VAT_LINE()], totals: { base_amount: "100.00", tax_amount: "20.00" },
+    gl_tax_account_code: "2300", gl_tax_movement: "20.00",
+  };
+  assert.equal(xdocs.validate("REG.SALES.RETURNS", base).ok, true);
+
+  const orphan = xdocs.validate("REG.SALES.RETURNS", { ...base, lines: [VAT_LINE({ original_invoice_ref: undefined })] });
+  assert.equal(orphan.ok, false);
+  assert.ok(orphan.failures.some((f) => f.code === "RETURNS_WITHOUT_ORIGINAL"), JSON.stringify(orphan.failures));
+});
+
+test("the tax register ties current tax to taxable profit and the ETR to the total", () => {
+  const base = {
+    ...ENV, entity: "Pat Industries", jurisdiction: "IE",
+    profit_before_tax: "10000.00", taxable_profit: "9000.00", statutory_rate: "12.50",
+    current_tax_expense: "1125.00", deferred_tax_expense: "100.00", total_tax_expense: "1225.00",
+    effective_tax_rate: "12.25",
+  };
+  const ok = xdocs.validate("REG.TAX", base);
+  assert.equal(ok.ok, true, JSON.stringify(ok.failures));
+
+  const badCurrent = xdocs.validate("REG.TAX", { ...base, current_tax_expense: "1000.00", total_tax_expense: "1100.00" });
+  assert.ok(badCurrent.failures.some((f) => f.code === "CURRENT_TAX_MISMATCH"), JSON.stringify(badCurrent.failures));
+
+  const badTotal = xdocs.validate("REG.TAX", { ...base, total_tax_expense: "1200.00" });
+  assert.ok(badTotal.failures.some((f) => f.code === "TOTAL_TAX_MISMATCH"), JSON.stringify(badTotal.failures));
+
+  const badEtr = xdocs.validate("REG.TAX", { ...base, effective_tax_rate: "15.00" });
+  assert.ok(badEtr.failures.some((f) => f.code === "ETR_MISMATCH"), JSON.stringify(badEtr.failures));
+});
+
+test("a loss year does not get a meaningless ETR assertion", () => {
+  const r = xdocs.validate("REG.TAX", {
+    ...ENV, entity: "Pat", jurisdiction: "IE",
+    profit_before_tax: "-5000.00", taxable_profit: "0.00", statutory_rate: "12.50",
+    current_tax_expense: "0.00", deferred_tax_expense: "0.00", total_tax_expense: "0.00",
+    effective_tax_rate: "0.00",
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.failures));
+});
+
+test("the ECL allowance must roll from opening to closing", () => {
+  const base = {
+    ...ENV, tax_point_date: undefined, as_of_date: "2026-03-31", method: "simplified_matrix",
+    receivables_total: "100000.00", allowance_opening: "1000.00", direction: "charge",
+    amount: "250.00", allowance_closing: "1250.00",
+  };
+  const charge = xdocs.validate("ADOC.ECL.PROVISION", base);
+  assert.equal(charge.ok, true, JSON.stringify(charge.failures));
+  assert.deepEqual(charge.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 1130", "debit 6400"]);
+
+  const release = xdocs.validate("ADOC.ECL.PROVISION", { ...base, direction: "release", allowance_closing: "750.00" });
+  assert.equal(release.ok, true, JSON.stringify(release.failures));
+  assert.deepEqual(release.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 6400", "debit 1130"]);
+
+  const broken = xdocs.validate("ADOC.ECL.PROVISION", { ...base, allowance_closing: "9000.00" });
+  assert.equal(broken.ok, false);
+  assert.ok(broken.failures.some((f) => f.code === "ECL_ALLOWANCE_DOES_NOT_ROLL"));
+});
+
+test("a provision must roll forward, and utilisation pays cash not the P&L", () => {
+  const base = {
+    ...ENV, tax_point_date: undefined, provision_type: "warranty",
+    opening_balance: "5000.00", charge_for_period: "1200.00", unwinding_of_discount: "50.00",
+    utilised: "800.00", released: "100.00", closing_balance: "5350.00", due_within_12_months: "2000.00",
+  };
+  const ok = xdocs.validate("ADOC.PROVISION", base);
+  assert.equal(ok.ok, true, JSON.stringify(ok.failures));
+  const accounts = ok.legs.map((l) => `${l.side} ${l.account_code}`);
+  assert.ok(accounts.includes("debit 2450"), "utilisation reduces the liability");
+  assert.ok(accounts.includes("credit 1002"), "utilisation settles in cash, it does not hit the P&L again");
+
+  const broken = xdocs.validate("ADOC.PROVISION", { ...base, closing_balance: "9999.00" });
+  assert.equal(broken.ok, false);
+  const f = broken.failures.find((x) => x.code === "PROVISION_DOES_NOT_ROLL");
+  assert.ok(f, JSON.stringify(broken.failures));
+  assert.match(f.message, /opening 5000\.00 \+ charge 1200\.00/);
 });

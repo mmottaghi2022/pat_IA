@@ -43,6 +43,8 @@ const NON_SUPPLY_DOCUMENTS = new Set([
   "ADOC.LEASE.RECOGNITION",
   "ADOC.WHT",
   "ADOC.STOCK.VALUATION",
+  "ADOC.ECL.PROVISION",
+  "ADOC.PROVISION",
 ]);
 
 const FAMILY_ENVELOPE = {
@@ -401,6 +403,72 @@ const TYPE_RULES = {
 
   "REG.AR.AGING"(data, add) {
     agingRegister(data, add);
+  },
+
+  "REG.SALES.RETURNS"(data, add) {
+    vatRegister(data, add);
+    // A return must say what it returns. Without the original the credit note is
+    // an assertion, and netting it against sales is unfalsifiable.
+    const lines = Array.isArray(data.lines) ? data.lines : [];
+    const orphans = lines.filter((l) => !l || !l.original_invoice_ref).length;
+    if (orphans) add("RETURNS_WITHOUT_ORIGINAL", `${orphans} credit note line(s) do not name the invoice they return (Art 219)`);
+  },
+
+  "REG.TAX"(data, add) {
+    const profit = scaled(data.profit_before_tax);
+    const taxable = scaled(data.taxable_profit);
+    const rate = scaled(data.statutory_rate);
+    const current = scaled(data.current_tax_expense);
+    const deferred = scaled(data.deferred_tax_expense) ?? 0n;
+    const total = scaled(data.total_tax_expense);
+    const etr = scaled(data.effective_tax_rate);
+
+    // current tax must be the taxable profit at the statutory rate (basis points)
+    if (taxable != null && rate != null && current != null) {
+      const expected = (taxable * rate + 5000n) / 10000n;
+      if (expected !== current) {
+        add("CURRENT_TAX_MISMATCH", `taxable profit ${fromMinor(taxable)} x ${data.statutory_rate}% = ${fromMinor(expected)} != current tax ${fromMinor(current)}`);
+      }
+    }
+    if (current != null && total != null && current + deferred !== total) {
+      add("TOTAL_TAX_MISMATCH", `current ${fromMinor(current)} + deferred ${fromMinor(deferred)} != total ${fromMinor(total)}`);
+    }
+    // ETR = total tax / profit before tax. A zero or negative PBT is a loss year:
+    // the ratio is meaningless, so it is not asserted.
+    if (profit != null && profit > 0n && total != null && etr != null) {
+      const computed = (total * 10000n + profit / 2n) / profit;
+      if (computed !== etr) {
+        add("ETR_MISMATCH", `total tax ${fromMinor(total)} / profit ${fromMinor(profit)} = ${fromMinor(computed)}% != stated effective rate ${data.effective_tax_rate}%`);
+      }
+    }
+  },
+
+  "ADOC.ECL.PROVISION"(data, add) {
+    const opening = scaled(data.allowance_opening);
+    const amount = scaled(data.amount) ?? 0n;
+    const closing = scaled(data.allowance_closing);
+    if (opening == null || closing == null) return;
+    const expected = data.direction === "release" ? opening - amount : opening + amount;
+    if (expected !== closing) {
+      add("ECL_ALLOWANCE_DOES_NOT_ROLL", `opening ${fromMinor(opening)} ${data.direction === "release" ? "-" : "+"} ${fromMinor(amount)} != closing ${fromMinor(closing)}`);
+    }
+  },
+
+  "ADOC.PROVISION"(data, add) {
+    const opening = scaled(data.opening_balance);
+    const closing = scaled(data.closing_balance);
+    const charge = scaled(data.charge_for_period) ?? 0n;
+    const unwind = scaled(data.unwinding_of_discount) ?? 0n;
+    const used = scaled(data.utilised) ?? 0n;
+    const released = scaled(data.released) ?? 0n;
+    if (opening == null || closing == null) return;
+    const expected = opening + charge + unwind - used - released;
+    if (expected !== closing) {
+      add(
+        "PROVISION_DOES_NOT_ROLL",
+        `opening ${fromMinor(opening)} + charge ${fromMinor(charge)} + unwind ${fromMinor(unwind)} - utilised ${fromMinor(used)} - released ${fromMinor(released)} != closing ${fromMinor(closing)}`
+      );
+    }
   },
 
   "REG.AP.AGING"(data, add) {

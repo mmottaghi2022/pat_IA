@@ -68,6 +68,10 @@ const ACCOUNT_CODES = {
   "6200": "Salaries & Wages",
   "6300": "Interest Expense — Leases",
   "7200": "Disposal Gain / (Loss)",
+  "1130": "Allowance for Expected Credit Losses",
+  "2450": "Provisions (warranty / restructuring)",
+  "6400": "Impairment Loss — Trade Receivables",
+  "6500": "Warranty & Restructuring Expense",
 };
 
 const CATALOG_VERSION = 1;
@@ -1485,6 +1489,114 @@ const CATALOG = [
       { field: "control_balance", data_type: "decimal", required: 1 },
     ],
     legs: [],
+  }),
+
+  // ==========================================================================
+  // The last Layer-2 gaps and the two provision documents. A balance sheet is a
+  // claim about provisions, so without GL-10 and GL-11 the statements M5 renders
+  // are arithmetically right and evidentially thin.
+  // ==========================================================================
+  TYPE({
+    type_code: "REG.SALES.RETURNS",
+    family: "reporting",
+    proves_transaction: 0,
+    short_name: "Sales returns register",
+    purpose: "Per-line listing of credit notes issued in the period. Every line must name the invoice it returns, so returns cannot be netted away invisibly.",
+    numbering: "SR-{YYYY}-{MM}",
+    requires_ledger: 0,
+    approval_gate: "accounting",
+    standard_ref: "VAT Dir. Art 90, 219; Dir. 2013/34 Art 6 (registry BE-05)",
+    fields: [
+      { field: "entity", data_type: "string", required: 1 },
+      { field: "vat_id", data_type: "string", required: 1 },
+      { field: "lines", data_type: "array", required: 1, notes: "[{credit_note_ref, original_invoice_ref, tax_point_date, customer, vat_category_code, rate, base_amount, tax_amount}]" },
+      { field: "totals", data_type: "object", required: 1 },
+      { field: "gl_tax_account_code", data_type: "string", required: 1, notes: "2300 — a credit note reduces output tax" },
+      { field: "gl_tax_movement", data_type: "decimal", required: 1 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "REG.TAX",
+    family: "reporting",
+    proves_transaction: 0,
+    short_name: "Tax register (current + deferred computation)",
+    purpose: "The bridge from accounting profit to taxable profit and the tax expense: permanent and temporary differences, current and deferred tax. Records the computation; it does not compute it.",
+    numbering: "TAXREG-{YYYY}",
+    requires_ledger: 0,
+    approval_gate: "accounting",
+    standard_ref: "IAS 12.80-81; ASC 740-10-50 (registry BE-15, GL-15)",
+    fields: [
+      { field: "entity", data_type: "string", required: 1 },
+      { field: "jurisdiction", data_type: "string", required: 1 },
+      { field: "profit_before_tax", data_type: "decimal", required: 1 },
+      { field: "taxable_profit", data_type: "decimal", required: 1 },
+      { field: "statutory_rate", data_type: "decimal", required: 1, notes: "Percent, e.g. 21.00" },
+      { field: "current_tax_expense", data_type: "decimal", required: 1 },
+      { field: "deferred_tax_expense", data_type: "decimal", required: 1, notes: "Signed: a deferred tax asset is negative" },
+      { field: "total_tax_expense", data_type: "decimal", required: 1 },
+      { field: "effective_tax_rate", data_type: "decimal", required: 1, notes: "total_tax_expense / profit_before_tax, percent" },
+      { field: "temporary_differences", data_type: "array", required: 0, notes: "[{description, carrying_amount, tax_base, temporary_difference, deferred_tax}]" },
+      { field: "permanent_differences", data_type: "array", required: 0 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "ADOC.ECL.PROVISION",
+    family: "accounting",
+    short_name: "Expected credit loss provision",
+    purpose: "Moves the allowance for expected credit losses: a charge to the P&L against the contra-asset, or a release of it.",
+    numbering: "ECL-{YYYY}-{MM}",
+    approval_gate: "accounting",
+    standard_ref: "IFRS 9.35A-35N; ASC 326-20-50 (registry GL-10)",
+    fields: [
+      { field: "as_of_date", data_type: "date", required: 1 },
+      { field: "method", data_type: "enum", required: 1, enum_values: ["simplified_matrix", "general_3stage"] },
+      { field: "receivables_total", data_type: "decimal", required: 1, notes: "The population the allowance is measured against" },
+      { field: "allowance_opening", data_type: "decimal", required: 1 },
+      { field: "direction", data_type: "enum", required: 1, enum_values: ["charge", "release"] },
+      { field: "amount", data_type: "decimal", required: 1, notes: "Absolute movement; direction decides the side" },
+      { field: "allowance_closing", data_type: "decimal", required: 1 },
+      { field: "aging_register_ref", data_type: "string", required: 0, notes: "The REG.AR.AGING this was computed from" },
+    ],
+    legs: [
+      { leg_no: 1, side: "debit", account_code: "6400", amount_expr: "amount", condition: "direction=charge" },
+      { leg_no: 2, side: "credit", account_code: "1130", amount_expr: "amount", condition: "direction=charge" },
+      { leg_no: 3, side: "debit", account_code: "1130", amount_expr: "amount", condition: "direction=release" },
+      { leg_no: 4, side: "credit", account_code: "6400", amount_expr: "amount", condition: "direction=release" },
+    ],
+  }),
+
+  TYPE({
+    type_code: "ADOC.PROVISION",
+    family: "accounting",
+    short_name: "Provision movement",
+    purpose: "Moves a provision for one period: the charge recognised, the amount utilised against it, the amount released because it is no longer probable, and the unwinding of the discount.",
+    numbering: "PROV-{YYYY}-{MM}",
+    approval_gate: "accounting",
+    standard_ref: "IAS 37.84-92; ASC 450-20-50 (registry GL-11)",
+    fields: [
+      { field: "provision_type", data_type: "enum", required: 1, enum_values: ["warranty", "restructuring", "legal", "environmental", "other"] },
+      { field: "opening_balance", data_type: "decimal", required: 1 },
+      { field: "charge_for_period", data_type: "decimal", required: 1, notes: "New provisions recognised" },
+      { field: "unwinding_of_discount", data_type: "decimal", required: 0, notes: "IAS 37.60 — the passage of time" },
+      { field: "utilised", data_type: "decimal", required: 0, notes: "Amounts charged against the provision" },
+      { field: "released", data_type: "decimal", required: 0, notes: "Amounts no longer expected to be paid" },
+      { field: "closing_balance", data_type: "decimal", required: 1 },
+      { field: "due_within_12_months", data_type: "decimal", required: 0, notes: "IAS 1.60 current/non-current split" },
+    ],
+    legs: [
+      { leg_no: 1, side: "debit", account_code: "6500", amount_expr: "charge_for_period", condition: "charge_for_period>0" },
+      { leg_no: 2, side: "credit", account_code: "2450", amount_expr: "charge_for_period", condition: "charge_for_period>0" },
+      { leg_no: 3, side: "debit", account_code: "6500", amount_expr: "unwinding_of_discount", condition: "unwinding_of_discount>0" },
+      { leg_no: 4, side: "credit", account_code: "2450", amount_expr: "unwinding_of_discount", condition: "unwinding_of_discount>0" },
+      { leg_no: 5, side: "debit", account_code: "2450", amount_expr: "utilised", condition: "utilised>0" },
+      { leg_no: 6, side: "credit", account_code: "1002", amount_expr: "utilised", condition: "utilised>0" },
+      { leg_no: 7, side: "debit", account_code: "2450", amount_expr: "released", condition: "released>0" },
+      { leg_no: 8, side: "credit", account_code: "6500", amount_expr: "released", condition: "released>0" },
+    ],
   }),
 ];
 

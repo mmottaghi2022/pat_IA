@@ -42,7 +42,13 @@ INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VA
   ('2440', 'Social Security Payable',              4, 'liability', 'credit'),
   ('6200', 'Salaries & Wages',                     4, 'expense',   'debit'),
   ('6300', 'Interest Expense — Leases',            4, 'expense',   'debit'),
-  ('7200', 'Disposal Gain / (Loss)',               4, 'other',     'credit')
+  ('7200', 'Disposal Gain / (Loss)',               4, 'other',     'credit'),
+  -- Added with the provision documents (GL-10, GL-11). Contra-asset for ECL,
+  -- liability for provisions, and the two expense accounts they charge to.
+  ('1130', 'Allowance for Expected Credit Losses', 4, 'asset',     'credit'),
+  ('2450', 'Provisions (warranty / restructuring)', 4, 'liability', 'credit'),
+  ('6400', 'Impairment Loss — Trade Receivables',  4, 'expense',   'debit'),
+  ('6500', 'Warranty & Restructuring Expense',     4, 'expense',   'debit')
   ('3000', 'Retained Earnings',                   4, 'equity',    'credit'),
   ('3900', 'Revaluation Reserve',                 4, 'equity',    'credit'),
   ('4000', 'Product Sales',                       4, 'revenue',   'credit'),

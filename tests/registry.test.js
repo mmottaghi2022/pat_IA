@@ -118,7 +118,7 @@ test("coverage totals add up and the weighted score is sane", () => {
 
 test("the headline gaps are the ones the registry calls blockers", () => {
   const gaps = registry.coverage().gaps.map((g) => g.registry_id);
-  for (const id of ["SD-09", "SD-28", "BE-05", "GL-09", "FS-06", "TX-US-01"]) {
+  for (const id of ["SD-09", "SD-28", "GL-09", "FS-06", "TX-US-01", "TX-EU-09"]) {
     assert.ok(gaps.includes(id), `${id} should be an open gap`);
   }
   // SD-22 stays partial on purpose: M2 added the Art 226 fields but the invoice

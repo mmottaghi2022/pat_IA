@@ -54,7 +54,7 @@ const M = {
   "BE-02": ["covered", ["REG.VAT.PURCHASE"], ""],
   "BE-03": ["not_applicable", [], "Cash book is a derived view over ledger.entries, not a stored document."],
   "BE-04": ["covered", ["ADOC.JRNL.ADJ"], ""],
-  "BE-05": ["missing", [], "Sales returns register: credit notes exist, the register does not."],
+  "BE-05": ["covered", ["REG.SALES.RETURNS"], ""],
   "BE-06": ["partial", ["WRDOC.GRN", "WRDOC.ISSUE", "WRDOC.PROD_RCV", "WRDOC.SHIP", "WRDOC.ADJUST"], "Every movement has a document; a movement register view does not exist yet."],
   "BE-07": ["partial", ["ADOC.FA.CAPITALISE", "ADOC.FA.DEPRECIATION", "ADOC.FA.DISPOSAL"], "Asset events exist; the register view does not."],
   "BE-08": ["covered", ["ADOC.PAY.ROLL"], ""],
@@ -64,7 +64,7 @@ const M = {
   "BE-12": ["partial", ["ADOC.REV.CONTRACT"], "Contract movements exist; the contract register does not."],
   "BE-13": ["partial", ["ADOC.LEASE.RECOGNITION", "ADOC.LEASE.PAYMENT"], "Lease events exist; the register does not."],
   "BE-14": ["covered", ["ADOC.FX.REVAL"], ""],
-  "BE-15": ["missing", [], "Tax register (current + deferred computation): no type."],
+  "BE-15": ["covered", ["REG.TAX"], ""],
 
   // --- Layer 3: ledger & control -----------------------------------------
   "GL-01": ["not_applicable", [], "The general ledger and chart of accounts ARE this system (ledger schema)."],
@@ -76,8 +76,8 @@ const M = {
   "GL-07": ["covered", ["ADOC.STOCK.VALUATION"], ""],
   "GL-08": ["covered", ["ADOC.FA.DEPRECIATION"], ""],
   "GL-09": ["missing", [], "Impairment test file: no type (IAS 36.126-133 disclosure depends on it)."],
-  "GL-10": ["missing", [], "ECL / bad-debt provision: no type."],
-  "GL-11": ["missing", [], "Provision / warranty / restructuring file: no type."],
+  "GL-10": ["covered", ["ADOC.ECL.PROVISION"], ""],
+  "GL-11": ["covered", ["ADOC.PROVISION"], ""],
   "GL-12": ["missing", [], "Consolidation worksheet: no type."],
   "GL-13": ["missing", [], "Closing checklist + journal approval matrix: no type."],
 

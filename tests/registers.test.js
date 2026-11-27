@@ -191,11 +191,11 @@ test("the render_register tool derives, validates and hands back a payload", asy
 });
 
 // --- coverage ---------------------------------------------------------------
-test("the four registers close the Layer-2 seam", () => {
+test("the registers close the Layer-2 seam completely", () => {
   const c = documents.registry.coverage();
-  assert.equal(c.byLayer[2].covered, 7, "BE-01, BE-02, BE-04, BE-08, BE-09, BE-10, BE-14");
-  assert.equal(c.byLayer[2].missing, 2, "BE-05 and BE-15 remain");
-  for (const id of ["BE-01", "BE-02", "BE-09", "BE-10"]) {
+  assert.equal(c.byLayer[2].covered, 9, "BE-01, BE-02, BE-04, BE-05, BE-08, BE-09, BE-10, BE-14, BE-15");
+  assert.equal(c.byLayer[2].missing, 0, "no Layer-2 document is missing any more");
+  for (const id of ["BE-01", "BE-02", "BE-05", "BE-09", "BE-10", "BE-15"]) {
     assert.equal(documents.registry.get(id).coverage, "covered", id);
   }
 });

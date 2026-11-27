@@ -329,3 +329,36 @@ Layer-2 registers · M6 retention. 205 tests, 0 failures.
 What remains is not milestone work but the registry's **35 missing documents** — each with a
 recorded reason, queryable via `get_accounting_registry`, and each needing a decision before
 it is built (several require new accounts, and a dead account is worse than a missing one).
+
+
+---
+
+## Post-milestone: BE-05, BE-15, GL-10, GL-11
+
+The last cheap gaps, plus the two provisions that make a balance sheet a claim rather than
+an arithmetic exercise.
+
+| Type | Registry | Posts | Rule |
+|---|---|---|---|
+`REG.SALES.RETURNS` | BE-05 sales returns register | no | `RETURNS_WITHOUT_ORIGINAL` — a credit note must name the invoice it returns (Art 219) |
+`REG.TAX` | BE-15 tax register (current + deferred) | no | `CURRENT_TAX_MISMATCH`, `TOTAL_TAX_MISMATCH`, `ETR_MISMATCH` |
+`ADOC.ECL.PROVISION` | GL-10 ECL | Dr 6400 / Cr 1130 (or reverse) | `ECL_ALLOWANCE_DOES_NOT_ROLL` |
+`ADOC.PROVISION` | GL-11 provisions | Dr 6500 / Cr 2450, utilisation Dr 2450 / Cr 1002 | `PROVISION_DOES_NOT_ROLL` |
+
+Four accounts added, each posted to by a type that exists: `1130` Allowance for Expected
+Credit Losses (contra-asset), `6400` Impairment Loss, `2450` Provisions, `6500` Warranty &
+Restructuring Expense.
+
+Two decisions worth recording:
+
+* **A loss year gets no ETR assertion.** `total_tax / profit_before_tax` is meaningless when
+  profit is zero or negative, so the check is skipped rather than failed — a validation rule
+  that fires on a legitimate loss year would be worse than no rule.
+* **Provision utilisation pays cash, it does not hit the P&L twice.** `utilised` posts
+  Dr 2450 / Cr 1002 rather than Dr 6500, which is the mistake that double-counts an expense
+  and leaves the provision untouched.
+
+**Layer 2 is now closed: 9 covered / 5 partial / 0 missing.**
+Coverage overall: **40 covered · 20 partial · 31 missing · 4 n/a · weighted 54.9%**.
+Layer 3: 7 covered / 1 partial / 3 missing (GL-09 impairment, GL-12 consolidation,
+GL-13 closing checklist).
