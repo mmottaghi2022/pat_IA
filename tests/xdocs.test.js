@@ -41,14 +41,14 @@ xdocs.seed(pat);
 test("the system defaults install idempotently", () => {
   const again = xdocs.seed(pat);
   assert.equal(again.created, 0);
-  assert.ok(again.updated >= 30);
-  assert.equal(xdocs.list().length, 30);
+  assert.ok(again.updated >= 44);
+  assert.equal(xdocs.list().length, 44);
 });
 
 test("all four families are present, with Adoc proving transactions", () => {
   const types = xdocs.list();
   const byFamily = (f) => types.filter((t) => t.family === f);
-  assert.equal(byFamily("accounting").length, 9);
+  assert.equal(byFamily("accounting").length, 23);
   assert.equal(byFamily("warehouse").length, 6);
   assert.equal(byFamily("operations").length, 3);
   assert.equal(byFamily("tax").length, 12, "the taxdoc family (registry part 10)");
@@ -57,6 +57,17 @@ test("all four families are present, with Adoc proving transactions", () => {
   for (const t of [...byFamily("warehouse"), ...byFamily("operations"), ...byFamily("tax")]) {
     assert.equal(t.proves_transaction, 0, t.type_code);
   }
+});
+
+test("ACCOUNT_CODES matches the chart of accounts exactly (both directions)", () => {
+  const seedCodes = new Set();
+  const re = /\(\s*'(\d{4})'\s*,/g;
+  const seed = fs.readFileSync(path.join(__dirname, "..", "seed.sql"), "utf8");
+  let m;
+  while ((m = re.exec(seed))) seedCodes.add(m[1]);
+  const allow = new Set(Object.keys(ACCOUNT_CODES));
+  assert.deepEqual([...seedCodes].filter((c) => !allow.has(c)), [], "a seed account is missing from ACCOUNT_CODES");
+  assert.deepEqual([...allow].filter((c) => !seedCodes.has(c)), [], "an allowlisted account does not exist in seed.sql");
 });
 
 test("every leg account exists in the chart of accounts (seed.sql)", () => {
@@ -87,7 +98,13 @@ test("every declared workflow resolves to a real skill", () => {
 });
 
 // --- Adoc: purchase invoice ------------------------------------------------
-const ENV = { tax_point_date: "2026-03-04", posting_period: "2026-03", doc_number: "DOC-2026-0001" };
+const ENV = {
+  doc_date: "2026-03-04",
+  currency: "USD",
+  tax_point_date: "2026-03-04",
+  posting_period: "2026-03",
+  doc_number: "DOC-2026-0001",
+};
 
 const invoicePayload = {
   ...ENV,
@@ -581,4 +598,169 @@ test("a sales invoice carries the Art 226 / ViDA category and buyer reference", 
   const required = xdocs.get("ADOC.SAL.INVOICE").fields.filter((f) => f.required).map((f) => f.field);
   assert.ok(required.includes("vat_category_code"));
   assert.ok(required.includes("buyer_reference"));
+});
+
+
+// ===========================================================================
+// M3 — the statutory types (payroll, fixed assets, IFRS 15/16, WHT,
+// intercompany, valuation, reconciliations) and their arithmetic rules
+// ===========================================================================
+const E3 = { ...ENV };
+
+const M3_CASES = {
+  "ADOC.PAY.ROLL": {
+    ...E3, gross_wages: "5000.00", employer_contributions: "800.00", income_tax_withheld: "900.00",
+    social_total: "700.00", net_pay: "4200.00", employee_count: 12, pay_date: "2026-03-28",
+  },
+  "ADOC.FA.CAPITALISE": {
+    ...E3, asset_id: "FA-1", description: "Forklift", cost: "12000.00",
+    capitalisation_date: "2026-03-01", settlement: "cash", useful_life_months: 60,
+  },
+  "ADOC.FA.DEPRECIATION": {
+    ...ENV, tax_point_date: undefined, asset_id: "FA-1", depreciation_amount: "200.00",
+    method: "straight_line", useful_life_months: 60, accumulated_after: "200.00",
+  },
+  "ADOC.FA.DISPOSAL": {
+    ...E3, asset_id: "FA-1", cost: "12000.00", accumulated_depreciation: "9000.00",
+    proceeds: "3500.00", result: "gain", result_amount: "500.00", settlement: "cash", disposal_date: "2026-03-20",
+  },
+  "ADOC.REV.CONTRACT": {
+    ...E3, contract_id: "C-1", performance_obligation: "delivery", scenario: "recognise",
+    amount: "1000.00", contract_balance_after: "4000.00",
+  },
+  "ADOC.LEASE.RECOGNITION": {
+    ...ENV, tax_point_date: undefined, lease_id: "L-1", commencement_date: "2026-03-01",
+    term_months: 36, rou_asset_value: "30000.00", lease_liability_value: "30000.00", discount_rate: "6.00",
+  },
+  "ADOC.LEASE.PAYMENT": {
+    ...E3, lease_id: "L-1", payment_amount: "1000.00", interest_component: "250.00",
+    principal_component: "750.00", payment_date: "2026-03-31",
+  },
+  "ADOC.WHT": {
+    ...ENV, tax_point_date: undefined, payee_name: "Acme Metals", tax_jurisdiction: "US",
+    regime: "domestic", gross_amount: "1000.00", wht_rate: "15.00", wht_amount: "150.00", payment_ref: "PAY-1",
+  },
+  "ADOC.INTERCO.INVOICE": {
+    ...E3, direction: "outgoing", counterparty_entity: "Pat EU", net_amount: "2000.00",
+    tax_amount: "400.00", gross_amount: "2400.00", interco_agreement_ref: "ICA-1",
+  },
+  "ADOC.STOCK.VALUATION": {
+    ...ENV, tax_point_date: undefined, item_id: "11111111-2222-3333-4444-555555555555", quantity: "10",
+    carrying_value: "1500.00", nrv_value: "1000.00", write_down_amount: "500.00",
+    valuation_method: "fifo", inventory_account_code: "1220",
+  },
+  "ADOC.RECON.SUBLEDGER": {
+    ...ENV, tax_point_date: undefined, subledger: "AP", control_account_code: "2000",
+    subledger_balance: "10000.00", control_balance: "10000.00", difference: "0.00",
+    reconciliation_date: "2026-03-31",
+  },
+  "ADOC.RECON.VAT": {
+    ...ENV, tax_point_date: undefined, vat_return_amount: "600.00", gl_2300_movement: "1000.00",
+    gl_2200_movement: "400.00", difference: "0.00",
+  },
+  "ADOC.CUSTOMS.IMPORT": {
+    ...E3, customs_declaration_ref: "MRN123", customs_office: "Rotterdam",
+    declaration_date: "2026-03-10", goods_value: "10000.00", duty_amount: "350.00",
+    import_vat_amount: "2000.00", import_vat_settlement: "postponed", purchase_invoice_ref: "AP-INV-1",
+  },
+  "ADOC.FX.REVAL": {
+    ...ENV, tax_point_date: undefined, monetary_account_code: "1004", foreign_currency: "EUR",
+    foreign_amount: "25000.00", closing_rate: "1.1500", carrying_amount: "27500.00",
+    revalued_amount: "28750.00", direction: "gain", gain_loss: "1250.00",
+  },
+};
+
+for (const [type, payload] of Object.entries(M3_CASES)) {
+  test(`${type} posts a balanced entry`, () => {
+    const r = xdocs.validate(type, payload);
+    assert.equal(r.ok, true, JSON.stringify(r.failures));
+    const dr = r.legs.filter((l) => l.side === "debit").reduce((s, l) => s + Number(l.amount), 0);
+    const cr = r.legs.filter((l) => l.side === "credit").reduce((s, l) => s + Number(l.amount), 0);
+    assert.equal(dr.toFixed(2), cr.toFixed(2), `${type} does not balance: ${JSON.stringify(r.legs)}`);
+  });
+}
+
+test("payroll that does not add up is refused", () => {
+  const r = xdocs.validate("ADOC.PAY.ROLL", { ...M3_CASES["ADOC.PAY.ROLL"], net_pay: "4300.00" });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "PAYROLL_DOES_NOT_BALANCE"), JSON.stringify(r.failures));
+});
+
+test("a disposal whose gain disagrees with its proceeds is refused", () => {
+  const r = xdocs.validate("ADOC.FA.DISPOSAL", { ...M3_CASES["ADOC.FA.DISPOSAL"], result_amount: "900.00" });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "FA_DISPOSAL_DOES_NOT_BALANCE"));
+});
+
+test("a lease whose ROU asset and liability differ is refused", () => {
+  const r = xdocs.validate("ADOC.LEASE.RECOGNITION", { ...M3_CASES["ADOC.LEASE.RECOGNITION"], lease_liability_value: "29000.00" });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "LEASE_DOES_NOT_BALANCE"));
+});
+
+test("a lease payment split that does not add to the payment is refused", () => {
+  const r = xdocs.validate("ADOC.LEASE.PAYMENT", { ...M3_CASES["ADOC.LEASE.PAYMENT"], principal_component: "700.00" });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "LEASE_PAYMENT_DOES_NOT_SPLIT"));
+});
+
+test("a sub-ledger that does not reconcile cannot be recorded as reconciled", () => {
+  const r = xdocs.validate("ADOC.RECON.SUBLEDGER", {
+    ...M3_CASES["ADOC.RECON.SUBLEDGER"], subledger_balance: "10250.00", difference: "250.00",
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "SUBLEDGER_NOT_RECONCILED"));
+
+  // A misstated difference is a different failure again.
+  const mis = xdocs.validate("ADOC.RECON.SUBLEDGER", { ...M3_CASES["ADOC.RECON.SUBLEDGER"], difference: "10.00" });
+  assert.ok(mis.failures.some((f) => f.code === "SUBLEDGER_DIFFERENCE_MISSTATED"));
+});
+
+test("a VAT reconciliation that disagrees with the GL blocks the return", () => {
+  const r = xdocs.validate("ADOC.RECON.VAT", {
+    ...M3_CASES["ADOC.RECON.VAT"], vat_return_amount: "650.00", difference: "50.00",
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "VAT_RECON_MISMATCH"));
+});
+
+test("an intercompany invoice balances in both directions", () => {
+  const out = xdocs.validate("ADOC.INTERCO.INVOICE", M3_CASES["ADOC.INTERCO.INVOICE"]);
+  assert.equal(out.ok, true, JSON.stringify(out.failures));
+  assert.deepEqual(out.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 2300", "credit 4000", "debit 1310"]);
+
+  const inc = xdocs.validate("ADOC.INTERCO.INVOICE", { ...M3_CASES["ADOC.INTERCO.INVOICE"], direction: "incoming" });
+  assert.equal(inc.ok, true, JSON.stringify(inc.failures));
+  assert.deepEqual(inc.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 2060", "debit 1200", "debit 2200"]);
+});
+
+test("customs capitalises duty into inventory and never double-counts the goods", () => {
+  const postponed = xdocs.validate("ADOC.CUSTOMS.IMPORT", M3_CASES["ADOC.CUSTOMS.IMPORT"]);
+  assert.equal(postponed.ok, true, JSON.stringify(postponed.failures));
+  // duty -> inventory, import VAT -> receivable, self-assessed to output tax, duty -> payable
+  assert.deepEqual(postponed.legs.map((l) => `${l.side} ${l.account_code} ${l.amount}`).sort(), [
+    "credit 2000 350.00", "credit 2300 2000.00", "debit 1200 350.00", "debit 2200 2000.00",
+  ].sort());
+  const inventoryLegs = postponed.legs.filter((l) => l.account_code === "1200");
+  assert.equal(inventoryLegs.length, 1, "goods themselves come from the purchase invoice, not here");
+
+  const paid = xdocs.validate("ADOC.CUSTOMS.IMPORT", { ...M3_CASES["ADOC.CUSTOMS.IMPORT"], import_vat_settlement: "paid_at_import" });
+  assert.equal(paid.ok, true, JSON.stringify(paid.failures));
+  assert.equal(paid.legs.find((l) => l.account_code === "2000").amount, "2350.00", "duty + VAT settled with the broker");
+});
+
+test("an FX revaluation books the gain or loss against 7100 in both directions", () => {
+  const gain = xdocs.validate("ADOC.FX.REVAL", M3_CASES["ADOC.FX.REVAL"]);
+  assert.equal(gain.ok, true, JSON.stringify(gain.failures));
+  assert.deepEqual(gain.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 7100", "debit 1004"]);
+
+  const loss = xdocs.validate("ADOC.FX.REVAL", { ...M3_CASES["ADOC.FX.REVAL"], direction: "loss" });
+  assert.equal(loss.ok, true, JSON.stringify(loss.failures));
+  assert.deepEqual(loss.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 1004", "debit 7100"]);
+});
+
+test("wht on a payment reclassifies the withheld tax to its liability", () => {
+  const r = xdocs.validate("ADOC.WHT", M3_CASES["ADOC.WHT"]);
+  assert.deepEqual(r.legs.map((l) => `${l.side} ${l.account_code}`).sort(), ["credit 2420", "debit 2000"]);
+  assert.equal(r.next_move.type, "TAXDOC.WHT.DECLARATION");
 });

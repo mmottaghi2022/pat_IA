@@ -40,7 +40,7 @@ Intrastat, CbCR, DAC6, GIR, audit file); duty and import VAT enter through
 `ADOC.CUSTOMS.IMPORT`, because duty is inventory cost (TAX-5). Full specification:
 `documents/ACCOUNTING_DOCUMENTS_REGISTRY.md` part 10.
 
-## The system defaults (30)
+## The system defaults (44)
 
 ### Adoc — accounting
 
@@ -66,6 +66,26 @@ Intrastat, CbCR, DAC6, GIR, audit file); duty and import VAT enter through
 `WRDOC.SHIP` | goods out to a customer | Dr 5000 COGS / Cr 1220 | `ADOC.SAL.INVOICE` (automatic) | — |
 `WRDOC.TRANSFER` | stock moved between warehouses | **none** — location ≠ value | — | — |
 `WRDOC.ADJUST` | count variance / shrinkage / scrap | Dr 5100 / Cr 1200 | — | — |
+
+### Adoc — the M3 statutory additions
+
+| Type | Posts | Rule that protects it |
+|---|---|---|
+`ADOC.CUSTOMS.IMPORT` | duty → inventory, import VAT → receivable | duty is inventory cost, goods stay on the purchase invoice |
+`ADOC.FX.REVAL` | monetary account ↔ 7100 | one document per item per period |
+`ADOC.PAY.ROLL` | 6200 → 2150 / 2430 / 2440 | `PAYROLL_DOES_NOT_BALANCE` |
+`ADOC.FA.CAPITALISE` · `ADOC.FA.DEPRECIATION` · `ADOC.FA.DISPOSAL` | 1500 · 1590 · 7200 | `FA_DISPOSAL_DOES_NOT_BALANCE` |
+`ADOC.REV.CONTRACT` | 2410 / 1120 ↔ 4000 | IFRS 15 defer / recognise / contract asset |
+`ADOC.LEASE.RECOGNITION` · `ADOC.LEASE.PAYMENT` | 1610 / 2050 / 6300 | `LEASE_DOES_NOT_BALANCE`, `LEASE_PAYMENT_DOES_NOT_SPLIT` |
+`ADOC.WHT` | 2000 → 2420 | → `TAXDOC.WHT.DECLARATION` |
+`ADOC.INTERCO.INVOICE` | 1310 / 2060 both directions | separate population for eliminations |
+`ADOC.STOCK.VALUATION` | 5100 → 1200/1220 | IAS 2 NRV write-down |
+`ADOC.RECON.SUBLEDGER` · `ADOC.RECON.VAT` | neither posts | `SUBLEDGER_NOT_RECONCILED`, `VAT_RECON_MISMATCH` |
+
+A balanced entry can still be economically wrong, so these types add arithmetic rules a
+balance check cannot express: payroll that does not add up, a disposal whose gain disagrees
+with its proceeds, a lease payment split that does not reach the payment, a reconciliation
+claiming a difference that is not the difference.
 
 ### taxdoc — tax declarations
 

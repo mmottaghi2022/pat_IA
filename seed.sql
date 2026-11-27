@@ -28,6 +28,21 @@ INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VA
   -- control accounts. A taxdoc may touch only these plus 2200/2300 (TAX-1).
   ('2400', 'VAT Payable / (Receivable)',           4, 'liability', 'credit'),
   ('2420', 'Withholding Tax Payable',              4, 'liability', 'credit'),
+  -- M3 additions. Every one is posted to by a document type that now exists;
+  -- the registry's rule is that a dead account is worse than a missing one.
+  ('1120', 'Contract Assets (IFRS 15)',            4, 'asset',     'debit'),
+  ('1310', 'Intercompany Receivable',              4, 'asset',     'debit'),
+  ('1590', 'Accumulated Depreciation — Equipment',  4, 'asset',     'credit'),
+  ('1610', 'Right-of-Use Asset (IFRS 16)',         4, 'asset',     'debit'),
+  ('2050', 'Lease Liability (IFRS 16)',            4, 'liability', 'credit'),
+  ('2060', 'Intercompany Payable',                 4, 'liability', 'credit'),
+  ('2150', 'Accrued Payroll',                      4, 'liability', 'credit'),
+  ('2410', 'Contract Liabilities (deferred revenue)', 4, 'liability', 'credit'),
+  ('2430', 'Payroll Tax Payable (withheld)',       4, 'liability', 'credit'),
+  ('2440', 'Social Security Payable',              4, 'liability', 'credit'),
+  ('6200', 'Salaries & Wages',                     4, 'expense',   'debit'),
+  ('6300', 'Interest Expense — Leases',            4, 'expense',   'debit'),
+  ('7200', 'Disposal Gain / (Loss)',               4, 'other',     'credit')
   ('3000', 'Retained Earnings',                   4, 'equity',    'credit'),
   ('3900', 'Revaluation Reserve',                 4, 'equity',    'credit'),
   ('4000', 'Product Sales',                       4, 'revenue',   'credit'),

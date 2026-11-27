@@ -64,7 +64,7 @@ so `...t` overwrote it — the whole `COMMON` envelope had been silently dropped
 type since the catalog was created. `doc_date` and `currency` were never enforced. Fixed,
 with a regression test across all 30 types.
 
-## M3 — The missing statutory types (blockers, in the registry's priority order)
+## M3 — The missing statutory types (blockers)  ✅ done
 
 1. `ADOC.CUSTOMS.IMPORT` — import VAT receivable + capitalisable duty (IAS 2.11)
 2. `ADOC.PAY.ROLL` + employee master (payroll is entirely absent today)
@@ -107,3 +107,37 @@ worse than a missing one — the registry is explicit about that.
 M4 can run in parallel with M3 at any time (it is metadata only). M5 is the first phase that
 depends on M3 being materially complete, because a balance sheet is a claim about the
 completeness of everything before it.
+
+
+---
+
+## M3 result
+
+14 new Adoc types (2 landed just before the phase, 12 in it), catalog now **44 types**:
+23 accounting · 6 warehouse · 3 operations · 12 tax.
+
+| Added | Posts | Notes |
+|---|---|---|
+`ADOC.CUSTOMS.IMPORT` | Dr 1200 duty / Dr 2200 import VAT / Cr 2000 + Cr 2300 (postponed) or Cr 2000 duty+VAT (paid at import) | duty capitalised (IAS 2.11); the goods themselves still enter via the purchase invoice, so inventory is never double-counted |
+`ADOC.FX.REVAL` | Dr/Cr the monetary account / Cr/Dr 7100 | one document per monetary item per period, so 7100 has a population instead of a lump |
+`ADOC.PAY.ROLL` | Dr 6200 gross + employer / Cr 2150 net, Cr 2430 tax, Cr 2440 social | `PAYROLL_DOES_NOT_BALANCE` |
+`ADOC.FA.CAPITALISE` | Dr 1500 / Cr 1002 or 2000 | |
+`ADOC.FA.DEPRECIATION` | Dr 6100 / Cr 1590 | |
+`ADOC.FA.DISPOSAL` | Dr 1590 + proceeds / Cr 1500 + gain or loss | `FA_DISPOSAL_DOES_NOT_BALANCE` |
+`ADOC.REV.CONTRACT` | defer / recognise / contract_asset | IFRS 15.105-109 |
+`ADOC.LEASE.RECOGNITION` | Dr 1610 / Cr 2050 | `LEASE_DOES_NOT_BALANCE` |
+`ADOC.LEASE.PAYMENT` | Dr 2050 + Dr 6300 / Cr 1002 | `LEASE_PAYMENT_DOES_NOT_SPLIT` |
+`ADOC.WHT` | Dr 2000 / Cr 2420 | → `TAXDOC.WHT.DECLARATION` |
+`ADOC.INTERCO.INVOICE` | outgoing and incoming directions | separate population for eliminations |
+`ADOC.STOCK.VALUATION` | Dr 5100 / Cr 1200 or 1220 | IAS 2.28-33 |
+`ADOC.RECON.SUBLEDGER` | none | `SUBLEDGER_NOT_RECONCILED` — rule 4 now has a document |
+`ADOC.RECON.VAT` | none | `VAT_RECON_MISMATCH` — makes the VAT return checkable |
+
+13 accounts added to `seed.sql`, each posted to by a type that now exists (the registry's
+rule: a dead account is worse than a missing one). `ACCOUNT_CODES` is now asserted **equal**
+to the chart of accounts in both directions, which is what caught 8 accounts missing from the
+allowlist (`1500`, `6100`, `1005`, `1010`, `1020`, `1030`, `3000`, `3900`).
+
+Tax point requiredness was inverted to an exception list: only types that are *not supplies*
+escape it, so a type added later is asked for a tax point rather than silently accepted
+without one.

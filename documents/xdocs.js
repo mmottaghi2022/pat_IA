@@ -26,6 +26,25 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // M2: which envelope fields each family must carry. A warehouse movement has no
 // VAT tax point; a VAT declaration has no tax point of its own (its period_key
 // does that job). Everything carries a sequential number and a posting period.
+// A tax point (Art 226(7)) only exists where there is a SUPPLY. These types are
+// not supplies — a payroll run, a depreciation charge, a revaluation or a
+// reconciliation has no VAT moment, and requiring one would make operators
+// invent a date. The list is deliberately an EXCEPTION list: a type added later
+// defaults to requiring a tax point, so the mistake is "asks for one" rather
+// than "silently accepts a document with no tax moment at all".
+const NON_SUPPLY_DOCUMENTS = new Set([
+  "ADOC.JRNL.ADJ",
+  "ADOC.FX.REVAL",
+  "ADOC.RECON.BANK",
+  "ADOC.RECON.SUBLEDGER",
+  "ADOC.RECON.VAT",
+  "ADOC.PAY.ROLL",
+  "ADOC.FA.DEPRECIATION",
+  "ADOC.LEASE.RECOGNITION",
+  "ADOC.WHT",
+  "ADOC.STOCK.VALUATION",
+]);
+
 const FAMILY_ENVELOPE = {
   accounting: ["posting_period", "doc_number", "tax_point_date"],
   warehouse: ["posting_period", "doc_number"],
@@ -239,6 +258,83 @@ function checkField(def, value) {
   }
 }
 
+
+/**
+ * Per-type arithmetic that the double-entry balance check cannot express: a
+ * balanced entry can still be economically wrong (payroll that does not add up,
+ * a disposal whose gain disagrees with its proceeds, a reconciliation claiming
+ * a difference that is not the difference).
+ */
+const TYPE_RULES = {
+  "ADOC.PAY.ROLL"(data, add) {
+    const gross = scaled(data.gross_wages);
+    const employer = scaled(data.employer_contributions) ?? 0n;
+    const net = scaled(data.net_pay);
+    const tax = scaled(data.income_tax_withheld) ?? 0n;
+    const social = scaled(data.social_total) ?? 0n;
+    if (gross == null || net == null) return;
+    if (gross + employer !== net + tax + social) {
+      add("PAYROLL_DOES_NOT_BALANCE", `gross ${fromMinor(gross)} + employer ${fromMinor(employer)} != net ${fromMinor(net)} + tax ${fromMinor(tax)} + social ${fromMinor(social)}`);
+    }
+  },
+
+  "ADOC.FA.DISPOSAL"(data, add) {
+    const cost = scaled(data.cost);
+    const acc = scaled(data.accumulated_depreciation) ?? 0n;
+    const proceeds = scaled(data.proceeds) ?? 0n;
+    const result = scaled(data.result_amount) ?? 0n;
+    if (cost == null) return;
+    const expected = data.result === "gain" ? proceeds - result : data.result === "loss" ? proceeds + result : proceeds;
+    if (cost - acc !== expected) {
+      add("FA_DISPOSAL_DOES_NOT_BALANCE", `net book value ${fromMinor(cost - acc)} != proceeds ${fromMinor(proceeds)} adjusted by ${data.result} ${fromMinor(result)}`);
+    }
+  },
+
+  "ADOC.LEASE.RECOGNITION"(data, add) {
+    const rou = scaled(data.rou_asset_value);
+    const liability = scaled(data.lease_liability_value);
+    if (rou != null && liability != null && rou !== liability) {
+      add("LEASE_DOES_NOT_BALANCE", `right-of-use asset ${fromMinor(rou)} != lease liability ${fromMinor(liability)} (initial direct costs must be added to both, not one)`);
+    }
+  },
+
+  "ADOC.LEASE.PAYMENT"(data, add) {
+    const payment = scaled(data.payment_amount);
+    const interest = scaled(data.interest_component) ?? 0n;
+    const principal = scaled(data.principal_component) ?? 0n;
+    if (payment != null && interest + principal !== payment) {
+      add("LEASE_PAYMENT_DOES_NOT_SPLIT", `interest ${fromMinor(interest)} + principal ${fromMinor(principal)} != payment ${fromMinor(payment)}`);
+    }
+  },
+
+  "ADOC.RECON.SUBLEDGER"(data, add) {
+    const sub = scaled(data.subledger_balance);
+    const control = scaled(data.control_balance);
+    const diff = scaled(data.difference);
+    if (sub == null || control == null || diff == null) return;
+    if (sub - control !== diff) {
+      add("SUBLEDGER_DIFFERENCE_MISSTATED", `difference ${fromMinor(diff)} != sub-ledger ${fromMinor(sub)} - control ${fromMinor(control)}`);
+    }
+    if (diff !== 0n) {
+      add("SUBLEDGER_NOT_RECONCILED", `sub-ledger and control account differ by ${fromMinor(diff)} — reconciliation failed${data.explanation ? "" : "; an explanation is required"}`);
+    }
+  },
+
+  "ADOC.RECON.VAT"(data, add) {
+    const ret = scaled(data.vat_return_amount);
+    const out = scaled(data.gl_2300_movement) ?? 0n;
+    const inp = scaled(data.gl_2200_movement) ?? 0n;
+    const diff = scaled(data.difference);
+    if (ret == null || diff == null) return;
+    if (ret - (out - inp) !== diff) {
+      add("VAT_RECON_DIFFERENCE_MISSTATED", `difference ${fromMinor(diff)} != return ${fromMinor(ret)} - (2300 ${fromMinor(out)} - 2200 ${fromMinor(inp)})`);
+    }
+    if (diff !== 0n) {
+      add("VAT_RECON_MISMATCH", `return and GL differ by ${fromMinor(diff)} — the return cannot be filed against these books`);
+    }
+  },
+};
+
 /** Tolerant decimal → scaled integer for rule arithmetic inside validate(). */
 function scaled(value) {
   if (value === undefined || value === null || value === "") return null;
@@ -246,9 +342,15 @@ function scaled(value) {
 }
 const scoped = (data) => scaled(data.output_tax_declared) != null && scaled(data.input_tax_deductible) != null;
 
-/** Evaluate a leg condition against the payload ("field=value", "field>0", "field"). */
+/**
+ * Evaluate a leg condition against the payload.
+ * Supports "field=value", "field>0", "field", and conjunctions with "&".
+ */
 function conditionHolds(condition, payload) {
   if (!condition) return true;
+  if (condition.includes("&")) {
+    return condition.split("&").every((part) => conditionHolds(part.trim(), payload));
+  }
   let m = /^(\w+)\s*>\s*(\d+(?:\.\d+)?)$/.exec(condition);
   if (m) {
     const v = toScaled(payload[m[1]], 4);
@@ -278,6 +380,10 @@ function derive(payload) {
   if (out.extended_cost === undefined && out.quantity !== undefined && out.unit_cost !== undefined) {
     const computed = multiply(out.quantity, out.unit_cost);
     if (computed) out.extended_cost = computed;
+  }
+  // Customs paid at import settles duty and VAT together with the broker.
+  if (out.duty_and_vat === undefined && toMinor(out.duty_amount) != null && toMinor(out.import_vat_amount) != null) {
+    out.duty_and_vat = fromMinor(toMinor(out.duty_amount) + toMinor(out.import_vat_amount));
   }
   return out;
 }
@@ -441,7 +547,10 @@ function validate(typeCode, payload = {}) {
 
 
   // ---- M2 envelope integrity -------------------------------------------
-  for (const field of FAMILY_ENVELOPE[type.family] || []) {
+  const envelope = (FAMILY_ENVELOPE[type.family] || []).filter(
+    (f) => !(f === "tax_point_date" && NON_SUPPLY_DOCUMENTS.has(type.type_code))
+  );
+  for (const field of envelope) {
     const v = data[field];
     if (v === undefined || v === null || v === "") {
       failures.push({
@@ -474,6 +583,12 @@ function validate(typeCode, payload = {}) {
       field: "tax_point_date",
       message: `tax point ${data.tax_point_date} falls outside posting period ${data.posting_period} (Art 226(7))`,
     });
+  }
+
+  // Per-type arithmetic (see TYPE_RULES).
+  const rule = TYPE_RULES[type.type_code];
+  if (rule) {
+    rule(data, (code, message) => failures.push({ code, message: message }));
   }
 
   // A document hash, once present, must be a SHA-256 hex digest.
@@ -601,6 +716,7 @@ module.exports = {
   checkFilingGate,
   computeDocumentHash,
   FAMILY_ENVELOPE,
+  NON_SUPPLY_DOCUMENTS,
   SOURCE_BINDINGS,
   FAMILIES,
   _multiply: multiply,
