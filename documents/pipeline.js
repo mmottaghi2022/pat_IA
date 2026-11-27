@@ -286,9 +286,25 @@ async function processDocument(documentId) {
   setStatus(documentId, "converting", { attempts: (doc.attempts || 0) + 1, error: null });
   audit.append(documentId, "conversion_started", { actor: "pipeline", detail: { attempt: (doc.attempts || 0) + 1 } });
 
-  const dir = path.dirname(store.resolveArtifact(db().prepare("SELECT relative_path FROM document_artifacts WHERE document_id = ? AND kind = 'original'").get(documentId).relative_path));
-  const originalRel = db().prepare("SELECT relative_path FROM document_artifacts WHERE document_id = ? AND kind = 'original'").get(documentId).relative_path;
-  const buffer = fs.readFileSync(store.resolveArtifact(originalRel));
+  // The original is the only irreplaceable input. Never assume it is there:
+  // a crash mid-accept (or an operator mistake) would otherwise throw a bare
+  // TypeError and leave the document spinning in 'converting' forever.
+  const original = db()
+    .prepare("SELECT relative_path FROM document_artifacts WHERE document_id = ? AND kind = 'original'")
+    .get(documentId);
+  if (!original) {
+    setStatus(documentId, "failed", { error: "UPLOAD_INTERRUPTED: original artifact missing" });
+    audit.append(documentId, "conversion_failed", { actor: "pipeline", detail: { code: "UPLOAD_INTERRUPTED" } });
+    openReview(documentId, {
+      code: "UPLOAD_INTERRUPTED",
+      reason: "Original file is missing — re-upload the document",
+      severity: "blocking",
+    });
+    return;
+  }
+  const originalAbs = store.resolveArtifact(original.relative_path);
+  const dir = path.dirname(originalAbs);
+  const buffer = fs.readFileSync(originalAbs);
 
   let conversion;
   try {
@@ -569,12 +585,76 @@ function resume() {
   workerStopped = false;
 }
 
+// --- recovery after a crash / restart --------------------------------------
+/**
+ * Recover work stranded by a crash or restart. Idempotent and safe to call at
+ * any time (server boot calls it before accepting new traffic).
+ *
+ * Three cases, all of which previously sat silent forever:
+ *   uploaded   -> original registered? requeue : fail + blocking review
+ *   converting -> older than the conversion budget => requeued (output is lost)
+ *   queued     -> nothing to fix, just restart the worker
+ *
+ * Timestamps are compared with SQLite's datetime() so the mixed formats in the
+ * table (datetime('now') defaults vs ISO strings from setStatus) both parse.
+ */
+function resumeQueued({ actor = "boot" } = {}) {
+  const cfg = getConfig();
+  const summary = { requeued: 0, interrupted: 0, queued: 0, stranded: [] };
+
+  // 1. Interrupted between insert and 'queued' (crash mid-accept).
+  for (const { document_id } of db().prepare("SELECT document_id FROM documents WHERE status = 'uploaded'").all()) {
+    const hasOriginal = db()
+      .prepare("SELECT 1 FROM document_artifacts WHERE document_id = ? AND kind = 'original'")
+      .get(document_id);
+    if (hasOriginal) {
+      setStatus(document_id, "queued");
+      audit.append(document_id, "upload_recovered", { actor, detail: { from: "uploaded" } });
+      summary.requeued++;
+      summary.stranded.push({ document_id, recovered: "queued" });
+    } else {
+      setStatus(document_id, "failed", { error: "UPLOAD_INTERRUPTED: original artifact missing" });
+      audit.append(document_id, "upload_interrupted", { actor, detail: {} });
+      openReview(document_id, {
+        code: "UPLOAD_INTERRUPTED",
+        reason: "Upload was interrupted before the original file was registered — re-upload the document",
+        severity: "blocking",
+      });
+      summary.interrupted++;
+      summary.stranded.push({ document_id, recovered: "failed" });
+    }
+  }
+
+  // 2. Conversions abandoned by a previous process. Nothing can be in flight at
+  //    boot, so anything older than twice the conversion budget is dead.
+  const staleSeconds = Math.max(Math.ceil(cfg.doclingTimeoutMs / 1000) * 2, 300);
+  const stale = db()
+    .prepare(
+      `SELECT document_id FROM documents
+        WHERE status = 'converting'
+          AND datetime(COALESCE(updated_at, created_at)) < datetime('now', ?)`
+    )
+    .all(`-${staleSeconds} seconds`);
+  for (const { document_id } of stale) {
+    setStatus(document_id, "queued", { error: null });
+    audit.append(document_id, "conversion_reaped", { actor, detail: { stale_after_seconds: staleSeconds } });
+    summary.requeued++;
+    summary.stranded.push({ document_id, recovered: "queued" });
+  }
+
+  // 3. Restart the worker for anything waiting.
+  summary.queued = db().prepare("SELECT count(*) c FROM documents WHERE status = 'queued'").get().c;
+  if (summary.queued) enqueue();
+  return summary;
+}
+
 module.exports = {
   accept,
   ingestFromIntake,
   processDocument,
   enqueue,
   drain,
+  resumeQueued,
   getDocument,
   listDocuments,
   getArtifacts,

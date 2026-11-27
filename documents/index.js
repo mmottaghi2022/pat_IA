@@ -25,6 +25,22 @@ function setup({ pat, pool = null, migrate = true, watch = true } = {}) {
   configure({ pat, pool });
   const migrations = migrate ? runMigrations(pat) : { applied: [] };
   store.ensureRoots();
+
+  // Crash recovery before anything new is accepted: a document that entered the
+  // system must never be silently stranded (queued forever, or stuck
+  // 'converting' because the process that owned it died).
+  let recovery = { requeued: 0, interrupted: 0, queued: 0, stranded: [] };
+  try {
+    recovery = pipeline.resumeQueued({ actor: "boot" });
+    if (recovery.requeued || recovery.interrupted) {
+      console.log(
+        `[documents] recovery: ${recovery.requeued} requeued, ${recovery.interrupted} failed, ${recovery.queued} pending`
+      );
+    }
+  } catch (err) {
+    console.error("[documents] recovery failed:", err.message);
+  }
+
   if (watch) {
     try {
       pipeline.startWatcher();
@@ -32,7 +48,7 @@ function setup({ pat, pool = null, migrate = true, watch = true } = {}) {
       console.error("[documents] intake watcher disabled:", err.message);
     }
   }
-  return migrations;
+  return { ...migrations, recovery };
 }
 
 module.exports = {

@@ -66,9 +66,26 @@ function writeImmutable(absPath, data) {
   return { bytes: Buffer.byteLength(data), sha256: sha256(Buffer.isBuffer(data) ? data : Buffer.from(String(data))) };
 }
 
-/** Write a derived artifact (re-conversion may legitimately replace it). */
+/**
+ * Write a derived artifact. Re-conversion (retry, or recovery after a crash)
+ * legitimately replaces document.md / document.json, so this must be able to
+ * overwrite a file that is already 0440 — opening it for write would raise
+ * EACCES. Write to a temp file, then rename over it: the replace is atomic and
+ * never depends on the target's permissions, and the result stays read-only.
+ */
 function writeDerived(absPath, data) {
-  fs.writeFileSync(absPath, data, { mode: 0o440 });
+  fs.mkdirSync(path.dirname(absPath), { recursive: true, mode: 0o700 });
+  const tmp = `${absPath}.tmp-${randomName(4)}`;
+  try {
+    fs.writeFileSync(tmp, data, { mode: 0o600 });
+    fs.renameSync(tmp, absPath);
+    fs.chmodSync(absPath, 0o440);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+    } catch (_) {}
+    throw err;
+  }
   return { bytes: Buffer.byteLength(data), sha256: sha256(Buffer.isBuffer(data) ? data : Buffer.from(String(data))) };
 }
 
