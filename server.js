@@ -3570,6 +3570,28 @@ app.use(express.static('.'));
 const PORT = process.env.PORT || 4000;
 const server = app.listen(PORT, () => console.log(`Pat backend listening on :${PORT}`));
 
+// Local mail server: catch-all SMTP + IMAP on loopback, started with the app so a
+// workstation can email its report and Pat is already listening. PAT_MAIL=0
+// disables it (tests, or a host that already runs another MTA on those ports).
+const mailServer = { close: async () => {} };
+if (process.env.PAT_MAIL !== "0") {
+  const mail = require("./mail");
+  mail
+    .start({
+      smtpPort: parseInt(process.env.PAT_SMTP_PORT || "2525", 10),
+      imapPort: parseInt(process.env.PAT_IMAP_PORT || "1143", 10),
+      onMessage: () => {
+        // Intake runs on arrival; a parse failure must never break SMTP.
+        require("./mail/intake").processInbox({ limit: 10 }).catch((err) => console.error("[mail] intake:", err.message));
+      },
+    })
+    .then((m) => {
+      Object.assign(mailServer, m);
+      console.log(`[mail] SMTP ${m.smtp.host}:${m.smtp.port} · IMAP ${m.imap.host}:${m.imap.port} (catch-all)`);
+    })
+    .catch((err) => console.error("[mail] not started:", err.message));
+}
+
 // Graceful shutdown: stop accepting connections, drain the Postgres pool, close
 // the SQLite handle, then exit. Triggered by scripts/stop.sh (SIGTERM).
 let shuttingDown = false;
@@ -3587,6 +3609,8 @@ function shutdown(signal) {
 
   server.close(() => {
     Promise.resolve()
+      .then(() => mailServer.close())
+      .catch((err) => console.error("[mail] close failed:", err.message))
       .then(() => pool.end())
       .catch((err) => console.error("[pg] pool.end failed:", err.message))
       .then(() => {

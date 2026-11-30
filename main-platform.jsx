@@ -2133,6 +2133,182 @@ function SecretaryDetail({ hsId }) {
   );
 }
 
+function MailModule() {
+  const [summary, setSummary] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [log, setLog] = useState([]);
+  const [report, setReport] = useState(null);
+  const [reports, setReports] = useState([]);
+  const [validator, setValidator] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+
+  const load = () =>
+    Promise.all([
+      apiGet(`/ingest/mail/summary?date=${date}`, null),
+      apiGet("/ingest/mail?limit=40", { messages: [] }),
+      apiGet("/ingest/mail/log?limit=20", { decisions: [] }),
+      apiGet("/ingest/mail/reports?status=pending_validation&limit=25", { reports: [] }),
+    ]).then(([s, m, l, r]) => {
+      setSummary(s);
+      setMessages(m.messages || []);
+      setLog(l.decisions || []);
+      setReports(r.reports || []);
+    });
+
+  useEffect(() => { load(); }, [date]);
+
+  const openReport = (reportId) => {
+    setError(null);
+    apiGet(`/ingest/mail/reports/${reportId}`, null)
+      .then((r) => { setReport(r); setValidator((r.validators || [])[0] || ""); })
+      .catch(() => setError("Report not found"));
+  };
+
+  const decide = (decision) => {
+    setBusy(true);
+    setError(null);
+    apiPost(`/ingest/mail/reports/${report.report_id}/validate`, { validator, decision, note })
+      .then(() => { setReport(null); setNote(""); return load(); })
+      .catch((err) => setError(err.message))
+      .finally(() => setBusy(false));
+  };
+
+  const pendingReports = (reports || []).filter((r) => r.status === "pending_validation");
+
+  return (
+    <Section title="Mail" subtitle="One catch-all mailbox. The sender is the identity; the workstation is named inside the message.">
+      <div className="flex items-center gap-4 mb-6 text-sm">
+        <input
+          type="date"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          className="px-3 py-1 font-mono text-sm"
+          style={{ border: "1px solid #C9C6B8", backgroundColor: "#F2F0E7" }}
+        />
+        <span className="font-mono text-xs" style={{ color: summary && summary.complete ? "#2E4A3A" : "#7A5C2E" }}>
+          {!summary ? "—" : summary.complete ? "day signed off" : `${summary.awaiting_validation} awaiting a signature`}
+        </span>
+        {summary && summary.plant && (
+          <span className="ml-auto font-mono text-xs" style={{ color: "#5C6660" }}>
+            validated conversion cost {summary.plant.total_conversion_cost} (minor units)
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-8" style={{ gridTemplateColumns: "1.2fr 1fr" }}>
+        <div>
+          <Label>Stations</Label>
+          {summary && summary.stations.length === 0 && <p className="text-xs" style={{ color: "#5C6660" }}>Nothing reported for this day.</p>}
+          {(summary && summary.stations || []).map((s) => (
+            <div key={s.work_center} className="py-2 mb-2" style={{ borderBottom: "1px solid #E2DFD2" }}>
+              <div className="flex items-center gap-3 text-sm">
+                <span className="font-mono">{s.work_center}</span>
+                <span style={{ color: "#2E4A3A" }}>{s.validated} validated</span>
+                <span style={{ color: "#7A5C2E" }}>{s.pending} pending</span>
+                {s.rejected > 0 && <span style={{ color: "#7A2E2E" }}>{s.rejected} rejected</span>}
+                <span className="ml-auto font-mono text-xs" style={{ color: "#5C6660" }}>{s.units_produced} units</span>
+              </div>
+              <div className="text-xs mt-1" style={{ color: "#5C6660" }}>
+                machine {s.machine_minutes} min · labour {s.labor_minutes} min · signs off: {(s.validators || []).join(", ") || "nobody provisioned"}
+              </div>
+            </div>
+          ))}
+
+          <div className="mt-6">
+            <Label>Awaiting a signature</Label>
+            {pendingReports.length === 0 && <p className="text-xs" style={{ color: "#5C6660" }}>Nothing to validate.</p>}
+            {pendingReports.map((r) => (
+              <button
+                key={r.report_id}
+                onClick={() => openReport(r.report_id)}
+                className="w-full text-left py-2 text-xs"
+                style={{ borderBottom: "1px solid #E2DFD2", color: "#1C2B2E" }}
+              >
+                <span className="font-mono">{r.work_center_code}</span> · {r.report_date} · WO {r.work_order_ref || "—"} ·{" "}
+                {r.units_produced} produced · claimed by {r.sender_name}
+                <span className="ml-2" style={{ color: "#7A5C2E" }}>needs {r.validators.join(", ") || "a validator"}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <Label>Mailbox</Label>
+          <div className="max-h-64 overflow-y-auto">
+            {messages.length === 0 && <p className="text-xs" style={{ color: "#5C6660" }}>No mail yet. Point a workstation at SMTP 127.0.0.1:2525.</p>}
+            {messages.map((m) => (
+              <div key={m.message_id} className="py-2" style={{ borderBottom: "1px solid #E2DFD2" }}>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-mono">{m.from_addr}</span>
+                  <span className="ml-auto font-mono" style={{ color: m.classification === "unknown_sender" || m.classification === "other" ? "#7A2E2E" : "#5C6660" }}>
+                    {m.classification || "unclassified"}
+                  </span>
+                </div>
+                <div className="text-sm truncate">{m.subject || "(no subject)"}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-6">
+            <Label>Decisions, refusals included</Label>
+            <div className="max-h-48 overflow-y-auto">
+              {log.map((d) => (
+                <div key={d.log_id} className="text-xs py-1 flex items-center gap-2" style={{ borderBottom: "1px solid #E2DFD2" }}>
+                  <span className="font-mono" style={{ color: ["not_authorised", "unknown_sender"].includes(d.decision) ? "#7A2E2E" : "#1C2B2E" }}>{d.decision}</span>
+                  <span className="font-mono" style={{ color: "#5C6660" }}>{d.sender_addr || "—"}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {error && <p className="text-xs mt-4" style={{ color: "#7A2E2E" }}>{error}</p>}
+
+      {report && (
+        <div className="mt-8 p-4" style={{ border: "1px solid #1C2B2E", backgroundColor: "#FAF8F1" }}>
+          <div className="flex items-center gap-3 mb-3">
+            <span className="font-mono text-sm">{report.work_center_code} · {report.report_date}</span>
+            <span className="ml-auto text-xs font-mono" style={{ color: "#5C6660" }}>claimed by {report.sender_name}</span>
+          </div>
+          <div className="text-xs mb-3 font-mono" style={{ color: "#5C6660" }}>
+            WO {report.work_order_ref || "—"} · {report.units_produced} produced · {report.units_scrapped || 0} scrapped ·{" "}
+            {report.machine_minutes} machine min · {report.labor_minutes} labour min · operator {report.operator || "—"}
+          </div>
+          <div className="flex items-center gap-3">
+            <input
+              placeholder="validator"
+              value={validator}
+              onChange={(e) => setValidator(e.target.value)}
+              className="px-2 py-1 font-mono text-xs"
+              style={{ border: "1px solid #C9C6B8", backgroundColor: "#F2F0E7" }}
+            />
+            <input
+              placeholder="note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="px-2 py-1 text-xs flex-1"
+              style={{ border: "1px solid #C9C6B8", backgroundColor: "#F2F0E7" }}
+            />
+            <button disabled={busy} onClick={() => decide("validated")} className="px-3 py-1 text-xs" style={{ backgroundColor: "#2E4A3A", color: "#F2F0E7" }}>
+              Accept
+            </button>
+            <button disabled={busy} onClick={() => decide("rejected")} className="px-3 py-1 text-xs" style={{ backgroundColor: "#7A2E2E", color: "#F2F0E7" }}>
+              Reject
+            </button>
+          </div>
+          <p className="text-xs mt-3" style={{ color: "#5C6660" }}>
+            Accepting creates the booking and the cost. The reporter cannot sign their own report.
+          </p>
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function SecretaryModule() {
   const [data, setData] = useState(null);
   const [corridor, setCorridor] = useState("all");
@@ -2236,6 +2412,7 @@ function MainPlatform() {
     { id: "documents", label: "Documents" },
     { id: "ingest", label: "Ingest" },
     { id: "secretary", label: "Secretary" },
+    { id: "mail", label: "Mail" },
     { id: "xdocs", label: "Xdocs & Registry" },
     { id: "bom", label: "BOM" },
     { id: "pending", label: "Pending" },
@@ -2305,6 +2482,7 @@ function MainPlatform() {
           {module === "whstructure" && <WarehouseStructureModule />}
           {module === "documents" && <DocumentsModule />}
           {module === "ingest" && <IngestModule />}
+          {module === "mail" && <MailModule />}
           {module === "secretary" && <SecretaryModule />}
           {module === "xdocs" && <XdocsModule />}
           {module === "bom" && <BomModule />}

@@ -168,6 +168,26 @@ const TOOLS = [
     properties: { hs_id: { type: "string", description: "Register ID" } },
   },
   {
+    name: "mail_summary",
+    description: "The day's production reports by station: what was validated, what still awaits a signature, and the conversion cost of the validated minutes. Read-only — validation is a named human's act and is not available to Pat.",
+    mode: "read", scope: "*", category: "document",
+    required: [],
+    properties: {
+      date: { type: "string", description: "YYYY-MM-DD (default: today)" },
+    },
+  },
+  {
+    name: "mail_inbox",
+    description: "Read the local catch-all mailbox, or the log of what Pat decided about each message (including refusals). Read-only: Pat never sends, validates or files mail on someone's behalf.",
+    mode: "read", scope: "*", category: "document",
+    required: [],
+    properties: {
+      view: { type: "string", enum: ["inbox", "log"], description: "inbox (messages) or log (intake decisions); default inbox" },
+      limit: { type: "number", description: "Max rows (default 25)" },
+      unseen_only: { type: "boolean", description: "Only unseen messages (inbox view)" },
+    },
+  },
+  {
     name: "get_cost_breakdown",
     description: "Explain the finished cost of an item layer by layer: material (BOM), machine (BOW), labour (BOA) and overhead, per work centre, from versioned rates and the routing. Deterministic — the model does not compute costs.",
     mode: "read", scope: "*", category: "document",
@@ -693,7 +713,7 @@ const INTENT_TOOLS = {
     "list_xdoc_types", "get_accounting_registry",
     "render_financial_statement", "render_register",
     "get_cost_breakdown", "get_workstation_benchmark", "record_production_report",
-    "hs_lookup", "hs_status",
+    "hs_lookup", "hs_status", "mail_summary", "mail_inbox",
     "get_retention_status", "export_audit_file", "close_period",
     "record_invoice", "record_payment", "search_parties",
   ],

@@ -32,6 +32,8 @@ const retention = require("./retention");
 const workcost = require("./workcost");
 const { db: documents_db } = require("./config");
 const production = require("./production");
+const mail = require("../mail");
+const mailIntake = require("../mail/intake");
 const hs = require("./house_secretary");
 const { FAMILIES } = require("./xdocs");
 
@@ -215,6 +217,110 @@ function createRouter() {
       if (["REPORT_INCOMPLETE", "REPORT_UNPARSEABLE", "UNKNOWN_STATION", "ITEM_UNRESOLVED"].includes(err.code)) {
         return res.status(400).json({ error: err.message, code: err.code, fields: err.fields });
       }
+      return handleError(res, err);
+    }
+  });
+
+  // --- mail: the catch-all inbox and the report gate ----------------------
+  router.get("/mail", (req, res) => {
+    try {
+      return send(res, {
+        messages: mail.listMessages({ limit: Number(req.query.limit) || 50, unseenOnly: req.query.unseen === "1" }),
+      });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/mail/summary", (req, res) => {
+    try {
+      return send(res, mailIntake.summarise({ date: req.query.date || null }));
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/mail/log", (req, res) => {
+    return send(res, { decisions: mailIntake.intakeLog({ limit: Number(req.query.limit) || 50 }) });
+  });
+
+  // Process what has arrived. Idempotent: an already-processed message is skipped.
+  router.post("/mail/process", async (req, res) => {
+    try {
+      return send(res, { results: await mailIntake.processInbox({ limit: Number(req.body?.limit) || 50 }) });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/mail/reports", (req, res) => {
+    const status = req.query.status || null;
+    const rows = documents_db()
+      .prepare(
+        `SELECT report_id, message_id, work_center_code, report_date, work_order_ref, item_ref, units_produced,
+                units_scrapped, machine_minutes, labor_minutes, operator, sender_name, status, validator, validated_at
+           FROM mail_reports
+          ${status ? "WHERE status = ?" : ""}
+          ORDER BY report_date DESC, created_at DESC LIMIT ?`
+      )
+      .all(...(status ? [status, Number(req.query.limit) || 50] : [Number(req.query.limit) || 50]));
+    return send(res, { reports: rows.map((r) => ({ ...r, validators: mailIntake.validatorsFor(r.work_center_code) })) });
+  });
+
+  router.get("/mail/reports/:reportId", (req, res) => {
+    const row = documents_db().prepare("SELECT * FROM mail_reports WHERE report_id = ?").get(req.params.reportId);
+    if (!row) return res.status(404).json({ error: "report not found", code: "NOT_FOUND" });
+    return send(res, {
+      ...row,
+      validators: mailIntake.validatorsFor(row.work_center_code),
+      reporters: mailIntake.reportersFor(row.work_center_code),
+    });
+  });
+
+  // The human gate: only a provisioned validator accepts a report, and only
+  // acceptance creates a booking and therefore a cost.
+  router.post("/mail/reports/:reportId/validate", (req, res) => {
+    try {
+      return send(res, mailIntake.validateReport(req.params.reportId, {
+        validator: req.body?.validator,
+        decision: req.body?.decision || "validated",
+        note: req.body?.note || null,
+      }));
+    } catch (err) {
+      if (err.code === "VALIDATOR_REQUIRED") return res.status(400).json({ error: err.message, code: err.code });
+      if (err.code === "NOT_A_VALIDATOR") return res.status(403).json({ error: err.message, code: err.code });
+      return handleError(res, err);
+    }
+  });
+
+  // Keep the wildcard LAST in the mail section: declared earlier it swallows
+  // /mail/reports, /mail/summary and anything else added after it.
+  router.get("/mail/:messageId", (req, res) => {
+    const message = mail.getMessage(req.params.messageId);
+    if (!message) return res.status(404).json({ error: "message not found", code: "NOT_FOUND" });
+    mail.markSeen(message.message_id);
+    return send(res, { ...message, attachments: mail.attachmentsFor(message.message_id) });
+  });
+
+  router.get("/authority/:workCenterCode", (req, res) => {
+    return send(res, {
+      work_center: req.params.workCenterCode,
+      reporters: mailIntake.reportersFor(req.params.workCenterCode),
+      validators: mailIntake.validatorsFor(req.params.workCenterCode),
+    });
+  });
+
+  router.post("/authority", (req, res) => {
+    try {
+      if (!req.body?.work_center_code || !req.body?.person_name || !req.body?.kind) {
+        return res.status(400).json({ error: "work_center_code, person_name and kind are required", code: "BAD_REQUEST" });
+      }
+      return send(res, mailIntake.grantAuthority({
+        workCenterCode: req.body.work_center_code,
+        personName: req.body.person_name,
+        kind: req.body.kind,
+      }), 201);
+    } catch (err) {
       return handleError(res, err);
     }
   });

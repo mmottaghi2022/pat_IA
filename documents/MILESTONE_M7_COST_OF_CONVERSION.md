@@ -148,4 +148,7 @@ The order a real deployment should follow — and it is the order the data wants
 6. **Variance** — `ADOC.COST.VARIANCE` clears standard vs actual to 5150.
 7. Then the finished price, the margin, and the make-or-buy comparison are all derived.
 
-Step 4 is where mail intake plugs in — and it is the next milestone.
+Step 4 is where mail intake plugs in — **built in M8** (`MILESTONE_M8_MAIL.md`): each
+station emails its daily report to one catch-all mailbox, Pat resolves the sender
+against the org chart, and an authorised validator signs the day off before anything is
+booked. A report is a claim until then.
