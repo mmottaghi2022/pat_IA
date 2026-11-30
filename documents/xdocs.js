@@ -46,6 +46,9 @@ const NON_SUPPLY_DOCUMENTS = new Set([
   "ADOC.ECL.PROVISION",
   "ADOC.PROVISION",
   "ADOC.IMPAIRMENT",
+  // M7: absorption and variance are internal cost movements, not supplies
+  "ADOC.WIP.ABSORB",
+  "ADOC.COST.VARIANCE",
   "TAXDOC.PAYEE.STATUS",
   "XDOC.TAX.RESIDENCY",
 ]);
@@ -454,6 +457,22 @@ const TYPE_RULES = {
     const expected = data.direction === "release" ? opening - amount : opening + amount;
     if (expected !== closing) {
       add("ECL_ALLOWANCE_DOES_NOT_ROLL", `opening ${fromMinor(opening)} ${data.direction === "release" ? "-" : "+"} ${fromMinor(amount)} != closing ${fromMinor(closing)}`);
+    }
+  },
+
+  "ADOC.WIP.ABSORB"(data, add) {
+    // The legs are built from the components, so an incorrect total would post a
+    // balanced entry that disagrees with its own parts — and the inventory value
+    // would be wrong by the difference.
+    const labor = scaled(data.labor_cost) ?? 0n;
+    const machine = scaled(data.machine_cost) ?? 0n;
+    const overhead = scaled(data.overhead_cost) ?? 0n;
+    const total = scaled(data.total_absorbed);
+    if (total != null && labor + machine + overhead !== total) {
+      add(
+        "ABSORPTION_DOES_NOT_TOTAL",
+        `labour ${fromMinor(labor)} + machine ${fromMinor(machine)} + overhead ${fromMinor(overhead)} = ${fromMinor(labor + machine + overhead)} != stated total ${fromMinor(total)}`
+      );
     }
   },
 

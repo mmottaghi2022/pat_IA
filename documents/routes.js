@@ -29,6 +29,9 @@ const store = require("./store");
 const registry = require("./registry");
 const xdocs = require("./xdocs");
 const retention = require("./retention");
+const workcost = require("./workcost");
+const { db: documents_db } = require("./config");
+const production = require("./production");
 const hs = require("./house_secretary");
 const { FAMILIES } = require("./xdocs");
 
@@ -146,6 +149,72 @@ function createRouter() {
       const layer = req.query.layer ? Number(req.query.layer) : null;
       return send(res, layer ? registry.dependencies(layer) : registry.coverage());
     } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  // --- M7: work centers, cost of conversion, benchmarks -------------------
+  router.get("/workstations", (req, res) => {
+    try {
+      const asOf = req.query.as_of || undefined;
+      const centers = workcost.workCenters({ activeOnly: req.query.all !== "1" }).map((w) => {
+        let rates = null;
+        try {
+          const r = workcost.ratesFor(w.code, asOf);
+          rates = { valid_from: r.valid_from, labor: r.labor_rate_per_hour, machine: r.machine_rate_per_hour, overhead: r.overhead_rate_per_hour, source: r.rate_source };
+        } catch (_) {
+          rates = null; // no rate in force is a state, not an error
+        }
+        return { ...w, rates };
+      });
+      return send(res, { count: centers.length, work_centers: centers });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/cost/:itemId", (req, res) => {
+    try {
+      const rollup = workcost.rollUp({
+        itemId: req.params.itemId,
+        lotSize: req.query.lot_size ? Number(req.query.lot_size) : null,
+        materialCost: req.query.material_cost ? String(req.query.material_cost) : "0.00",
+        asOf: req.query.as_of || undefined,
+      });
+      return send(res, rollup);
+    } catch (err) {
+      if (err.code === "NO_ROUTING" || err.code === "NO_RATE") return res.status(409).json({ error: err.message, code: err.code });
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/production/:workOrderId", (req, res) => {
+    try {
+      return send(res, {
+        work_order: documents_db().prepare("SELECT * FROM work_orders WHERE work_order_id = ?").get(req.params.workOrderId) || null,
+        bookings: workcost.bookingsFor(req.params.workOrderId),
+        actual_cost: workcost.actualCost(req.params.workOrderId),
+        benchmark: workcost.benchmark(req.params.workOrderId),
+      });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.post("/production", (req, res) => {
+    try {
+      const result = production.ingestProductionReport({
+        text: req.body?.text || null,
+        documentId: req.body?.document_id || null,
+        itemId: req.body?.item_id || null,
+        lotSize: req.body?.lot_size ? Number(req.body.lot_size) : null,
+        createdBy: req.body?.created_by || "api",
+      });
+      return send(res, { ...result, actual_cost: workcost.actualCost(result.work_order.work_order_id) }, 201);
+    } catch (err) {
+      if (["REPORT_INCOMPLETE", "REPORT_UNPARSEABLE", "UNKNOWN_STATION", "ITEM_UNRESOLVED"].includes(err.code)) {
+        return res.status(400).json({ error: err.message, code: err.code, fields: err.fields });
+      }
       return handleError(res, err);
     }
   });

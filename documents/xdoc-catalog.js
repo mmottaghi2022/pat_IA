@@ -74,6 +74,7 @@ const ACCOUNT_CODES = {
   "6500": "Warranty & Restructuring Expense",
   "1690": "Accumulated Impairment — PPE",
   "6600": "Impairment Loss — Non-current Assets",
+  "5150": "Manufacturing Variance",
 };
 
 const CATALOG_VERSION = 1;
@@ -1753,6 +1754,88 @@ const CATALOG = [
       { field: "lines", data_type: "array", required: 0 },
     ],
     legs: [],
+  }),
+
+  // ==========================================================================
+  // M7 — cost of conversion. A workstation's daily output becomes measured time;
+  // measured time becomes absorbed cost; absorbed cost becomes the finished price.
+  // ==========================================================================
+  TYPE({
+    type_code: "WRDOC.PROD.REPORT",
+    family: "warehouse",
+    proves_transaction: 0,
+    short_name: "Production report (per workstation, daily)",
+    purpose: "A workstation's daily output: units produced and scrapped, machine and labour minutes. The field input the cost engine measures against the routing.",
+    numbering: "PRPT-{YYYY}-{MM}-{seq}",
+    requires_ledger: 0,
+    approval_gate: "none",
+    standard_ref: "IAS 2.12-14 (cost of conversion); registry SD-08, BE-06",
+    fields: [
+      { field: "work_center_code", data_type: "string", required: 1, notes: "The station that produced the report" },
+      { field: "report_date", data_type: "date", required: 1, notes: "The production day" },
+      { field: "work_order_id", data_type: "string", required: 1 },
+      { field: "item_id", data_type: "string", required: 1 },
+      { field: "units_produced", data_type: "decimal", required: 1 },
+      { field: "units_scrapped", data_type: "decimal", required: 0 },
+      { field: "machine_minutes", data_type: "decimal", required: 1, notes: "BOW: measured machine time" },
+      { field: "labor_minutes", data_type: "decimal", required: 1, notes: "BOA: measured human time" },
+      { field: "operator", data_type: "string", required: 0 },
+    ],
+    legs: [],
+  }),
+
+  TYPE({
+    type_code: "ADOC.WIP.ABSORB",
+    family: "accounting",
+    short_name: "Absorb conversion cost into WIP",
+    purpose: "Capitalises the conversion cost of a work order into work-in-progress: labour, machine and overhead leave period expense and become inventory value.",
+    numbering: "ABS-{YYYY}-{MM}-{seq}",
+    next_move_type: "WRDOC.PROD_RCV",
+    next_move_trigger: "automatic",
+    approval_gate: "accounting",
+    standard_ref: "IAS 2.12-14 (cost of conversion); absorption costing",
+    fields: [
+      { field: "work_order_id", data_type: "string", required: 1 },
+      { field: "item_id", data_type: "string", required: 1 },
+      { field: "units_produced", data_type: "decimal", required: 1, notes: "The basis the absorption is spread over" },
+      { field: "labor_cost", data_type: "decimal", required: 1, notes: "BOA — Dr 1210 / Cr 6200" },
+      { field: "machine_cost", data_type: "decimal", required: 1, notes: "BOW — Dr 1210 / Cr 6100" },
+      { field: "overhead_cost", data_type: "decimal", required: 1, notes: "Absorption — Dr 1210 / Cr 6000" },
+      { field: "total_absorbed", data_type: "decimal", required: 1, notes: "labor + machine + overhead" },
+    ],
+    legs: [
+      { leg_no: 1, side: "debit", account_code: "1210", amount_expr: "labor_cost", condition: "labor_cost>0" },
+      { leg_no: 2, side: "debit", account_code: "1210", amount_expr: "machine_cost", condition: "machine_cost>0" },
+      { leg_no: 3, side: "debit", account_code: "1210", amount_expr: "overhead_cost", condition: "overhead_cost>0" },
+      { leg_no: 4, side: "credit", account_code: "6200", amount_expr: "labor_cost", condition: "labor_cost>0" },
+      { leg_no: 5, side: "credit", account_code: "6100", amount_expr: "machine_cost", condition: "machine_cost>0" },
+      { leg_no: 6, side: "credit", account_code: "6000", amount_expr: "overhead_cost", condition: "overhead_cost>0" },
+    ],
+  }),
+
+  TYPE({
+    type_code: "ADOC.COST.VARIANCE",
+    family: "accounting",
+    short_name: "Production cost variance",
+    purpose: "Clears the difference between the standard conversion cost and what the stations actually spent. Adverse means the line took longer than standard.",
+    numbering: "VAR-{YYYY}-{MM}-{seq}",
+    approval_gate: "accounting",
+    standard_ref: "IAS 2.21 (abnormal amounts are not inventory cost); standard costing",
+    fields: [
+      { field: "work_order_id", data_type: "string", required: 1 },
+      { field: "item_id", data_type: "string", required: 1 },
+      { field: "standard_cost", data_type: "decimal", required: 1, notes: "Conversion cost at routing standard" },
+      { field: "actual_cost", data_type: "decimal", required: 1, notes: "Conversion cost from measured bookings" },
+      { field: "variance_amount", data_type: "decimal", required: 1, notes: "Absolute difference" },
+      { field: "direction", data_type: "enum", required: 1, enum_values: ["adverse", "favourable"] },
+      { field: "worst_station", data_type: "string", required: 0, notes: "Which work centre drove it — the benchmark" },
+    ],
+    legs: [
+      { leg_no: 1, side: "debit", account_code: "5150", amount_expr: "variance_amount", condition: "direction=adverse" },
+      { leg_no: 2, side: "credit", account_code: "1210", amount_expr: "variance_amount", condition: "direction=adverse" },
+      { leg_no: 3, side: "debit", account_code: "1210", amount_expr: "variance_amount", condition: "direction=favourable" },
+      { leg_no: 4, side: "credit", account_code: "5150", amount_expr: "variance_amount", condition: "direction=favourable" },
+    ],
   }),
 ];
 

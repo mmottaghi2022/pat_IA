@@ -28,6 +28,8 @@ const registers = require("./registers");
 const retention = require("./retention");
 const auditfile = require("./auditfile");
 const houseSecretary = require("./house_secretary");
+const workcost = require("./workcost");
+const production = require("./production");
 
 const TOOL_NAMES = [
   "ingest_document",
@@ -45,6 +47,9 @@ const TOOL_NAMES = [
   "close_period",
   "hs_lookup",
   "hs_status",
+  "get_cost_breakdown",
+  "get_workstation_benchmark",
+  "record_production_report",
   "export_audit_file",
   "get_retention_status",
 ];
@@ -410,6 +415,76 @@ async function run(name, args = {}, persona = { name: "pat" }) {
           },
           note: "Derived, not typed. A statutory basis with open_gaps will be refused — that is the point of the coverage map.",
         };
+      }
+
+      case "get_cost_breakdown": {
+        try {
+          const rollup = workcost.rollUp({
+            itemId: args.item_id,
+            lotSize: args.lot_size ? Number(args.lot_size) : null,
+            materialCost: args.material_cost ? String(args.material_cost) : "0.00",
+            asOf: args.as_of || undefined,
+          });
+          return {
+            success: true,
+            ...rollup,
+            note: "Derived from the routing and the rates in force on as_of. Persist it with ADOC.COST.ROLLUP to keep the rate snapshot.",
+          };
+        } catch (e) {
+          return err(e.code || "COST_ERROR", e.message);
+        }
+      }
+
+      case "get_workstation_benchmark": {
+        try {
+          const bm = workcost.benchmark(args.work_order_id);
+          const actual = workcost.actualCost(args.work_order_id);
+          return {
+            success: true,
+            ...bm,
+            actual_cost: actual,
+            note: "Positive variance = the station took longer than standard and lost money. Every number comes from a booking and a rate version.",
+          };
+        } catch (e) {
+          return err(e.code || "BENCHMARK_ERROR", e.message);
+        }
+      }
+
+      case "record_production_report": {
+        try {
+          let text = args.text || null;
+          if (!text && args.document_id) {
+            const md = db().prepare("SELECT relative_path FROM document_artifacts WHERE document_id = ? AND kind = 'markdown' ORDER BY created_at DESC LIMIT 1").get(args.document_id);
+            if (!md) return err("NO_ARTIFACT", "that document has no converted text yet", { document_id: args.document_id });
+            text = store.readArtifact(md.relative_path, 1024 * 1024);
+          }
+          if (!text) return err("NO_REPORT", "provide text or document_id");
+
+          const result = production.ingestProductionReport({
+            text,
+            documentId: args.document_id || null,
+            itemId: args.item_id || null,
+            lotSize: args.lot_size ? Number(args.lot_size) : null,
+            createdBy: persona.name || "pat",
+          });
+          return {
+            success: true,
+            work_order_id: result.work_order.work_order_id,
+            booking: {
+              work_center: result.booking.work_center_code,
+              date: result.booking.booking_date,
+              units_produced: result.booking.units_produced,
+              machine_minutes: result.booking.machine_minutes,
+              labor_minutes: result.booking.labor_minutes,
+            },
+            item: result.item,
+            warnings: result.warnings,
+            actual_cost: workcost.actualCost(result.work_order.work_order_id),
+            note: "Recorded as a measured booking. Cost of conversion is derived from it; nothing is posted until ADOC.WIP.ABSORB is approved.",
+          };
+        } catch (e) {
+          return err(e.code || "REPORT_ERROR", e.message, { fields: e.fields });
+        }
       }
 
       case "hs_lookup": {

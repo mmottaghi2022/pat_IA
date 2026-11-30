@@ -21,6 +21,8 @@ const retention = require("./retention");
 const auditfile = require("./auditfile");
 const resolve = require("./resolve");
 const houseSecretary = require("./house_secretary");
+const workcost = require("./workcost");
+const production = require("./production");
 const audit = require("./audit");
 const pipeline = require("./pipeline");
 const tools = require("./tools");
@@ -112,6 +114,8 @@ module.exports = {
   auditfile,
   resolve,
   houseSecretary,
+  workcost,
+  production,
   audit,
   pipeline,
   tools,

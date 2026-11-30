@@ -51,7 +51,9 @@ INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VA
   ('6500', 'Warranty & Restructuring Expense',     4, 'expense',   'debit'),
   -- Added with the impairment document (GL-09): IAS 36 loss and its contra-asset.
   ('1690', 'Accumulated Impairment — PPE',         4, 'asset',     'credit'),
-  ('6600', 'Impairment Loss — Non-current Assets', 4, 'expense',   'debit')
+  ('6600', 'Impairment Loss — Non-current Assets', 4, 'expense',   'debit'),
+  -- M7: where the difference between standard and actual conversion cost lands.
+  ('5150', 'Manufacturing Variance',              4, 'expense',   'debit')
   ('3000', 'Retained Earnings',                   4, 'equity',    'credit'),
   ('3900', 'Revaluation Reserve',                 4, 'equity',    'credit'),
   ('4000', 'Product Sales',                       4, 'revenue',   'credit'),
