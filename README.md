@@ -249,7 +249,10 @@ flowchart LR
 - Deterministic intake checks: allowed extension, magic-byte signature, declared MIME,
   size ceiling, filename sanity, page count.
 - Originals and derived artifacts are stored under a configured root (`var/documents` by
-  default) which is explicitly **denied over HTTP** before the static handler runs.
+  default). A literal-path deny rule runs before the static handler — but it matches the
+  *encoded* path, so `/%76ar/…` reaches the files anyway, and `pat.db` is served openly by the
+  same handler. Both are verified exposures (Debug_1 **K2**) and are fixed in wave 1 of
+  [Debug_1](documents/MILESTONE_DEBUG_1.md).
 - Every state change is appended to `document_audit`; the audit chain can be verified
   (`GET /api/ingest/audit/verify`).
 - Interrupted work is recoverable: `resumeQueued()` re-queues documents stuck mid-flight,
@@ -597,7 +600,7 @@ guarantee.
 |---|---|
 | Document conversion is local by default | Docling Serve on loopback; `assertLocal()` refuses non-private hosts (`REMOTE_CONVERTER_BLOCKED`) |
 | Opt-in required to leave the machine | `PAT_ALLOW_REMOTE=1` is the only path to a remote converter, and its error text states the consequence |
-| Raw evidence never served over HTTP | `/var` and `/storage` are denied before the static handler |
+| Intended: raw evidence not served over HTTP | `/var` and `/storage` are denied by a literal-path rule before the static handler — **bypassable**, see Debug_1 K2 |
 | Currencies, amounts, identities stay in the operator's own databases | PostgreSQL + local SQLite; no third-party storage integration exists |
 | Document content is treated as untrusted data | Prompt rules and validation treat extracted text as content, not instructions |
 | Prompts and traces are inspectable | `pat_traces` records every iteration, tool call and result |
@@ -733,7 +736,7 @@ pat_IA/
 ├── migrations/                Forward-only SQLite migrations (17; 001–016 SQL, 017 JS)
 ├── scripts/                   Roster, start/stop/restart, Docling setup, registry sync,
 │                              mail seeding, retrieval evaluation, corpus generation
-├── static/                    Static assets
+├── static                     A tracked 40×40 PNG with no extension, referenced nowhere (see Debug_1 N6)
 ├── tests/                     27 test files (node:test)
 ├── test_doc/                  Sample documents for the extraction/validation benches
 ├── documents/*.md             Design and milestone documentation (see below)
@@ -751,6 +754,7 @@ Key design/milestone documents:
 | `documents/ACCOUNTING_DOCUMENTS_REGISTRY.md` | The 95-document standards registry |
 | `documents/house_secretary.md` | Immutable IDs, custody, trace |
 | `documents/MILESTONE_*` | M1–M6, M7 cost of conversion, M8 mail, M9 registry fill, M10 movements/registers, M11 movement family |
+| [`documents/MILESTONE_DEBUG_1.md`](documents/MILESTONE_DEBUG_1.md) | **Open remediation register**: 42 externally reported findings, each reproduced against the code, with verdicts, decisions and the core-accounting decision (extract → Rust service) |
 
 ---
 

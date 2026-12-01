@@ -1,210 +1,316 @@
 # Debug_1 — external code-review remediation register
 
-> **Status: OPEN — nothing has been fixed.** This document is a record, not a work log.
-> No code, schema, migration, test or configuration was changed when it was created.
+> **Status: OPEN — verified, not fixed.** Every finding has been reproduced against the code
+> (2026-12-01). No application code has been changed; this commit changes documentation only.
 
 | | |
 |---|---|
 | **Milestone** | Debug_1 (first remediation milestone after M11) |
 | **Opened** | 2026-12-01 |
-| **Reviewed commit** | `2cbf22c409422af186110dda171e085efdcf3700` (39 commits) |
-| **Source** | External consultancy code review, Maxwel Consulting, 2026-12-01, written in German (`2026 12 01 - Code-Review Pat_IA.md`) |
-| **Review method** | Static reading of the source, plus two independent cross-checks (GPT‑6 Astra via `codex exec`, Gemini 4 Neon via `pi`), then re-checking of adopted findings against the code. **No repository code was executed.** |
-| **Our verification** | **None yet.** Every item below is an unverified claim (§2, wave 0) |
-| **Scope of this file** | Findings register, triage scheme, wave plan, acceptance criteria, documentation debt |
+| **Reviewed commit** | `2cbf22c409422af186110dda171e085efdcf3700` (39 commits) — verified as HEAD |
+| **Source** | External consultancy code review, Maxwel Consulting, written in German (`2026 12 01 - Code-Review Pat_IA.md`) |
+| **Review method** | Static reading plus two independent cross-checks (GPT‑6 Astra, Gemini 4 Neon), then re-checking of adopted findings. No repository code was executed by the reviewers |
+| **Our verification** | **All 42 findings reproduced** on 2026-12-01 — method and evidence in §3 |
+| **Verified by** | Read-only inspection **plus** live probes against the running backend (`:4000`), which the reviewers did not run |
 
 ---
 
-## 1. How to read this register
+## 1. Verification result
 
-The review is itself an AI-generated document that states its own fallibility, and it
-retracted or downgraded several of its own findings after cross-checking (§8). Copying its
-claims into this repository as facts would import exactly the kind of unverified assertion the
-project's own rules forbid for documents. So:
-
-- Every row is a **claim** with a `Verification` column, all currently `unverified`.
-- Nothing here is a confirmed defect until a read-only check reproduces it (wave 0).
-- Severity is **as the review assigned it**, not as we would rank it after verification.
-- Locations (`file:line`) are as reported and may be stale after the M11 edits — they are
-  navigation hints, not evidence.
-
-A claim can leave this register in exactly three ways: **confirmed and fixed** (with the fix
-commit referenced), **confirmed and deferred** (with the reason), or **rejected** (with the
-counter-evidence). Silent removal is not an option.
-
-## 2. Why this milestone exists before any feature work
-
-The review makes one recommendation that outranks the rest and is adopted here as a gate:
-
-> The system should not process real company data, and should not be reachable over a
-> network, in its current state.
-
-Whether or not every finding survives verification, the categories it points at — no
-authentication on the write routes, the SQLite database served over HTTP, caller-supplied
-identity, and a posting core with no tests — are the ones a customer evaluation would ask
-about first. Debug_1 therefore runs **before** any further feature milestone, including the
-local-AI direction.
-
-## 3. Verification status of the review itself
-
-| Aspect | Status |
+| Verdict | Count |
 |---|---|
-| Reviewed commit matches this repository | **Confirmed** — `2cbf22c` is HEAD, 39 commits |
-| Findings reproduced by us | **None yet** — wave 0 |
-| Review's own retractions applied here | Yes (§8) |
-| Review's unverified areas (dependencies/CVEs, backups, load, external services) | Out of scope for Debug_1 |
-| Review's own caveat on the test count (414/415) | It neither confirmed nor refuted it; ours is the recorded suite result |
+| **Confirmed** — reproduced as described | 39 |
+| **Confirmed, worse than described** — reproduced and materially aggravated | 2 (K3, M4) |
+| **Confirmed with correction** — reproduced, detail refined | 1 (M12) |
+| **Rejected** | 0 |
+| **New findings raised during verification** | 3 (N7, N8, D1) |
 
-## 4. Severity waves
+The review is **factually reliable**, including line references that proved exact to the line
+(`scripts/start.sh:55`). Two of its own retractions are consistent with our checks
+(`better-sqlite3` is in `package.json`; no credentials in git history).
 
-| Wave | Theme | Gate to close the wave |
+Separately: the review's *final verdict* — no real data, no network exposure, in the current
+state — is **adopted without qualification**. K2 is not a theoretical exposure. It was
+demonstrated: the 2.5 MB SQLite database was downloaded over HTTP without credentials, and the
+`/var` deny-rule was bypassed with percent-encoding to retrieve a converted document.
+
+## 2. What could and could not be tested
+
+| | |
+|---|---|
+| **Executed** | HTTP probes against the running backend (anonymous GETs, MCP `call_tool` with chosen personas, static-file access, encoded-path bypass), Node one-liners against the real payload hash function, SQLite/schema introspection |
+| **Not executed** | Anything requiring PostgreSQL — it was **not running** during verification, so every PG-dependent claim (K5, K6, H7–H12, H14) was verified **by reading the code and schema only**. They are confirmed by inspection, not by a failed/observed transaction |
+| **Not attempted** | Exploiting K4 (SQL injection): it needs PostgreSQL and would write data. Confirmed by code path; the reviewers' assessment (single statement, subqueries only) is consistent with `pg`'s extended protocol |
+| **Not run** | The test suite, for this milestone. No code changed; the last recorded run was 415 tests / 414 pass / 1 skipped |
+
+## 3. Evidence log (the audit trail this milestone is built on)
+
+Each item is reproducible in one command against a running backend.
+
+| # | Probe | Result |
 |---|---|---|
-| **0** | Verify | Every claim is classified confirmed / rejected / unreproducible, with the check recorded |
-| **1** | Access control | Server binds loopback by default; only a `public/` root is served; authenticated session required for every state-changing route; identity cannot be supplied by the caller; K4 injection closed |
-| **2** | Installability + test foundation | `setup.sh` succeeds on an empty database in CI; posting-core tests run against PostgreSQL in CI (posting, stock issue, reversal, denied access) |
-| **3** | Posting and inventory correctness | Stock decreases on issue under every costing method; per-currency balance enforced; reversal restores currency; tax split posted; exact minor-unit arithmetic; hash chain covers the entry content and is verified |
-| **4** | One posting path | Model and HTTP routes can only create proposals; a signed-in human approves the exact displayed values; a single service posts exactly once |
-| **5** | Structure and truth | `server.js` decomposed; one leading store per data domain; UI builds locally; every README claim is backed by a test |
+| 1 | `GET /pat.db` | `HTTP 200`, **2,572,288 bytes**, `file` → *SQLite 3.x database, user version 17* — no credentials |
+| 2 | `GET /var/documents/…/document.json` | `HTTP 404` — the deny rule works on the literal path |
+| 3 | `GET /%76ar/documents/…/document.json` | **`HTTP 200`, 84,888 bytes** — deny rule bypassed by percent-encoding |
+| 4 | `GET /.env` | `HTTP 404` — Express does not serve dotfiles (confirms the review's nuance) |
+| 5 | `POST /api/mcp` `confirm_object`, no persona | `FORBIDDEN_SCOPE` — scope enforcement *does* work when no identity is claimed |
+| 6 | …same, `persona: {"name":"Ink"}` | **passes the `hil` scope** (fails only on missing arguments) |
+| 7 | …same, `persona: {"name":"Zed2","title":"HIL"}` | **passes the `hil` scope** — an invented name plus a title yields the HIL role (K3, sharpened) |
+| 8 | …same, `persona: {"name":"Zed1"}` | `FORBIDDEN_SCOPE` — unknown name without title is correctly refused |
+| 9 | …same name once with `title:"HIL"`, then without any title | **both pass** — role cache is keyed on name only (new finding N7) |
+| 10 | `computeDocumentHash({net_amount, line_items})` vs the same with entirely different lines | **identical hashes** — nested keys are dropped by the array replacer (N1) |
+| 11 | `app.listen(PORT)` with no host | binds all interfaces (K1) |
+| 12 | `schema.sql` inspection | `core.items` (l.180) → `core.parties` (l.293); no `CREATE EXTENSION pgcrypto`; balance trigger sums without currency; hash omits amounts (K5, H7, H8) |
+| 13 | `seed.sql:56` | `('5150', … 'debit')` without a trailing comma; account `7200` type `other` not in the enum; `1130/1590/1690` are `asset` + `credit`, which the trigger rejects (K5) |
 
-Waves 1–3 are the release gate for real data. Waves 4–5 may run in parallel with feature work.
+## 4. Decisions
 
----
+Four decision classes. The class determines who owns the work and when it can land.
 
-## 5. Critical findings (as reported)
+| Class | Meaning |
+|---|---|
+| **FIX** | Local correction, no design change. Do it now; it cannot regress anything |
+| **REDESIGN** | The current structure cannot hold the invariant. Needs a design decision first |
+| **REBUILD** | The component is being replaced (see §6, core accounting) |
+| **ACCEPT** | Real, judged acceptable **with a recorded rationale** — never silently |
 
-| ID | Claim | Location (as reported) | Verification | Wave |
-|---|---|---|---|---|
-| **K1** | No authentication on the 59 app routes; `app.listen(PORT)` binds all interfaces; `PAT_API_TOKEN` covers only `/api/ingest`. `POST /api/operations` writes invoices/payments/reversals to the ledger; `POST /api/reset` drops eight tables and runs a shell script with no origin or content-type check; `POST /api/pat/chat` accepts a caller-supplied model name | `server.js:3611`, `:1378`, `:3055`, `:3161` | unverified | 1 |
-| **K2** | `express.static('.')` serves the working directory, including `pat.db` (conversations, mail with attachments, approvals, document data). The `/var` `/storage` deny rule checks the still-encoded path, so `/%76ar/…` bypasses it; on case-insensitive filesystems `/Var/…` does too | `server.js:3608`, `:3603` | unverified | 1 |
-| **K3** | Role is looked up server-side but from the **caller-supplied name**; naming a seeded person yields that person's role, and an unknown name with the title "Accountant" resolves to accounting; unknown names count as identified and may use the 25 of 30 write tools that need no specific role | `server.js:2930`, `kernel/authority.js:82` | unverified | 1 |
-| **K4** | `create_followup` interpolates `due_in_days` into `interval '${args.due_in_days} days'`; `validateArgs` only checks required-field presence; reachable unauthenticated via `/api/mcp`. Single-statement protocol limits the blast radius; the sibling `createFollowup` uses `Number()` and is not vulnerable | `server.js:2194`, `kernel/execute.js`, `server.js:923` | unverified | 1 |
-| **K5** | A fresh install fails: `core.items` references `core.parties` before it is created; the hash trigger calls `digest()` without `pgcrypto` being installed; `seed.sql` is missing a comma and uses an undefined account type `other`; accounts 1590/1130/1690 are `asset` with `credit` normal balance, which the trigger rejects. `setup.sh` hides all of it (`psql` without `ON_ERROR_STOP`, output filtered through `grep -v`, `pipefail`) | `schema.sql:189`, `:293`, `:129`, `:32`; `seed.sql:56`, `:45` | unverified | 2 |
-| **K6** | Under `weighted_average` (the DB default and the default for model-created items) an issue posts cost and logs consumption but never decrements `quantity_remaining`, and there is no stock-sufficiency check; both exist only in the FIFO branch. Result: stock never falls, while the inventory account does | `server.js:983–1007`, `:1022–1028`, `:2068`, `schema.sql:185` | unverified | 3 |
+## 5. Finding register with verdicts
 
-## 6. High findings (as reported)
+### 5.1 Critical
 
-### Approvals and the assistant
-
-| ID | Claim | Location | Verification | Wave |
-|---|---|---|---|---|
-| **H1** | `record_invoice` / `record_payment` write `status = 'posted'` directly, requiring only the accounting role and no approval — contradicting the README's "the assistant cannot post". Document excerpts enter the system prompt, so injection defence is prompt-only | `server.js:2560+`, `:3239` | unverified | 4 |
-| **H2** | The approvals register does not evidence who decided: `decide` records the authority holder as decider regardless of caller; `/api/pat/decisions/record` takes the name from the request; `delegate` is open to any caller; the approval hash chain is never verified and has no anti-mutation triggers | `server.js:2431`, `:811` | unverified | 4 |
-| **H3** | The two-stage master-data approval can be skipped: `confirm_object` requires the `hil` role but accepts the status `accounting_approved`, so HIL can perform the accounting approval, and no check exists that a HIL approval preceded it | `kernel/registry.js:540`, `server.js:2852` | unverified | 4 |
-| **H4** | Derived amounts are overridable: the tool description says the model cannot set amounts or counterparties, but every `payload` field is merged as an override and then recorded in the provenance as a *reviewer* correction | `documents/tools.js:768–774`, `documents/assemble.js:568` | unverified | 4 |
-| **H5** | A document can be approved before processing: `approveDocument` rejects only failed documents and those with open blocking reviews, and a fresh upload has none — so it becomes `validated` immediately and is never processed. Approver names come from the request | `documents/pipeline.js:533` | unverified | 4 |
-| **H6** | Production and period controls are bypassable: with no `work_center_authority` rows any known person may report and any supplied name may validate; self-validation is not blocked (contrary to `SYSTEM.md`); `record_production_report` bypasses the mail validation path entirely; `close_period` is open to any role with caller-supplied checklist, hash and approver | `mail/intake.js:126`, `:207`; `SYSTEM.md:789` | unverified | 4 |
-
-### Accounting and inventory
-
-| ID | Claim | Location | Verification | Wave |
-|---|---|---|---|---|
-| **H7** | Currencies are mixed or lost: the balance trigger is not per currency, so 100 USD debit against 100 EUR credit balances; invoice/payment postings pass no currency and default to USD; reversal does not read the original currency, leaving the EUR balance and adding a spurious USD entry | `schema.sql:86`, `server.js:1335` | unverified | 3 |
-| **H8** | The hash chain does not cover content: it hashes only predecessor, event id, type and timestamp — no amounts, accounts or entries. The predecessor is selected by `created_at` without a lock (forking), and two events created in one transaction share a timestamp, leaving the link ambiguous. No ledger chain verification exists; `/api/ingest/audit/verify` covers only the document audit log | `schema.sql:129` | unverified | 3 |
-| **H9** | Posted events are extensible: triggers block update and delete of entries but not insertion of additional balanced lines into a posted event, and the event hash is unchanged by it. No HTTP route for this was found | `schema.sql:113` | unverified | 3 |
-| **H10** | No idempotency: no idempotency keys, `source_ref` is not unique, a client retrying after a timeout can double-post, and the same posting can be reversed more than once | — | unverified | 3 |
-| **H11** | Invoice posting does no tax split: a sales invoice of 119 including 19 tax is booked entirely to revenue, and purchase invoices omit input tax; the path does not use the Xdoc tax templates | `server.js:1133–1185` | unverified | 3 |
-| **H12** | Price variance is mishandled: without a linked goods receipt the code compares against an expected value of 0, so the whole amount becomes a variance posted to 1200 raw materials — a service invoice increases inventory value. Reversal reverses only the main entry, leaving the variance | `server.js:1104`, `:1152` | unverified | 3 |
-| **H13** | Locations are ignored on issue: `core.batches` stores no location, so an issue against warehouse A can consume B; a FIFO transfer reduces stock without creating it at the destination | — | unverified | 3 |
-| **H14** | The posting core uses floating point (`Number`) with a 0.005 tolerance, despite the README saying otherwise; the database rounds per row to two decimals and rejects the entry if debits and credits then disagree — so equal errors on both sides pass unnoticed. The documents module uses integer minor units | `server.js:896` | unverified | 3 |
-
-### Tests
-
-| ID | Claim | Verification | Wave |
+| ID | Verdict | Decision | Wave |
 |---|---|---|---|
-| **H15** | No test starts `server.js` or exercises the posting logic against PostgreSQL; the 27 files use in-memory SQLite, a fake converter and source-text greps, and there is no CI. Defects like K5 and K6 therefore cannot be caught | unverified | 2 |
+| **K1** No auth on 59 app routes; binds all interfaces; reset + model choice caller-controlled | **Confirmed** (inspection) | **FIX** — bind `127.0.0.1` by default, auth middleware before every route, drop reset from normal operation, server-side model allow-list | 1 |
+| **K2** `pat.db` and evidence downloadable over HTTP; `/var` deny bypassable | **Confirmed — demonstrated** (evidence 1–3) | **FIX** — serve only a `public/` root; resolve and compare the decoded path; keep runtime data outside the served tree | 1 |
+| **K3** Identity/role from the request; title fallback mints roles | **Confirmed — worse** (evidence 5–9): a fabricated name + `title:"HIL"` satisfies the `hil` scope, so all 30 write tools are reachable, not 25 | **REDESIGN** — identity only from an authenticated session; delete the title fallback; unknown caller = rejected | 1 |
+| **K4** SQL injection via `create_followup` | **Confirmed** (interpolation at `server.js:2194`; `validateArgs` checks presence only) | **FIX** — bind the value as a parameter; add type/range/enum validation to the gate | 1 |
+| **K5** Fresh install fails on four independent defects | **Confirmed** (evidence 12–13) | **FIX** — but the contra-asset rule is a **REDESIGN**: `asset`+`credit` is correct accounting, so the "one hard rule" trigger is wrong, not the seed | 2 |
+| **K6** `weighted_average` never decrements stock and never checks sufficiency | **Confirmed** (FIFO branch updates `quantity_remaining`; weighted-average branch does not) | **REBUILD** — part of the posting core (§6) | 3 |
 
-## 7. Medium and low findings (as reported)
+### 5.2 High — approvals and the assistant
 
-| ID | Claim | Location | Verification | Wave |
-|---|---|---|---|---|
-| M1 | Intent detection and tool-set names disagree — only `document` and `purchase_request` match, everything else falls back to `general`, so approval tools are not offered in chat | `memory/router.js`, `kernel/registry.js:673` | unverified | 4 |
-| M2 | The router does not pass `raw` on, so without a detected item or party the automatic document search finds nothing | `memory/retriever.js:41` | unverified | 4 |
-| M3 | Approved document actions are not executed — approval only changes a status | `documents/pipeline.js:588` | unverified | 4 |
-| M4 | Re-processing a document overwrites a legal hold (nothing is deleted automatically today) | `documents/retention.js:82` | unverified | 5 |
-| M5 | A mail message is marked processed before processing finishes, so after a failed attachment the rest of the message is skipped | `mail/intake.js:104` | unverified | 4 |
-| M6 | Local processes can forge a sender, and IMAP uses a fixed `pat`/`pat`; both services are loopback-only | `mail/server.js:96`, `mail/index.js:14` | unverified | 5 |
-| M7 | SMTP advertises a 25 MB limit but does not enforce it; a very large message can exhaust memory | `mail/server.js:155` | unverified | 5 |
-| M8 | `PAT_ALLOW_REMOTE=1` permits a remote converter and, without a token, also opens `/api/ingest` to other machines | `documents/routes.js:51` | unverified | 1 |
-| M9 | The local-converter check accepts any hostname without a dot and does not follow redirects | `documents/docling.js:25` | unverified | 1 |
-| M10 | Without `~/.pi/agent/models.json` containing the `maxwel` provider the server does not start; `OPENROUTER_API_KEY` from `.env.example` is unused and `.env` is not loaded on a normal start | `pat-ai.js:11` | unverified | 5 |
-| M11 | React, Babel and Tailwind load from third-party CDNs without SRI; the UI is unusable offline | `index.html:9–25` | unverified | 5 |
-| M12 | The API base is hard-coded to `localhost:4000`, and the warehouse view shows unlabelled sample data on load failure | `main-platform.jsx:12` | unverified | 5 |
-| M13 | The start script echoes `DATABASE_URL`, possibly including a password | `scripts/start.sh:55` | unverified | 1 |
-| M14 | Warehouse, tasks and master data exist in both SQLite and PostgreSQL without a single owner or shared transaction | `server.js:2852`, `migrations/015_warehouses.sql` | unverified | 5 |
-| M15 | `server.js` (3,671 lines) mixes schema creation, posting logic, routes and tools; SQLite tables are created partly there and partly in migrations | `server.js` | unverified | 5 |
-| N1 | `computeDocumentHash` omits the content of nested fields such as invoice lines; the function is not called outside tests | `documents/xdocs.js:1851` | unverified | 5 |
-| N2 | `checkFilingGate` is meant to secure tax filings but is only called from tests | `documents/xdocs.js:1831` | unverified | 5 |
-| N3 | File intake follows symbolic links (requires write access to the intake directory) | `documents/pipeline.js:232` | unverified | 5 |
-| N4 | The prompt instructs Pat to store delivery terms in `vendor_terms`, but no tool exists to do so | `pat-ai.js:154` | unverified | 5 |
-| N5 | `package.json` declares ISC while the README says there is no licence, and no licence file exists | `package.json:22` | unverified | 5 |
-| N6 | The repository root carries an earlier AI review as RTF, personal paths in `.pi/agents`, and a PNG named `static` without an extension | repository root, `.pi/agents/` | unverified | 5 |
+| ID | Verdict | Decision | Wave |
+|---|---|---|---|
+| **H1** Invoice/payment tools post `status='posted'` with no approval | **Confirmed** | **REDESIGN** — one posting path; tools propose only | 4 |
+| **H2** Approvals register does not evidence the decider; chain never verified | **Confirmed** (decider = `r.decider`; `decided_by` from request body; no verify function exists) | **REDESIGN** — decider = authenticated session; verify the chain on read and on write | 4 |
+| **H3** Two-stage master-data approval skippable by the HIL role | **Confirmed** (`confirm_object` scope `hil`, accepts `accounting_approved`) | **FIX** — split into two scoped tools with a status precondition | 4 |
+| **H4** Model-supplied payload recorded as reviewer correction | **Confirmed** (`payload` merged into `overrides`; provenance says "supplied by the reviewer") | **FIX** — drop `payload` for Xdoc proposals; add a distinct `model_supplied` provenance source | 4 |
+| **H5** Documents approvable before processing | **Confirmed** (only `failed` and blocking reviews are refused; approver from body) | **FIX** — require `converted` + extraction + validation verdict before approval | 4 |
+| **H6** Production/period controls bypassable | **Confirmed** (`allowed.length &&` guard; no self-validation check; `record_production_report` and `close_period` both scope `*`) | **REDESIGN** — empty authority = deny, not allow; self-validation refused; posting authority required | 4 |
 
-## 8. Findings the review itself withdrew or qualified
+### 5.3 High — accounting and inventory
 
-Recorded so they are not re-imported as defects:
+| ID | Verdict | Decision | Wave |
+|---|---|---|---|
+| **H7** Balance not checked per currency | **Confirmed** (`SUM(debit) <> SUM(credit)` with no currency grouping) | **REBUILD** (§6) | 3 |
+| **H8** Hash omits amounts/accounts; predecessor chosen by `created_at` without a lock or tiebreaker; never verified | **Confirmed** | **REBUILD** (§6) — content-addressed chain over the full entry set + monotonic sequence | 3 |
+| **H9** Lines can be inserted into a posted event | **Confirmed** (triggers cover UPDATE/DELETE only) | **FIX** — refuse INSERT into a posted event's entries | 3 |
+| **H10** No idempotency; `source_ref` not unique; no double-reversal guard | **Confirmed** | **REBUILD** (§6) — idempotency key on the posting API, unique constraint, reversal-once invariant | 3 |
+| **H11** No tax split on sales or purchase invoices | **Confirmed** (Dr 1100 / Cr 4000 for the gross; no 2300/2200 legs) | **REBUILD** (§6) — post from the Xdoc tax template, not from a gross total | 3 |
+| **H12** Price variance vs an expected 0, posted to inventory; reversal leaves the variance | **Confirmed** (`receiptCostInfo` returns `estimated: 0` with no movements; account defaults to 1200) | **REBUILD** (§6) — no GRN = no variance leg | 3 |
+| **H13** Batches carry no location; transfers reduce stock without adding it | **Confirmed** (`core.batches` has no location column; warehouses exist only on movements) | **REBUILD** (§6) — stock is per item **and** location | 3 |
+| **H14** Posting core uses floats with a 0.005 tolerance | **Confirmed** (`Number()`; `Math.abs(d - c) > 0.005`) | **REBUILD** (§6) — exact decimal only | 3 |
+| **H15** No test boots the server or exercises posting against PostgreSQL | **Confirmed** (no test requires `server.js`, `pg`, or spawns a process) | **FIX** — wave 2, and it is the precondition for the rebuild | 2 |
 
-| From | Original claim | Resolution in the review |
+### 5.4 Medium and low
+
+| ID | Verdict | Decision | Wave |
+|---|---|---|---|
+| **M1** Intent names and tool-set keys disagree (only `document`/`purchase_request` match) | **Confirmed** | FIX | 4 |
+| **M2** Router never passes `raw`, so document search runs on entity names only | **Confirmed** (`route()` returns no `raw`; `searchDocuments` reads `envelope.raw`) | FIX | 4 |
+| **M3** Approved document actions are never executed | **Confirmed** (no executor exists) | FIX | 4 |
+| **M4** Re-processing overwrites a legal hold | **Confirmed — worse**: a hold is stored as `retention_until = NULL`, and `assign()` unconditionally overwrites it, so a held document is indistinguishable from a `PERM` one | REDESIGN — an explicit `legal_hold` column | 4 |
+| **M5** Mail marked processed before processing finishes | **Confirmed** (`processed = 1` before dispatch) | FIX | 4 |
+| **M6** Mail sender forgeable; IMAP `pat`/`pat` | **Confirmed** (loopback-only, so impact is local) | FIX — random credentials at start, document the trust boundary | 5 |
+| **M7** SMTP advertises 25 MB, enforces nothing | **Confirmed** (EHLO advertises `SIZE`; no DATA cap) | FIX | 5 |
+| **M8** `PAT_ALLOW_REMOTE=1` also opens `/api/ingest` | **Confirmed** (auth middleware short-circuits on `allowRemote`) | FIX — separate the two switches | 1 |
+| **M9** Local-converter check accepts any dotless host; redirects not checked | **Confirmed** (`[a-z0-9-]+` in `PRIVATE_HOSTS`; no `redirect: "manual"`) | FIX | 1 |
+| **M10** `models.json` required at load; `.env` never loaded; `OPENROUTER_API_KEY` unused | **Confirmed** (no `dotenv`, no reference) | FIX — explicit provider config with a clear failure | 5 |
+| **M11** CDN scripts without SRI | **Confirmed** (4 scripts, 0 `integrity`) | FIX — vendor the assets | 5 |
+| **M12** Hard-coded API base; sample data shown unlabelled | **Confirmed with correction**: the **Ledger** module *does* label demo data; **Warehouse** silently falls back to the `ITEMS`/`BATCHES`/`MOVEMENTS` constants with a static subtitle | FIX | 5 |
+| **M13** Start script prints `DATABASE_URL` | **Confirmed** — `scripts/start.sh:55` prints `$(pat_db_url)`, which returns `DATABASE_URL`, credentials included. (Our first grep missed it because the call site is indirect; the review's line reference was exact) | FIX | 1 |
+| **M14** Master data in both stores, no shared transaction | **Confirmed** | REDESIGN — one owner per domain | 5 |
+| **M15** `server.js` 3,671 lines mixing schema, posting, routes, tools | **Confirmed** | REDESIGN — follows from §6 | 5 |
+| **N1** `computeDocumentHash` omits nested field content | **Confirmed — demonstrated** (evidence 10: different invoice lines, identical hash) | FIX | 5 |
+| **N2** `checkFilingGate` only called from tests | **Confirmed** | FIX — wire it into the filing path | 5 |
+| **N3** Intake follows symlinks | **Confirmed** (no `realpath`/`lstat`) | FIX | 5 |
+| **N4** No tool writes `vendor_terms` | **Confirmed** (table exists, no tool) | FIX | 5 |
+| **N5** `package.json` says ISC, no `LICENSE` file | **Confirmed** | OWNER — licensing is handled outside this milestone | — |
+| **N6** Review RTF, personal paths, extension-less PNG in the repo | **Confirmed**: `static` is a **tracked 40×40 PNG** (not a directory) and is referenced nowhere; `First Architectural Reading gpt.rtf` is tracked; the personal notes and the API-key RTF are gitignored and untracked | FIX — untrack, add to `.gitignore` | 5 |
+
+### 5.5 New findings raised during verification
+
+| ID + finding | Verdict | Decision | Wave |
+|---|---|---|---|
+| **N7** Role cache poisoning — `authority.resolve()` memoises by lowercase name only, ignoring the title used, so a role minted by `title:"HIL"` is reused for that name later (evidence 9) | **Confirmed — demonstrated** | FIX — cache only DB-resolved identities, or key on the full input | 1 |
+| **N8** Scope coverage is thin, not absent — only 5 of 56 tools declare a scope and 25 of 30 write tools declare none, so enforcement protects 5 tools, and K3 reaches even those | **Confirmed** | REDESIGN with K3 — every write tool declares a scope; default deny | 1 |
+| **D1** `README.md` and `documents/SYSTEM.md` described the `/var` deny rule as effective and `static/` as an asset directory. Both corrected: the deny rule is bypassable (K2) and `static` is a stray PNG | **Confirmed — fixed** | FIX (done) | — |
+
+## 6. Decision D-CORE-1: the accounting core — extract first, then Rust
+
+### 6.1 What the verified findings actually say about the core
+
+The 42 findings do not distribute evenly. Sorting them by **where the defect lives** changes
+what "rewrite the core" should mean:
+
+| Where the defect lives | Findings | Fixed by Rust? |
 |---|---|---|
-| Neon | `setup.sh` does not install `better-sqlite3` | **Withdrawn** — it is in `package.json` and installed by `npm install` |
-| Astra | No SQL injection found in the main paths | Kept as an explicit non-guarantee, not as a clean bill |
-| Neon | Arbitrary SQL via the `create_followup` injection | **Qualified** — single statement only; the finding stands |
-| Neon | Symlink following is high severity | **Downgraded** to low (needs write access to the intake folder) |
-| Neon | Credentials may be committed | **Not substantiated** — history pattern search found none; a dedicated scanner is still recommended |
-| Neon | Line numbers in `schema.sql` / `seed.sql` | **Partly wrong**; this register keeps them only as hints |
+| Route/auth/transport (Express, static files, unauthenticated HTTP) | K1, K2, K3, K4, M8, M9, M13 | **No** |
+| Identity, approvals, workflow authority | H1, H2, H3, H5, H6, M1, M4 | **No** |
+| Documents / mail module | H4, M2, M3, M5, M6, M7, N1, N3 | **No** |
+| **The posting core itself** (stock, currency, tax, variance, hash, idempotency, exact arithmetic) | **K6, H7, H8, H9, H10, H11, H12, H13, H14** | **Partly — see 6.2** |
+| Installability and tests | K5, H15 | **No** |
 
-## 9. Documentation debt (README/SYSTEM claims contradicted by the code)
+Nine findings are genuinely core-accounting. Everything else would survive a language change
+untouched — a Rust service behind the same unauthenticated proxy would leak `pat.db` exactly as
+it does today.
 
-Tracked as a separate workstream because it is cheap to fix and expensive to leave: a
-document that overstates maturity is the failure this project's rules exist to prevent.
+### 6.2 What Rust buys, and what it does not
 
-| Document claim | Reported reality | Verification | Wave |
+| Rust gives | Rust does not give |
+|---|---|
+| **Exact decimal arithmetic** by construction (`rust_decimal`), so H14's float tolerance cannot reappear | **Traceability of operator changes** — no language records *who* did *what*; that is authenticated identity + an append-only log + idempotency + a content hash. All four are design decisions, and all four are missing today (K3, H2, H8, H10) |
+| **Type-level invariants**: a `Posting` cannot be constructed unbalanced; `Quantity` cannot be negative without a checked type; a posted event's entries are immutable by ownership | Concurrency safety *for the database* — PostgreSQL already serialises; Rust removes data races in the service, not double-postings |
+| **Exhaustive handling** of movement kinds and leg templates (a new movement type will not silently fall into a default branch — today `costing_method` defaults silently) | Auditing, retention, mail, documents, UI — those stay where they are |
+| **No `undefined`, no silent coercion**: the class of bug where a missing currency became USD (H7) becomes a compile error | Organisational certainty: a rewrite is a second system to maintain, and needs the same test discipline |
+| **Deterministic replay**: a pure posting function makes "re-derive the ledger from events" testable | Speed of delivery: no date on this milestone, and the current defects are *not* performance defects |
+
+**Correction of a premise worth stating plainly:** "Rust is more accurate because it traces
+changes of operators in complex environments" is not how it works. Accuracy under concurrency
+and *attribution* of changes are separate properties. Rust strengthens the first (no floats, no
+shared mutable state, exhaustive types). The second requires: an authenticated actor on every
+write, an event that records that actor and the session, an idempotency key that makes retries
+harmless, a chain that covers the *content*, and a verifier that runs. Those are specified in
+§6.4 and must be built whichever language hosts them.
+
+### 6.3 The decision
+
+**Do not start with a rewrite.** Verified reasons:
+
+1. **The candidate surface is small.** The posting core is ~350 lines today
+   (`postJournalEntry` 27, `handleStockMovement` 113, `receiptCostInfo` 19, `handleInvoice` 97,
+   `handlePayment` 75, plus `withTransaction`). The remaining ~3,300 lines of `server.js` are
+   routes, schema bootstrap and tool handlers that a rewrite would not touch.
+2. **Rewriting without H15 re-creates the same defects.** There is currently no test that
+   exercises posting against PostgreSQL. A rewrite would inherit an unverifiable contract.
+3. **Half the core defects are invariants in the wrong layer.** Per-currency balance (H7),
+   content hashing (H8), insert-into-posted (H9) and idempotency (H10) belong in PostgreSQL
+   constraints first — they are cheap, immediate, and protect the data even while the new
+   service is being written.
+4. **The core must be extracted before it can be replaced.** Today posting is entangled with
+   Express handlers (M15); a Rust service cannot be introduced until there is a seam.
+
+**Decision:**
+- **D-CORE-1a (now):** make PostgreSQL the enforcer of the invariants that must never break —
+  per-currency balance, content-covering hash with a monotonic sequence, no INSERT into posted
+  events, non-negative stock per item+location, `source_ref` uniqueness. These are migrations
+  and triggers, and they are testable without any rewrite.
+- **D-CORE-1b (wave 3):** extract the posting core behind a narrow API —
+  `post(event) -> receipt`, `reverse(event_id) -> receipt`, `balance(account, currency, as_of)` —
+  in its current language, with the invariant suite as the contract. This is the seam.
+- **D-CORE-1c (wave 3, after 1b):** implement that API as a **separate Rust posting service**
+  (single writer, exact decimal, typed invariants, content-hash chain, idempotency keys),
+  and run the conformance suite against both implementations before the flag flips.
+- **D-CORE-1d:** Rust is the *host* for the invariants, not the source of them. Traceability
+  (§6.4) is specified independently and must be demonstrable in the Node implementation first —
+  otherwise the rewrite would produce a fast, typed system that still cannot say who posted what.
+
+**Alternative considered and rejected:** a typed Node/TypeScript core with `decimal.js`. It is
+cheaper and would fix H14, but it keeps the runtime that allowed `undefined` currency to become
+USD, and the "single writer" property would remain a convention rather than a structural
+guarantee. Rejected as the *target*, retained as the *interim*: the extracted core in 1b may be
+typed JavaScript if that ships the seam sooner.
+
+### 6.4 The traceability contract (language-independent)
+
+Required before any posting code is called "traceable":
+
+| Requirement | Today | Target |
+|---|---|---|
+| Authenticated actor on every write | caller-supplied name (K3) | session-derived identity; unknown = rejected |
+| Event records actor, session, intent, and the request id | `created_by` string | same, from the session, immutable |
+| Idempotency key | none (H10) | mandatory on `post()`; replay returns the original receipt |
+| Chain covers content | ids and timestamps only (H8) | previous hash + full entry set + actor + amounts, over a monotonic sequence |
+| Chain verification runs | never | on write, on read, and in CI against a replayed ledger |
+| Every mutation attempt is logged, including denials | tool denials traced; HTTP not | one audit stream for HTTP and tools |
+| Replay: ledger re-derivable from events | not possible (posting logic is in handlers) | `replay(events) == ledger` asserted in tests |
+
+### 6.5 Acceptance criteria for the core work
+
+1. The invariant suite runs against PostgreSQL in CI and fails on each of K6, H7–H14 if
+   reintroduced (mutation testing on the invariants, not just happy paths).
+2. `replay(events)` reproduces every balance to the cent, for a corpus that includes: multi-currency
+   invoices, reverse-charge purchases, a reversal, a price variance with and without a GRN, an
+   adjustment overage and shrinkage, and a retried request.
+3. The Rust service and the extracted JS core produce **identical** results for that corpus
+   before any traffic is switched.
+4. No posting path exists outside the service: the Express routes and the tool registry can only
+   create proposals.
+5. Documented reconciliation (physical count, invoice/bank match) if real data was ever processed.
+
+## 7. Wave plan
+
+| Wave | Content | Findings | Exit criterion |
 |---|---|---|---|
-| "The assistant cannot post" | Invoice and payment tools post directly (H1) | unverified | 4 |
-| "Authority comes from the organisation" | The caller names the person whose role is used (K3) | unverified | 1 |
-| "Balanced per currency" | All currencies are summed (H7) | unverified | 3 |
-| "No model arithmetic on money" | True for the documents module, not for the posting core (H14) | unverified | 3 |
-| "The hash chain detects change" | Ledger hash omits amounts and accounts, and is never verified (H8) | unverified | 3 |
-| "Every tool call passes one gate" | Chat/MCP do; the same postings are reachable via HTTP routes without it (K1) | unverified | 1 |
-| "No tool approves an internal document" | Consistent — but a *document* can be approved pre-processing (H5) and actions are not executed (M3) | unverified | 4 |
+| **0** | Verify | all 42 | **done** — this document |
+| **1** | Access control | K1–K4, K3/N7/N8, M8, M9, M13 | loopback bind; auth before every route; `public/` only; no caller-supplied identity; injection closed; no credentials printed |
+| **2** | Install + tests | K5, H15 | `setup.sh` green on an empty DB in CI; posting/stock/reversal/denial tests run against PostgreSQL |
+| **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | §6.5 criteria 1–3 |
+| **4** | One posting path | H1–H6, M1–M5 | only proposals from tools/routes; approval binds the displayed values; one writer |
+| **5** | Structure and truth | M6–M15, N1–N6 | `server.js` decomposed; every README claim backed by a test |
 
-Already honest in the current documentation and **not** part of this debt: unsigned
-signatures, remote model, heuristic extraction, the two-store schema split.
+Waves 1–3 are the gate for real data. The review's recommendation to treat a previously
+network-exposed instance as a data-leak event is adopted into wave 1's exit criteria.
 
-## 10. What the review credits, and what remediation must not break
+## 8. Documentation debt
 
-- Immutable document evidence: delete-proof rows, sealed columns, no overwrite on store.
-- The document audit log is stronger than the ledger hash chain: it covers event detail, is
-  verifiable and trigger-protected.
-- Intake validation (size, filename, extension, magic bytes, `unscanned` marking).
-- Integer minor-unit arithmetic in validation and cost calculation.
-- Transactional postings, FIFO batch locking, corrections as counter-entries.
-- Parameterised SQL in most queries (K4 is the one substantiated exception).
-- Numbered SQLite migrations, one transaction each.
-- No credentials found in git history by pattern search.
+Verified against the code (all confirmed):
 
-## 11. Out of scope for Debug_1
+| Claim | Reality | Fix in |
+|---|---|---|
+| "The assistant cannot post" | `record_invoice`/`record_payment` post directly (H1) | wave 4 |
+| "Authority comes from the organisation" | caller names the person (K3, N7) | wave 1 |
+| "Balanced per currency" | summed across currencies (H7) | wave 3 |
+| "No model arithmetic on money" | true in `documents/`, false in the posting core (H14) | wave 3 |
+| "The hash chain detects change" | omits amounts and accounts; never verified (H8) | wave 3 |
+| "Every tool call passes one gate" | true for chat/MCP; HTTP routes bypass it (K1) | wave 1 |
+| "No tool approves an internal document" | true — but a document can be approved pre-processing (H5) and approved actions never execute (M3) | wave 4 |
 
-Dependency CVEs, backup and restore, load behaviour, and the operation of external services —
-the review did not examine these, and this milestone does not claim to cover them. A future
-milestone must, before any production claim.
+Already honest and **not** part of this debt: unsigned signatures, remote model, heuristic
+extraction, the two-store split, the 13 partial registry documents.
+
+**Rule adopted:** a README claim about behaviour is only admissible if a test asserts it. Until
+then it is marked as a goal.
+
+## 9. What remediation must not break
+
+Verified as genuine strengths: delete-proof, sealed document evidence; the document audit log
+(strengthened with event detail, verifiable, trigger-protected — **stronger than the ledger
+hash**, and a template for the core); deterministic intake validation; integer minor units in
+validation and cost calculation; transactional postings with FIFO batch locking; parameterised
+SQL apart from K4; numbered SQLite migrations with one transaction each; no credentials in git
+history.
+
+## 10. Out of scope
+
+Dependency CVEs, backup/restore, load behaviour, external-service operations. The review did not
+examine them and this milestone does not claim to.
+
+## 11. Open owner decisions
+
+1. **Wave 1 sequencing** — freeze feature work until access control lands, or run them in
+   parallel on a branch?
+2. **The Rust target** — accept D-CORE-1c (separate service), or decide now that the interim
+   typed JS core (1b) is permanent and drop Rust?
+3. **N5 licensing** — `package.json` says ISC, no `LICENSE` exists; this milestone does not
+   touch it.
+4. **N6 repository hygiene** — one tracked RTF review and one stray PNG; untrack or keep?
+5. **Reconciliation** — was this instance ever reachable beyond loopback? That decides whether
+   wave 1's exit includes treating `pat.db` contents as exposed.
 
 ## 12. Definition of done
 
-Debug_1 closes when:
-
-1. every claim in §5–§7 is classified (confirmed / rejected / unreproducible) with the check
-   recorded, and no row remains `unverified`;
-2. waves 1–3 are complete, with the posting-core test suite running against PostgreSQL in CI;
-3. the documentation-debt table in §9 is resolved, and any remaining limitation is stated in
-   the README rather than implied away;
-4. if real data was ever processed before the fixes, a reconciliation is documented:
-   stock by physical count, postings against invoices and bank statements, with foreign
-   currency, tax, reversal and duplicate postings checked specifically.
-
-## 13. Register maintenance
-
-- One commit per fixed finding or coherent group, the ID in the message (`Debug_1: K6 …`).
-- The row's `Verification` becomes `confirmed (commit)` or `rejected (evidence)`; rows are
-  never deleted.
-- New findings discovered while fixing are added here before they are fixed, so the register
-  stays the single list.
+All 42 findings carry a verdict **and** a resolution (fixed with commit, redesigned with a
+decision record, or accepted with a rationale); waves 1–3 closed with §6.5 acceptance criteria
+met; the documentation-debt table resolved; and — if real data was ever posted — a documented
+reconciliation.

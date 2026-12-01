@@ -802,7 +802,7 @@ custodian, so an emailed invoice is converted, validated and assembled like any 
 | Control | Mechanism |
 |---|---|
 | Conversion stays local | `assertLocal()` on `DOCLING_URL`; remote requires `PAT_ALLOW_REMOTE=1` |
-| Evidence not served | `/var` and `/storage` denied before `express.static` |
+| Evidence not served | `/var` and `/storage` denied by a literal-path rule before `express.static`. **Known bypass** (`/%76ar/…`, and `pat.db` is served outright): Debug_1 K2, verified 2026-12-01 — do not rely on this until wave 1 closes |
 | Data separation | proposals in SQLite, postings in PostgreSQL; the model cannot write the books |
 | Deterministic validation | typed rules with codes and standard references |
 | Immutable postings | trigger-level refusal of `UPDATE`/`DELETE`; corrections as new events |
@@ -977,6 +977,7 @@ boundaries are implemented; the model server is not.
 | [`MILESTONE_M9_REGISTRY_FILL.md`](MILESTONE_M9_REGISTRY_FILL.md) | 24 added types, structured e-invoices, zero missing documents |
 | [`MILESTONE_M10_MOVEMENTS_AND_REGISTERS.md`](MILESTONE_M10_MOVEMENTS_AND_REGISTERS.md) | Per-line receipts, warehouse master, register views |
 | [`MILESTONE_M11_MOVEMENT_FAMILY.md`](MILESTONE_M11_MOVEMENT_FAMILY.md) | Issue/ship/transfer/adjust, dotted-direction accounting, migration by discovery |
+| [`MILESTONE_DEBUG_1.md`](MILESTONE_DEBUG_1.md) | **Open**: external code-review register — 42 verified findings, per-finding decisions, core-accounting rewrite decision (D-CORE-1) |
 | [`../IA_V0_roadmap.md`](../IA_V0_roadmap.md) | V0 contract (layers, non-negotiables, phases) |
 
 ---
