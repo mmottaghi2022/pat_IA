@@ -352,6 +352,54 @@ function scanFields(markdown, units) {
     found[key] = { value: amount, currency, evidenceText: m[0] };
   }
 
+  // --- VAT identity (M9) ---------------------------------------------------
+  // The parties' registration numbers decide the VAT treatment: same country is
+  // domestic, two EU states is an intra-community acquisition the RECIPIENT
+  // self-assesses, a third country is an import. Without them the reverse-charge
+  // position of a 0% invoice can only be guessed, and a guessed VAT position is a
+  // wrong ledger entry.
+  //
+  // The number itself is never an amount: "VAT NL8234.567.89.B01" must not read
+  // 823456789.00 as tax (F1). Requiring the two-letter country prefix is what
+  // separates an identifier from a figure.
+  // Hyphen first inside the class: ".- " is a range and throws at compile time.
+  const VAT_ID = "([A-Z]{2}[0-9A-Z][0-9A-Z.\-]{4,17}[0-9A-Z])";
+  const vatId = (label) => new RegExp(label + "\\s*(?:id|no\\.?|number|reg\\.?)?\\s*[:#]?\\s*" + VAT_ID, "i");
+  const vatHits = [
+    ["supplier_tax_id", vatId("(?:supplier|vendor|seller)[ \\t]+vat")],
+    ["recipient_tax_id", vatId("(?:recipient|customer|buyer|bill[ \\t]+to)[ \\t]+vat")],
+  ];
+  for (const [key, re] of vatHits) {
+    const m = re.exec(markdown);
+    if (m) found[key] = { value: m[1].replace(/[\s.\-]/g, "").toUpperCase(), evidenceText: m[0].trim() };
+  }
+  // An unlabelled pair ("Supplier VAT ID X · recipient VAT ID Y") is the far more
+  // common layout, so fall back to document order: the first standalone VAT id is
+  // the issuer's, the second the recipient's.
+  if (!found.supplier_tax_id || !found.recipient_tax_id) {
+    // Document order is NOT evidence: a goods receipt prints our own letterhead
+    // first, so "first VAT id = supplier" would name us as the supplier of our own
+    // delivery. The only sound signal without an explicit label is proximity to the
+    // vendor's name. With the supplier's number known and exactly two numbers on the
+    // page, the other one is ours.
+    const normText = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const vendor = normText(found.vendor_name?.value);
+    const re = new RegExp("\\bVAT\\s+" + VAT_ID, "gi");
+    const ids = new Map(); // id -> first index
+    for (const m of markdown.matchAll(re)) {
+      const id = m[1].replace(/[\s.\-]/g, "").toUpperCase();
+      if (!ids.has(id)) ids.set(id, m.index);
+      if (!found.supplier_tax_id && vendor) {
+        const window = normText(markdown.slice(Math.max(0, m.index - 300), m.index + 300));
+        if (window.includes(vendor)) found.supplier_tax_id = { value: id, evidenceText: `${m[0].trim()} (near the supplier's name)` };
+      }
+    }
+    if (!found.recipient_tax_id && found.supplier_tax_id && ids.size === 2) {
+      const other = [...ids.keys()].find((id) => id !== found.supplier_tax_id.value);
+      if (other) found.recipient_tax_id = { value: other, evidenceText: `VAT ${other} (the only other registration number on the document)` };
+    }
+  }
+
   // A proforma or packing list declares a "Document date" rather than an invoice
   // date; without this they fail the date requirement for no good reason.
   if (!found.invoice_date && found.document_date) found.invoice_date = { ...found.document_date };

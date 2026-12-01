@@ -221,10 +221,24 @@ has taken over (`is_system_default = 0`, or `status != 'approved'`) is never
 overwritten by a re-seed. New types and changed required fields are a catalog edit +
 review, exactly like a skill amendment — no deploy, no code path.
 
+## The payload is assembled, not dictated
+
+`propose_document_action` with `xdoc_type` does not accept the amounts. It derives the
+payload from the document's own extraction and its resolved line items, records where
+each field came from, and refuses the proposal when the paper does not support a
+field. See **`XDOC_ASSEMBLY.md`** — the short version is that a model choosing the net
+amount can transpose a digit, and the result is a *balanced* entry that every control
+downstream will trust.
+
+```
+GET /api/ingest/:documentId/xdoc-preview      payload + provenance + blockers
+GET /api/ingest/assembly/types                which types have a recipe
+```
+
 ## Deliberately not done yet
 
-* **Draft emission.** `propose_document_action` with `xdoc_type` validates and resolves
-  the legs, then records a *proposal* in SQLite. It does not create a row in
+* **Draft emission.** `propose_document_action` assembles the payload, validates it and
+  resolves the legs, then records a *proposal* in SQLite. It does not create a row in
   `core.documents`. Where drafts live (SQLite staging vs Postgres `status='draft'`) is
   still an open decision.
 * **1:N materialisation.** Statements and reports need a parent/child model before they

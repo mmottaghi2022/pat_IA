@@ -34,6 +34,7 @@ const { db: documents_db } = require("./config");
 const production = require("./production");
 const mail = require("../mail");
 const mailIntake = require("../mail/intake");
+const assemble = require("./assemble");
 const hs = require("./house_secretary");
 const { FAMILIES } = require("./xdocs");
 
@@ -324,6 +325,24 @@ function createRouter() {
       return handleError(res, err);
     }
   });
+
+  // --- assembly preview: what this document would post, field by field -----
+  // The reviewer's question is not "what is the total" but "where did the total
+  // come from". This returns the payload, the provenance of every field, and the
+  // blockers — without recording a proposal.
+  router.get("/:documentId/xdoc-preview", (req, res) => {
+    try {
+      const result = assemble.assemble(req.params.documentId, {
+        xdocType: req.query.xdoc_type || null,
+        overrides: req.query.doc_number ? { doc_number: req.query.doc_number } : {},
+      });
+      return send(res, result);
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.get("/assembly/types", (req, res) => send(res, { assembled: assemble.RECIPE_TYPES() }));
 
   // --- re-conversion (operator action) -----------------------------------
   // Not exposed as an MCP tool on purpose: re-running the extractor over stored

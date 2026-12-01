@@ -267,16 +267,18 @@ const TOOLS = [
   },
   {
     name: "propose_document_action",
-    description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
+    description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. When xdoc_type is given the payload is ASSEMBLED from the document's own extraction and resolved line items — you cannot supply the amounts, the counterparty or the reverse-charge position yourself; corrections go in `overrides` and are recorded as corrections. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
     mode: "write", scope: "*", category: "document",
     required: ["document_id", "action_type"],
     properties: {
       document_id: { type: "string", description: "Document UUID (must be validated)" },
       action_type: { type: "string", enum: ["record_invoice", "record_payment", "create_purchase_order", "send_supplier_message"], description: "Proposed downstream action" },
-      payload: { type: "object", description: "Proposed values (amounts as decimal strings)" },
+      payload: { type: "object", description: "Only for actions with no Xdoc recipe. For an Xdoc, the payload is derived from the document — see overrides" },
+      overrides: { type: "object", description: "Reviewer corrections to assembled fields (e.g. {due_date:'2027-01-15'}). Each one is recorded as an override, never as something the document said" },
+      doc_number: { type: "string", description: "Document number to allocate to the Xdoc (e.g. AP-INV-2026-0101); assembly never invents one" },
       rationale: { type: "string", description: "Why this action is appropriate" },
       proposed_by: { type: "string", description: "Who is proposing" },
-      xdoc_type: { type: "string", description: "Internal document type code (e.g. ADOC.PUR.INVOICE) from list_xdoc_types — validated against its required fields and double-entry template" },
+      xdoc_type: { type: "string", description: "Internal document type code (e.g. ADOC.PUR.INVOICE) from list_xdoc_types. The payload is assembled from the document and validated against the type's required fields and double-entry template" },
     },
   },
 

@@ -30,6 +30,7 @@ const auditfile = require("./auditfile");
 const houseSecretary = require("./house_secretary");
 const workcost = require("./workcost");
 const production = require("./production");
+const assemble = require("./assemble");
 
 const TOOL_NAMES = [
   "ingest_document",
@@ -753,15 +754,48 @@ async function run(name, args = {}, persona = { name: "pat" }) {
         // An Xdoc is emitted only when it validates against the catalog: required
         // data present, amounts as decimal strings, and the double-entry template
         // balanced using account codes from the chart of accounts.
+        //
+        // The payload is ASSEMBLED from the document (documents/assemble.js), not
+        // accepted from the caller. A model that can name the net amount can
+        // transpose a digit, and every control downstream trusts the envelope it is
+        // handed — so the envelope is derived, and the model's only influence is a
+        // correction, recorded as a correction.
         let xdoc = null;
         const payload = { ...(args.payload || {}) };
+        let assembly = null;
+
         if (args.xdoc_type) {
-          const verdict = xdocs.validate(args.xdoc_type, payload);
-          if (!verdict.ok) {
-            return err("XDOC_INVALID", `Cannot propose ${args.xdoc_type}: ${verdict.failures.length} validation failure(s)`, {
+          const overrides = { ...(args.overrides || {}) };
+          if (args.doc_number) overrides.doc_number = args.doc_number;
+          // A caller that supplies a payload for a type we can assemble is
+          // overridden field by field, but it cannot bypass assembly.
+          for (const [k, v] of Object.entries(args.payload || {})) {
+            if (overrides[k] === undefined) overrides[k] = v;
+          }
+
+          assembly = assemble.assemble(args.document_id, { xdocType: args.xdoc_type, overrides });
+
+          if (!assembly.ok) {
+            return err("XDOC_UNASSEMBLABLE", `Cannot assemble ${args.xdoc_type} from this document: ${assembly.blockers.length} blocker(s)`, {
               type: args.xdoc_type,
-              failures: verdict.failures,
+              document_type: assembly.document_type,
+              blockers: assembly.blockers,
+              provenance: assembly.provenance,
               required_fields: (xdocs.get(args.xdoc_type) || {}).fields?.filter((f) => f.required).map((f) => f.field) || [],
+              note: "Nothing was recorded. Supply the missing evidence (or correct the document) and propose again — do not hand-write the payload.",
+            });
+          }
+
+          const verdict = assembly.verdict;
+          Object.assign(payload, assembly.payload);
+          if (!verdict.ok) {
+            return err("XDOC_NOT_POSTABLE", `${args.xdoc_type} assembles cleanly but cannot be posted yet`, {
+              type: args.xdoc_type,
+              pending_envelope: assembly.pending_envelope,
+              needs_input: assembly.needs_input,
+              failures: verdict.failures,
+              provenance: assembly.provenance,
+              note: "The document is complete; the posting is not. A document number is allocated at filing and an exchange rate comes from treasury — assembly supplies neither.",
             });
           }
           xdoc = {
@@ -771,6 +805,8 @@ async function run(name, args = {}, persona = { name: "pat" }) {
             legs: verdict.legs,
             next_move: verdict.next_move,
             workflow: verdict.workflow,
+            provenance: assembly.provenance,
+            warnings: assembly.warnings,
           };
         }
 
@@ -788,8 +824,10 @@ async function run(name, args = {}, persona = { name: "pat" }) {
           status: proposal.status,
           payload: proposal.payload,
           xdoc: xdoc ? { type_code: xdoc.type_code, family: xdoc.family, legs: xdoc.legs, next_move: xdoc.next_move, workflow: xdoc.workflow } : null,
+          provenance: assembly ? assembly.provenance : null,
+          warnings: assembly ? assembly.warnings : [],
           note: xdoc
-            ? "Draft internal document (" + xdoc.type_code + ") proposed with resolved double-entry legs. Nothing posted: the ledger write still requires human approval and the existing HIL/accounting gate."
+            ? "Draft internal document (" + xdoc.type_code + ") assembled from the document's own extraction and resolved lines, with resolved double-entry legs. Nothing posted: the ledger write still requires human approval and the existing HIL/accounting gate."
             : "Proposal recorded only. No ledger entry, PO, payment or supplier message was created. A human decision is required.",
         };
       }

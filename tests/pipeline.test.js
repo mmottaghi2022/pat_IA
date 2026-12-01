@@ -335,42 +335,54 @@ test("ingest_document only accepts a bare filename from the intake folder", asyn
   assert.equal(fs.existsSync(path.join(ROOT.intakeRoot, "dropped.pdf")), false, "file is moved out of intake");
 });
 
-// --- Xdoc integration: a validated document proposes a TYPED internal document --
-test("a validated document proposes a typed Xdoc with resolved double-entry legs", async () => {
+// The three rows printed on the sample invoice: 400 + 400 + 125 = 925.00.
+const SAMPLE_LINES = [
+  { description: "Steel bracket 40mm", quantity: "100", unit_price: "4.00", amount: "400.00" },
+  { description: "Mounting plate", quantity: "50", unit_price: "8.00", amount: "400.00" },
+  { description: "Fastener kit", quantity: "50", unit_price: "2.50", amount: "125.00" },
+];
+
+// --- Xdoc integration: the payload is ASSEMBLED, never hand-written ----------
+//
+// This used to pass a fully built payload and assert the legs balanced. That was
+// the hole: the model chose the net amount, so a transposed digit became a
+// balanced-but-wrong entry that every downstream control would trust. The payload
+// now comes from the document; the caller may correct it, and the correction is
+// recorded as a correction.
+test("a validated document proposes a typed Xdoc assembled from the document", async () => {
   const doc = (await getJson(`/api/ingest/${CLEAN_ID}`)).body;
-  const payload = {
-    doc_date: "2026-03-04",
-    currency: "USD",
-    supplier_name: "Acme Metals",
-    supplier_tax_id: "US-84-1122334",
-    invoice_number: "INV-1001",
-    due_date: "2026-04-03",
-    net_amount: "925.00",
-    tax_amount: "75.00",
-    gross_amount: "1000.00",
-    po_reference: "PO-2026-0001",
-    grn_reference: "GRN-2026-0001",
-    line_items: [{ description: "Steel bracket 40mm", quantity: "100", unit_price: "4.00", amount: "400.00" }],
-    // M2 envelope: posting period, sequential number, VAT tax point, and the
-    // purchase-invoice regime/match fields.
-    tax_point_date: "2026-03-04",
-    posting_period: "2026-03",
-    doc_number: "AP-INV-2026-0007",
-    reverse_charge: "none",
-    match_result: "matched",
-  };
 
   const ok = await tools.run("propose_document_action", {
     document_id: doc.document_id,
     action_type: "record_invoice",
     xdoc_type: "ADOC.PUR.INVOICE",
-    payload,
+    doc_number: "AP-INV-2026-0007",
+    // The sample scan carries neither a VAT registration nor a PO reference. The
+    // reviewer supplies what the paper does not show, and the correction is
+    // recorded as a correction.
+    overrides: {
+      supplier_tax_id: "US841122334",
+      po_reference: "PO-2026-0001",
+      // The sample scan's table did not survive conversion, so the reviewer keys
+      // in the three rows the paper shows. They must add up to the net amount —
+      // that check is the reason assembly is worth having.
+      line_items: SAMPLE_LINES,
+    },
     rationale: "vendor invoice matches the goods receipt",
   });
   assert.equal(ok.success, true, JSON.stringify(ok));
   assert.equal(ok.xdoc.type_code, "ADOC.PUR.INVOICE");
   assert.equal(ok.xdoc.family, "accounting");
   assert.equal(ok.xdoc.workflow.skill_name, "Purchase Procedure");
+
+  // The numbers are the sample document's, and each one says where it came from.
+  assert.equal(ok.payload.net_amount, "925.00");
+  assert.equal(ok.payload.tax_amount, "75.00");
+  assert.equal(ok.payload.gross_amount, "1000.00");
+  assert.equal(ok.payload.supplier_name, "Acme Metals");
+  assert.equal(ok.provenance.net_amount.source, "fields.subtotal");
+  assert.equal(ok.provenance.tax_amount.source, "fields.tax");
+
   const dr = ok.xdoc.legs.filter((l) => l.side === "debit").reduce((s, l) => s + Number(l.amount), 0);
   const cr = ok.xdoc.legs.filter((l) => l.side === "credit").reduce((s, l) => s + Number(l.amount), 0);
   assert.equal(dr.toFixed(2), cr.toFixed(2), "legs must balance");
@@ -380,24 +392,55 @@ test("a validated document proposes a typed Xdoc with resolved double-entry legs
   assert.equal(ok.status, "proposed");
 });
 
-test("an Xdoc that fails validation is refused before any proposal is recorded", async () => {
+test("a hand-written payload cannot reach the ledger", async () => {
   const doc = (await getJson(`/api/ingest/${CLEAN_ID}`)).body;
   const before = (await getJson(`/api/ingest/${doc.document_id}/actions`)).body.actions.length;
 
+  // A perfectly balanced, catalog-valid envelope that the document does not
+  // support: net 925.00 with a single 400.00 line. The line sum is what catches it.
   const bad = await tools.run("propose_document_action", {
     document_id: doc.document_id,
     action_type: "record_invoice",
     xdoc_type: "ADOC.PUR.INVOICE",
-    payload: { doc_date: "2026-03-04", currency: "USD", supplier_name: "Acme Metals", net_amount: "925.00" },
-    rationale: "incomplete on purpose",
+    overrides: { supplier_tax_id: "US841122334", po_reference: "PO-2026-0001", line_items: SAMPLE_LINES },
+    payload: { net_amount: "999925.00" },
+    rationale: "invented on purpose",
   });
   assert.equal(bad.success, false);
-  assert.equal(bad.code, "XDOC_INVALID");
-  assert.ok(bad.failures.length >= 5, "missing required fields must be listed");
-  assert.ok(bad.required_fields.includes("gross_amount"));
+  assert.equal(bad.code, "XDOC_UNASSEMBLABLE", JSON.stringify(bad));
+  const codes = bad.blockers.map((b) => b.code);
+  // The invented net is caught by the line sum, and the envelope catches it again
+  // because 999,925.00 net + 75.00 tax is not the 1,000.00 the paper totals.
+  assert.ok(codes.includes("LINE_SUM_MISMATCH"), JSON.stringify(bad.blockers));
+  assert.ok(codes.includes("ENVELOPE_MISMATCH"), JSON.stringify(bad.blockers));
+  const lineBlocker = bad.blockers.find((b) => b.code === "LINE_SUM_MISMATCH");
+  assert.equal(lineBlocker.difference, "999000.00", "the lines are 999,000.00 short of the invented net");
+  assert.match(bad.note, /do not hand-write the payload/);
 
   const after = (await getJson(`/api/ingest/${doc.document_id}/actions`)).body.actions.length;
-  assert.equal(after, before, "nothing may be recorded for an invalid Xdoc");
+  assert.equal(after, before, "nothing may be recorded for an unassemblable Xdoc");
+});
+
+test("an Xdoc that cannot be posted yet stops before a proposal exists", async () => {
+  const doc = (await getJson(`/api/ingest/${CLEAN_ID}`)).body;
+  const before = (await getJson(`/api/ingest/${doc.document_id}/actions`)).body.actions.length;
+
+  // Everything the document can give is there; the document NUMBER is not, and
+  // assembly will not invent one — a rejected proposal must not burn a sequence.
+  const notYet = await tools.run("propose_document_action", {
+    document_id: doc.document_id,
+    action_type: "record_invoice",
+    xdoc_type: "ADOC.PUR.INVOICE",
+    overrides: { supplier_tax_id: "US841122334", po_reference: "PO-2026-0001", line_items: SAMPLE_LINES },
+    rationale: "no number allocated yet",
+  });
+  assert.equal(notYet.success, false);
+  assert.equal(notYet.code, "XDOC_NOT_POSTABLE");
+  assert.deepEqual(notYet.pending_envelope, ["doc_number"]);
+  assert.match(notYet.note, /allocated at filing/);
+
+  const after = (await getJson(`/api/ingest/${doc.document_id}/actions`)).body.actions.length;
+  assert.equal(after, before, "nothing may be recorded for an unpostable Xdoc");
 });
 
 // --- re-conversion (an extractor fix must be able to reach an ingested file) --
