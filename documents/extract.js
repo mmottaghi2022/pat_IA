@@ -19,6 +19,11 @@ const DOC_TYPES = [
   "invoice", "supplier_invoice", "purchase_order", "goods_receipt",
   "proforma_invoice", "packing_list", "receipt", "bank_statement",
   "contract", "report", "unknown",
+  // The rest of the warehouse movement family. Each is a movement, so each is read
+  // per line; without a slot for them the classifier read a material issue note as
+  // a "receipt" and a transfer note as nothing at all.
+  "material_issue", "production_receipt", "shipping_note", "transfer_note",
+  "stock_adjustment", "stock_count",
 ];
 
 // --- money ------------------------------------------------------------------
@@ -112,13 +117,19 @@ function normalizeAmount(raw) {
 
 /** Quantity: keep the digits, drop thousands separators, keep up to 4 decimals. */
 function normalizeQuantity(raw) {
+  // A sign is part of the quantity. "‑3" on a stock adjustment means stock left,
+  // and dropping the sign turns a shrinkage into an overage — the same wrong entry
+  // in the ledger that the adjustment's direction flags exist to prevent.
+  const negative = /^\s*[-\u2212]/.test(String(raw || ""));
   const s = String(raw || "").replace(/[^\d.,]/g, "").replace(/,/g, "");
   if (!s) return null;
   const [i, f] = s.split(".");
   const int = (i || "0").replace(/^0+(?=\d)/, "");
-  if (!f) return int;
-  const frac = f.slice(0, 4).replace(/0+$/, "");
-  return frac ? `${int}.${frac}` : int;
+  const magnitude = !f ? int : (() => {
+    const frac = f.slice(0, 4).replace(/0+$/, "");
+    return frac ? `${int}.${frac}` : int;
+  })();
+  return negative ? `-${magnitude}` : magnitude;
 }
 
 const CURRENCY_SYMBOL = { $: "USD", "€": "EUR", "£": "GBP", "¥": "JPY" };
@@ -234,6 +245,12 @@ function classify(ref, text) {
     bank_statement: 0,
     contract: 0,
     report: 0,
+    material_issue: 0,
+    production_receipt: 0,
+    shipping_note: 0,
+    transfer_note: 0,
+    stock_adjustment: 0,
+    stock_count: 0,
   };
   const has = (re) => re.test(t);
 
@@ -250,6 +267,16 @@ function classify(ref, text) {
 
   if (has(/\bpro\s*-?\s*forma\b/)) score.proforma_invoice += 6;
   if (has(/\bnot an invoice\b|creates no receivable|must not be posted/)) score.proforma_invoice += 3;
+  // Movement vocabulary. A movement note names its own direction, and getting the
+  // direction wrong books stock in the opposite account — so these are weighted
+  // above the generic "receipt"/"issue" words they share.
+  if (has(/\bmaterial\s*(issue|requisition)\b|\bissue\s*(note|to production)\b|\bpicking\s*(list|slip)\b/)) score.material_issue += 6;
+  if (has(/\bproduction\s*(receipt|receipts|completion)\b|\bfinished\s*goods?\s*(receipt|into stock)\b|\bbackflush\b/)) score.production_receipt += 6;
+  if (has(/\bshipping\s*(note|document)\b|\bdelivery\s*note\b|\bconsignment\s*note\b/)) score.shipping_note += 6;
+  if (has(/\b(stock\s*)?transfer\s*(note|order|document)\b|\binter-?warehouse\b/)) score.transfer_note += 6;
+  if (has(/\bstock\s*adjustment\b|\binventory\s*adjustment\b|\bwrite[- ]?off\s*note\b/)) score.stock_adjustment += 6;
+  if (has(/\bstock\s*count\b|\bcount\s*sheet\b|\bphysical\s*(count|inventory)\b/)) score.stock_count += 6;
+
   if (has(/\bpacking\s*(list|slip)\b|\bdispatch documents\b/)) score.packing_list += 6;
   if (has(/\bgross weight\b|\bnet weight\b/)) score.packing_list += 2;
   if (has(/\bpackages?\b/) && !has(/\btotal due\b|\bamount payable\b/)) score.packing_list += 2;
@@ -379,6 +406,19 @@ function scanFields(markdown, units) {
     found[key] = { value: amount, currency, evidenceText: m[0] };
   }
 
+  // --- production order, dispatch and the adjustment vocabulary ------------
+  take("production_order_ref", /(?:production\s*order|works?\s*order|mo|job)\s*(?:no\.?|number|#)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/]{2,24})/i);
+  take("dispatch_date", /(?:dispatch|ship|shipped|despatch)\s*(?:date)?\s*[:\-]?\s*([A-Za-z0-9][^\n]{4,30})/i, (v) => normalizeDate(v));
+  take("moved_date", /(?:moved|transfer|movement)\s*(?:date)?\s*[:\-]?\s*([A-Za-z0-9][^\n]{4,30})/i, (v) => normalizeDate(v));
+  take("issued_date", /(?:issue|issued|released)\s*(?:date)?\s*[:\-]?\s*([A-Za-z0-9][^\n]{4,30})/i, (v) => normalizeDate(v));
+  take("adjustment_reason", /(?:reason|adjustment\s*reason|cause)\s*[:\-]\s*([^\n]{3,60})/i);
+  take(
+    "to_warehouse_code",
+    /(?:(?:\bto\b|destination|into)[ \t]+warehouse[ \t]*[:#-]?[ \t]*|(?:\bto\b|destination)[ \t]*[:#][ \t]*)([A-Z0-9][A-Z0-9._-]{0,5})\b/i,
+    (v) => v.toUpperCase()
+  );
+  take("from_warehouse_code", /(?:\bfrom\b|source)[ \t]*(?:warehouse)?[ \t]*[:#-]?[ \t]*([A-Z0-9][A-Z0-9._-]{0,5})\b/i, (v) => v.toUpperCase());
+
   // --- where the goods went ------------------------------------------------
   // A movement has to name a warehouse, and the paper prints a CODE, not a UUID.
   // Two layouts in the wild: "Warehouse D" on one line, and Docling splitting the
@@ -477,20 +517,56 @@ function scanFields(markdown, units) {
   return fields;
 }
 
+/**
+ * Docling collapses paragraphs: a text file's table arrives as ONE line carrying
+ * several rows ("SC-S1-100 … 40 EA 1100.00 44000.00 SC-CHG-54 … 40 EA 61.00
+ * 2440.00"). Line-based scanning then reads one row and silently loses the rest —
+ * on a material issue note that is two items issued and one booked.
+ *
+ * A merged row has a signature: several SKU tokens AND at least two money tokens
+ * per SKU. Only then is the line split, before each SKU occurrence, so a single
+ * line that merely mentions two parts is left alone.
+ */
+function splitMergedRows(lines) {
+  const SKU_RE = /\b[A-Z]{2,}(?:-[A-Z0-9]{1,10}){1,4}\b/g;
+  const MONEY_RE = /[($€£¥]?\s?-?\d[\d,.'’]*\.\d{2}\b/g;
+  const out = [];
+  for (const line of lines) {
+    const skus = [...String(line).matchAll(SKU_RE)].map((m) => ({ text: m[0], index: m.index }));
+    const moneyCount = (String(line).match(MONEY_RE) || []).length;
+    // A SKU token that is really a document reference (DNOTE-88421) should not
+    // trigger a split; requiring two money columns per candidate does that.
+    const cuts = [...new Set(skus.map((s) => s.index))].filter((i) => i > 0);
+    if (skus.length < 2 || moneyCount < skus.length * 2 || cuts.length < 1) {
+      out.push(line);
+      continue;
+    }
+    let start = 0;
+    for (const cut of cuts) {
+      const segment = line.slice(start, cut).trim();
+      if (segment) out.push(segment);
+      start = cut;
+    }
+    const tail = line.slice(start).trim();
+    if (tail) out.push(tail);
+  }
+  return out;
+}
+
 /** Conservative line-item extraction: a row with a description and >=2 amounts. */
 function scanLineItems(markdown, units) {
   const items = [];
   const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
   const SKU_RE = /\b[A-Z]{2,}(?:-[A-Z0-9]{1,10}){1,4}\b/g;
   const MONEY_RE = /[($€£¥]?\s?-?\d[\d,.'’]*\.\d{2}\b/g;
-  const QTY_RE = /\b(\d[\d,]*)\s*(EA|PCS|PC|SET|BOX|KIT|KG|MTR|M|L)\b/i;
+  const QTY_RE = /([-\u2212]?\d[\d,]*)\s*(EA|PCS|PC|SET|BOX|KIT|KG|MTR|M|L)\b/i;
 
   // A line item's description and SKU usually sit on the 1–3 lines ABOVE its
   // numeric row, interleaved with HS codes and model notes. Keep a small rolling
   // buffer rather than a single "last line" (which is usually "HS 87116000").
   let pendingLines = [];
 
-  for (const line of String(markdown || "").split(/\r?\n/)) {
+  for (const line of splitMergedRows(String(markdown || "").split(/\r?\n/))) {
     const trimmed = line.trim();
     if (trimmed.length < 8 || trimmed.length > 400) continue;
     if (/^\|?\s*-{2,}/.test(trimmed)) continue;
@@ -541,7 +617,7 @@ function scanLineItems(markdown, units) {
         .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, " ")
         .replace(/\b[A-Z]{2,}(?:-[A-Z0-9]{1,10}){1,4}\b/g, " ")
         .replace(/\bHS\s*\d{4,10}\b/gi, " ");
-      const bare = /\b(\d[\d,]*)\b(?!\.\d)/.exec(beforeMoney);
+      const bare = /([-\u2212]?\d[\d,]*)\b(?!\.\d)/.exec(beforeMoney);
       if (bare) quantity = normalizeQuantity(bare[1]);
     }
 

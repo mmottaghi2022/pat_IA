@@ -271,6 +271,99 @@ const RECIPES = {
     envelope: ["posting_period", "doc_number", "tax_point_date"],
   },
 
+  // --- the rest of the movement family ------------------------------------
+  // Same shape as the receipt: one movement per line, a cost per line, a location
+  // that must exist. The DIRECTION differs (and therefore the accounts), which is
+  // why each is its own recipe rather than a parameter on one.
+  "WRDOC.ISSUE": {
+    family: "warehouse",
+    from: ["material_issue"],
+    per_line: true,
+    fields: {
+      doc_date: { from: "field", key: "document_date", fallback: "invoice_date" },
+      currency: { from: "field", key: "currency", fallback: "functional" },
+      item_id: { from: "line", key: "object_id" },
+      quantity: { from: "line", key: "quantity" },
+      uom: { from: "line", key: "uom", fallback: "each" },
+      unit_cost: { from: "line", key: "unit_price" },
+      warehouse_id: { from: "warehouse" },
+      production_order_id: { from: "work_order" },
+      issued_date: { from: "field", key: "issued_date", fallback: "document_date" },
+    },
+    envelope: ["posting_period", "doc_number"],
+  },
+
+  "WRDOC.PROD_RCV": {
+    family: "warehouse",
+    from: ["production_receipt"],
+    per_line: true,
+    fields: {
+      doc_date: { from: "field", key: "document_date", fallback: "invoice_date" },
+      currency: { from: "field", key: "currency", fallback: "functional" },
+      item_id: { from: "line", key: "object_id" },
+      quantity: { from: "line", key: "quantity" },
+      uom: { from: "line", key: "uom", fallback: "each" },
+      unit_cost: { from: "line", key: "unit_price" },
+      warehouse_id: { from: "warehouse" },
+      production_order_id: { from: "work_order" },
+      received_date: { from: "field", key: "received_date", fallback: "document_date" },
+    },
+    envelope: ["posting_period", "doc_number"],
+  },
+
+  "WRDOC.SHIP": {
+    family: "warehouse",
+    from: ["shipping_note"],
+    per_line: true,
+    fields: {
+      doc_date: { from: "field", key: "document_date", fallback: "invoice_date" },
+      currency: { from: "field", key: "currency", fallback: "functional" },
+      item_id: { from: "line", key: "object_id" },
+      quantity: { from: "line", key: "quantity" },
+      uom: { from: "line", key: "uom", fallback: "each" },
+      unit_cost: { from: "line", key: "unit_price" },
+      warehouse_id: { from: "warehouse" },
+      customer_name: { from: "field", key: "customer_name" },
+      shipped_date: { from: "field", key: "dispatch_date", fallback: "document_date" },
+    },
+    envelope: ["posting_period", "doc_number"],
+  },
+
+  "WRDOC.TRANSFER": {
+    family: "warehouse",
+    from: ["transfer_note"],
+    per_line: true,
+    fields: {
+      doc_date: { from: "field", key: "document_date", fallback: "invoice_date" },
+      currency: { from: "field", key: "currency", fallback: "functional" },
+      item_id: { from: "line", key: "object_id" },
+      quantity: { from: "line", key: "quantity" },
+      uom: { from: "line", key: "uom", fallback: "each" },
+      unit_cost: { from: "line", key: "unit_price", optional: true },
+      from_warehouse_id: { from: "warehouse", role: "from" },
+      to_warehouse_id: { from: "warehouse", role: "to" },
+      moved_date: { from: "field", key: "moved_date", fallback: "document_date" },
+    },
+    envelope: ["posting_period", "doc_number"],
+  },
+
+  "WRDOC.ADJUST": {
+    family: "warehouse",
+    from: ["stock_adjustment"],
+    per_line: true,
+    fields: {
+      doc_date: { from: "field", key: "document_date", fallback: "invoice_date" },
+      currency: { from: "field", key: "currency", fallback: "functional" },
+      item_id: { from: "line", key: "object_id" },
+      quantity_delta: { from: "line", key: "quantity" },
+      unit_cost: { from: "line", key: "unit_price" },
+      extended_cost: { from: "adjustment_amount" },
+      warehouse_id: { from: "warehouse" },
+      reason: { from: "adjustment_reason" },
+    },
+    envelope: ["posting_period", "doc_number"],
+  },
+
   "WRDOC.GRN": {
     family: "warehouse",
     from: ["goods_receipt"],
@@ -593,20 +686,106 @@ function assemble(documentId, { xdocType = null, overrides = {}, corpus = null, 
 
     if (spec.from === "warehouse") {
       // A movement points at a warehouse row or it does not happen. The paper says
-      // "D"; only the master can say which UUID that is.
+      // "D"; only the master can say which UUID that is. A transfer names TWO
+      // locations, and taking the same one for both would move stock nowhere.
       const warehouses = require("./warehouses");
-      const stated = fields.warehouse_code?.value || null;
+      const role = spec.role || "single";
+      const stated =
+        role === "from"
+          ? fields.from_warehouse_code?.value || fields.warehouse_code?.value || null
+          : role === "to"
+            ? fields.to_warehouse_code?.value || fields.warehouse_code?.value || null
+            : fields.warehouse_code?.value || null;
       const resolved = stated ? warehouses.resolve(stated) : null;
       if (resolved) {
         payload[field] = resolved.warehouse_id;
         provenance[field] = { source: `warehouses.${resolved.via}`, code: resolved.code, name: resolved.name };
       } else {
         contentBlockers.push({
-          code: stated ? "WAREHOUSE_UNRESOLVED" : "WAREHOUSE_NOT_STATED",
+          code: stated ? "WAREHOUSE_UNRESOLVED" : role === "single" ? "WAREHOUSE_NOT_STATED" : `WAREHOUSE_${role.toUpperCase()}_NOT_STATED`,
           field,
           message: stated
             ? `the document names warehouse "${stated}", which is not in the warehouse master (provisioned: ${warehouses.list().map((w) => w.code).join(", ") || "none"})`
-            : "the document does not say which warehouse received the goods",
+            : `the document does not say which warehouse is the ${role === "single" ? "receiving" : role} location`,
+        });
+      }
+      continue;
+    }
+
+    if (spec.from === "work_order") {
+      // Same rule as the warehouse: the paper prints a key, the system has a row,
+      // and a movement into a work order that does not exist is stock sent nowhere.
+      const key = String(fields.production_order_ref?.value || "").trim();
+      if (!key) {
+        contentBlockers.push({ code: "WORK_ORDER_NOT_STATED", field, message: "the document does not name the production order the stock moved for" });
+        continue;
+      }
+      const row = db().prepare("SELECT work_order_id, item_id, status FROM work_orders WHERE work_order_id = ?").get(key);
+      if (!row) {
+        contentBlockers.push({
+          code: "WORK_ORDER_UNRESOLVED",
+          field,
+          message: `the document names work order ${key}, which is not open in the system`,
+        });
+        continue;
+      }
+      payload[field] = row.work_order_id;
+      provenance[field] = { source: "work_orders", work_order_id: row.work_order_id, status: row.status };
+      if (row.item_id && line?.item?.resolved?.object_id && row.item_id !== line.item.resolved.object_id) {
+        warnings.push({
+          code: "WORK_ORDER_ITEM_MISMATCH",
+          field: "item_id",
+          message: `the movement is for ${line.item.resolved.sku || line.item.resolved.object_id} but work order ${key} is for another item`,
+        });
+      }
+      continue;
+    }
+
+    if (spec.from === "adjustment_amount") {
+      // An adjustment's amount is |delta| × cost: a leg amount is a magnitude and
+      // the direction is the side. Booking a negative debit would flip the entry
+      // while still balancing, which no control downstream would notice.
+      const delta = overridden.has("quantity_delta") ? overrides.quantity_delta : line?.item?.quantity;
+      const cost = overridden.has("unit_cost") ? overrides.unit_cost : line?.item?.unit_price;
+      const d = toMinor(delta);
+      const c = toMinor(cost);
+      if (d == null || c == null) {
+        contentBlockers.push({
+          code: "ADJUSTMENT_INCOMPLETE",
+          field,
+          line_no: line ? line.index + 1 : null,
+          message: `the adjustment needs both a signed quantity and a unit cost to value it (quantity ${delta ?? "—"}, cost ${cost ?? "—"})`,
+        });
+        continue;
+      }
+      const magnitude = (d < 0n ? -d : d) * c / 100n;
+      payload.extended_cost = fromMinor(magnitude);
+      // The sign decides which entry is posted — see the type's legs.
+      payload.overage = d > 0n ? 1 : 0;
+      payload.no_overage = d > 0n ? 0 : 1;
+      provenance[field] = {
+        source: "computed(|quantity_delta| × unit_cost)",
+        note: d > 0n ? "an overage: Dr 1200 / Cr 5100" : "a shrinkage: Dr 5100 / Cr 1200",
+      };
+      continue;
+    }
+
+    if (spec.from === "adjustment_reason") {
+      // The catalog enumerates the reasons a stock adjustment may have. A free-text
+      // reason is not accepted, because "other" makes the reason unexplainable.
+      const ALLOWED = ["count_variance", "damage", "scrap", "expiry", "theft"];
+      const raw = String(fields.adjustment_reason?.value || "").toLowerCase().replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "");
+      const matched =
+        ALLOWED.find((r) => raw === r) ||
+        (/count|variance|shortage|overage/.test(raw) ? "count_variance" : /damag|break/.test(raw) ? "damage" : /scrap|obsolete/.test(raw) ? "scrap" : /expir|perish/.test(raw) ? "expiry" : /theft|stolen|shrink/.test(raw) ? "theft" : null);
+      if (matched) {
+        payload.reason = matched;
+        provenance[field] = { source: "derived(document text)", from: raw || null, note: `mapped to ${matched}` };
+      } else {
+        contentBlockers.push({
+          code: "ADJUSTMENT_REASON_UNDETERMINED",
+          field,
+          message: `the document states no recognised adjustment reason (allowed: ${ALLOWED.join(", ")})`,
         });
       }
       continue;

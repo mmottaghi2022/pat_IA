@@ -1,0 +1,20 @@
+MATERIAL ISSUE NOTE
+Pat Manufacturing B.V. - Warehouse D
+
+Material Issue No MIN-2026-0311
+Issue date 2026-11-27
+Issued date 2026-11-27
+Production order WO-2026-0142
+Warehouse D
+Issued to LASER-01
+Issued by Lee Park
+
+ITEM DESCRIPTION QTY UOM UNIT PRICE AMOUNT
+SC-S1-100 PAT Scooter S1 - Complete Vehicle 40 EA 1100.00 44000.00
+SC-CHG-54 Charger 54.6V 4A - EU plug 40 EA 61.00 2440.00
+
+Total issued value 46440.00
+
+Document date: 2026-11-27
+Currency: EUR
+Document type: material_issue

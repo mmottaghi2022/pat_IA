@@ -501,7 +501,7 @@ const CATALOG = [
       { field: "item_id", data_type: "uuid", required: 1 },
       { field: "quantity", data_type: "decimal", required: 1 },
       { field: "warehouse_id", data_type: "uuid", required: 1 },
-      { field: "production_order_id", data_type: "uuid", required: 1 },
+      { field: "production_order_id", data_type: "string", required: 1, notes: "Work order key as printed (WO-2026-0142); resolved against work_orders, not a UUID the paper cannot carry" },
       { field: "issued_date", data_type: "date", required: 1 },
       { field: "unit_cost", data_type: "decimal", required: 1 },
     ],
@@ -525,7 +525,7 @@ const CATALOG = [
       { field: "item_id", data_type: "uuid", required: 1 },
       { field: "quantity", data_type: "decimal", required: 1 },
       { field: "warehouse_id", data_type: "uuid", required: 1 },
-      { field: "production_order_id", data_type: "uuid", required: 1 },
+      { field: "production_order_id", data_type: "string", required: 1, notes: "Work order key as printed (WO-2026-0142); resolved against work_orders, not a UUID the paper cannot carry" },
       { field: "received_date", data_type: "date", required: 1 },
       { field: "unit_cost", data_type: "decimal", required: 1 },
     ],
@@ -601,9 +601,15 @@ const CATALOG = [
       { field: "reason", data_type: "enum", required: 1, enum_values: ["count_variance", "damage", "scrap", "expiry", "theft"] },
       { field: "unit_cost", data_type: "decimal", required: 1 },
     ],
+    // DIRECTION MATTERS. A shrinkage (negative delta) is Dr 5100 / Cr 1200; an
+    // overage is the opposite entry. One template posted both as shrinkage, so a
+    // count that found MORE stock than the books recorded a write-off. The sign is
+    // carried by the leg conditions, and assembly sets exactly one of them.
     legs: [
-      { leg_no: 1, side: "debit", account_code: "5100", amount_expr: "payload.extended_cost" },
-      { leg_no: 2, side: "credit", account_code: "1200", amount_expr: "payload.extended_cost" },
+      { leg_no: 1, side: "debit", account_code: "5100", amount_expr: "payload.extended_cost", condition: "no_overage" },
+      { leg_no: 2, side: "credit", account_code: "1200", amount_expr: "payload.extended_cost", condition: "no_overage" },
+      { leg_no: 1, side: "debit", account_code: "1200", amount_expr: "payload.extended_cost", condition: "overage" },
+      { leg_no: 2, side: "credit", account_code: "5100", amount_expr: "payload.extended_cost", condition: "overage" },
     ],
   }),
 

@@ -1,0 +1,17 @@
+SHIPPING NOTE / DELIVERY NOTE
+Pat Manufacturing B.V. - Warehouse D
+
+Shipping note no DSP-2026-0031
+Dispatch date 2026-11-28
+Warehouse D
+Customer: Acme Retail BV
+Purchase order reference PO-ACME-9911
+
+ITEM DESCRIPTION QTY UOM UNIT PRICE AMOUNT
+SC-S1-100 PAT Scooter S1 - Complete Vehicle 25 EA 1100.00 27500.00
+
+Total shipped value 27500.00
+
+Document date: 2026-11-28
+Currency: EUR
+Document type: shipping_note

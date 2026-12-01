@@ -1,0 +1,15 @@
+STOCK TRANSFER NOTE
+
+Transfer note no TRN-2026-0042
+Moved date 2026-11-28
+From warehouse: A
+To warehouse: B
+
+ITEM DESCRIPTION QTY UOM UNIT COST AMOUNT
+SC-S1-100 PAT Scooter S1 - Complete Vehicle 12 EA 1100.00 13200.00
+
+Total transferred value 13200.00
+
+Document date: 2026-11-28
+Currency: EUR
+Document type: transfer_note

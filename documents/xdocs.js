@@ -310,6 +310,35 @@ const TYPE_RULES = {
     }
   },
 
+  "WRDOC.ADJUST"(data, add) {
+    // The direction lives in the sign of quantity_delta, and the amount is its
+    // absolute value: a leg amount is a magnitude, the entry's direction is the
+    // side. A negative debit is a credit wearing a disguise.
+    const delta = scaled(data.quantity_delta);
+    const cost = scaled(data.unit_cost);
+    const extended = scaled(data.extended_cost);
+    if (delta != null && cost != null && extended != null) {
+      const expected = (delta < 0n ? -delta : delta) * cost / 100n;
+      if (expected !== extended) {
+        add("ADJUSTMENT_AMOUNT_MISSTATED", `extended_cost ${fromMinor(extended)} != |quantity_delta ${fromMinor(delta)}| × unit_cost ${fromMinor(cost)} = ${fromMinor(expected)}`);
+      }
+    }
+    // Exactly one direction, never both and never neither.
+    if (Number(data.overage) === 1 && Number(data.no_overage) === 1) {
+      add("ADJUSTMENT_DIRECTION_AMBIGUOUS", "an adjustment is either an overage or a shrinkage — both flags are set");
+    }
+    if (delta != null) {
+      const shouldBeOverage = delta > 0n;
+      if (shouldBeOverage && Number(data.overage) !== 1) {
+        add("ADJUSTMENT_DIRECTION_MISSING", "a positive quantity_delta is an overage, but the overage flag is not set — it would post as shrinkage");
+      }
+      if (!shouldBeOverage && delta < 0n && Number(data.no_overage) !== 1) {
+        add("ADJUSTMENT_DIRECTION_MISSING", "a negative quantity_delta is a shrinkage, but the shrinkage flag is not set");
+      }
+      if (delta === 0n) add("ADJUSTMENT_IS_A_NO_OP", "quantity_delta is zero: nothing moved, so there is nothing to adjust");
+    }
+  },
+
   "ADOC.PUR.SELF_BILLED"(data, add) {
     // The whole point of Art 224 is that the authority exists before the invoice.
     if (!data.supplier_agreement_ref) {
@@ -1732,6 +1761,12 @@ const SOURCE_BINDINGS = {
   // The purchase cycle, in the order the documents arrive.
   purchase_order: ["XDOC.PO"],
   goods_receipt: ["WRDOC.GRN"],
+  material_issue: ["WRDOC.ISSUE"],
+  production_receipt: ["WRDOC.PROD_RCV"],
+  shipping_note: ["WRDOC.SHIP"],
+  transfer_note: ["WRDOC.TRANSFER"],
+  stock_adjustment: ["WRDOC.ADJUST"],
+  stock_count: ["XDOC.STOCK_COUNT"],
   supplier_invoice: ["ADOC.PUR.INVOICE"],
   receipt: ["ADOC.CASH.EXPENSE", "ADOC.PAY.OUT"],
   bank_statement: ["ADOC.RECON.BANK", "ADOC.PAY.IN", "ADOC.PAY.OUT"],

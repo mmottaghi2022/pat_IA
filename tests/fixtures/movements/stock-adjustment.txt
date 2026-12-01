@@ -1,0 +1,15 @@
+STOCK ADJUSTMENT NOTE
+Pat Manufacturing B.V. - Warehouse D
+
+Stock adjustment no ADJ-2026-0077
+Date 2026-11-28
+Warehouse D
+Reason: damage
+Count reference CNT-2026-0031
+
+ITEM DESCRIPTION QTY UOM UNIT PRICE AMOUNT
+SC-CHG-54 Charger 54.6V 4A - EU plug -3 EA 61.00 183.00
+
+Document date: 2026-11-28
+Currency: EUR
+Document type: stock_adjustment

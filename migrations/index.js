@@ -16,9 +16,13 @@ const MIGRATIONS_DIR = __dirname;
 function runMigrations(pat) {
   if (!pat) throw new Error("runMigrations: sqlite handle required");
 
+  // A migration is SQL when it can be, and JavaScript when it has to inspect the
+  // schema. Three migrations rebuilt `documents` by hand and three times the copy
+  // was wrong (a widened enum, then a forgotten column, then forgotten children).
+  // Discovery belongs in code.
   const files = fs
     .readdirSync(MIGRATIONS_DIR)
-    .filter((f) => /^\d+_.*\.sql$/.test(f))
+    .filter((f) => /^\d+_.*\.(sql|js)$/.test(f) && f !== "index.js")
     .sort();
 
   const current = pat.pragma("user_version", { simple: true }) || 0;
@@ -28,10 +32,16 @@ function runMigrations(pat) {
     const version = parseInt(file.split("_")[0], 10);
     if (!Number.isFinite(version) || version <= current) continue;
 
-    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
+    const path_ = path.join(MIGRATIONS_DIR, file);
     // One transaction per migration: a half-applied schema is worse than a retry.
     const apply = pat.transaction(() => {
-      pat.exec(sql);
+      if (file.endsWith(".js")) {
+        const migration = require(path_);
+        if (typeof migration.apply !== "function") throw new Error(`${file} must export apply(pat)`);
+        migration.apply(pat);
+      } else {
+        pat.exec(fs.readFileSync(path_, "utf8"));
+      }
       pat.pragma(`user_version = ${version}`);
     });
     apply();
