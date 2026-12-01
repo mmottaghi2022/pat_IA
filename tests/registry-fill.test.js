@@ -561,7 +561,7 @@ test("every registry document now has a home, and the number says so", () => {
   assert.equal(cov.totals.missing, 0, `still missing: ${cov.gaps.filter((g) => g.coverage === "missing").map((g) => g.registry_id).join(", ")}`);
   assert.equal(cov.totals.total, 95);
   assert.ok(cov.percentCovered >= 90, `coverage fell to ${cov.percentCovered}%`);
-  assert.equal(pat.prepare("SELECT count(*) c FROM xdoc_types").get().c, 90, "90 internal document types");
+  assert.equal(pat.prepare("SELECT count(*) c FROM xdoc_types").get().c, 95, "95 internal document types");
 
   // The types added for the gap-fill must actually be seeded, not merely declared.
   const added = [

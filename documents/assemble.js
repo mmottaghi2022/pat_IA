@@ -270,6 +270,31 @@ const RECIPES = {
     // (period from the tax point, number from the sequence) — never by the model.
     envelope: ["posting_period", "doc_number", "tax_point_date"],
   },
+
+  "WRDOC.GRN": {
+    family: "warehouse",
+    from: ["goods_receipt"],
+    // A goods receipt is not one document. Each line received into stock is its own
+    // movement, its own batch and its own pair of legs — a receipt note with two
+    // items is two WRDOC.GRNs, and collapsing them would lose one item's cost.
+    per_line: true,
+    fields: {
+      // COMMON requires doc_date and currency on every type, not only on the ones
+      // that post money.
+      doc_date: { from: "field", key: "document_date", fallback: "invoice_date" },
+      currency: { from: "field", key: "currency", fallback: "functional" },
+      item_id: { from: "line", key: "object_id" },
+      quantity: { from: "line", key: "quantity" },
+      uom: { from: "line", key: "uom", fallback: "each" },
+      unit_cost: { from: "line", key: "unit_price" },
+      warehouse_id: { from: "warehouse" },
+      received_date: { from: "field", key: "received_date", fallback: "document_date" },
+      po_reference: { from: "field", key: "po_number" },
+      condition: { from: "condition" },
+      batch: { from: "field", key: "delivery_note_reference", optional: true },
+    },
+    envelope: ["posting_period", "doc_number"],
+  },
 };
 
 const RECIPE_TYPES = () => Object.keys(RECIPES);
@@ -310,7 +335,51 @@ function corpusFor(documentId) {
  *   verdict:object|null
  * }}
  */
-function assemble(documentId, { xdocType = null, overrides = {}, corpus = null } = {}) {
+/**
+ * Assemble the Xdoc payloads for a document.
+ *
+ * Most documents become ONE Xdoc. A goods receipt does not: each received line is
+ * its own movement, with its own batch and its own legs. Asking the caller to
+ * split the receipt themselves would put the split back in a human's head, which
+ * is the thing this module exists to avoid — so a `per_line` recipe returns one
+ * assembly per line, all sharing the document's envelope.
+ *
+ * @returns {{count:number, per_line:boolean, items:object[]}}
+ */
+function assembleBatch(documentId, { xdocType = null, overrides = {}, corpus = null, docNumber = null } = {}) {
+  // A document number belongs to the posting, and a batch needs one per movement:
+  // the caller may pass a base number, and each movement gets it suffixed below.
+  const base = { ...(docNumber ? { doc_number: docNumber } : {}), ...overrides };
+  const record = extractionFor(documentId);
+  if (!record) return { count: 0, per_line: false, items: [assemble(documentId, { xdocType, overrides: base, corpus })] };
+
+  const candidates = xdocs.classify({ document_type: record.document_type, fields: record.extraction.fields || {} });
+  const type = xdocType || candidates[0] || null;
+  const recipe = type ? RECIPES[type] : null;
+  if (!recipe || !recipe.per_line) {
+    return { count: 1, per_line: false, items: [assemble(documentId, { xdocType, overrides: base, corpus })] };
+  }
+
+  const lineItems = overrides.line_items || record.extraction.line_items || [];
+  if (!lineItems.length) {
+    return { count: 1, per_line: true, items: [assemble(documentId, { xdocType, overrides, corpus })] };
+  }
+
+  // One assembly per line, each told which line it is. The envelope is shared; the
+  // line's own values are not overridable by a document-level override, because a
+  // single quantity cannot stand for several movements.
+  const items = lineItems.map((line, idx) => {
+    const lineOverrides = { ...base };
+    delete lineOverrides.line_items;
+    // Each movement is its own document, so a shared base number becomes -1, -2 …
+    // Two movements under one number would make one of them unfindable.
+    if (docNumber) lineOverrides.doc_number = `${docNumber}-${idx + 1}`;
+    return assemble(documentId, { xdocType, overrides: lineOverrides, corpus, line: { index: idx, item: line } });
+  });
+  return { count: items.length, per_line: true, items };
+}
+
+function assemble(documentId, { xdocType = null, overrides = {}, corpus = null, line = null } = {}) {
   const record = extractionFor(documentId);
   if (!record) {
     return {
@@ -450,6 +519,18 @@ function assemble(documentId, { xdocType = null, overrides = {}, corpus = null }
         warnings.push({ code: "FIELD_FROM_LINES", field, message: `${field} was not printed as a total; summed its ${lines.length} line items` });
         continue;
       }
+      if (spec.fallback === "invoice_date" && (fields.document_date?.value || fields.invoice_date?.value)) {
+        const v = fields.document_date?.value || fields.invoice_date?.value;
+        payload[field] = v;
+        provenance[field] = { source: fields.document_date ? "fields.document_date" : "fields.invoice_date" };
+        continue;
+      }
+      if (spec.fallback === "document_date" && fields.document_date?.value) {
+        payload[field] = fields.document_date.value;
+        provenance[field] = { source: "fields.document_date", note: `no ${spec.key} printed; the document date is taken as the receipt date` };
+        warnings.push({ code: "DATE_FROM_DOCUMENT", field, message: `${field} was not printed; the document date ${fields.document_date.value} is used` });
+        continue;
+      }
       if (spec.fallback === "functional") {
         const configured = getConfig().functionalCurrency;
         payload[field] = configured;
@@ -469,7 +550,65 @@ function assemble(documentId, { xdocType = null, overrides = {}, corpus = null }
         warnings.push({ code: "FIELD_COMPUTED", field, message: `${field} was not printed; computed as net + tax` });
         continue;
       }
+      if (spec.optional) {
+        provenance[field] = { source: "absent", note: `the document does not state ${spec.key}` };
+        continue;
+      }
       contentBlockers.push({ code: "FIELD_NOT_SOURCED", field, key: spec.key, message: `"${field}" is required but the document does not state ${spec.key}` });
+      continue;
+    }
+
+    if (spec.from === "line") {
+      // Only meaningful in a per-line recipe: the value comes from THIS line.
+      const item = line?.item;
+      if (!item) {
+        contentBlockers.push({ code: "NO_LINE_CONTEXT", field, message: `"${field}" is read from a line, but this assembly has no line (use assembleBatch)` });
+        continue;
+      }
+      let value;
+      if (spec.key === "object_id") value = item.resolved?.object_id || null;
+      else value = item[spec.key] ?? null;
+      if (value === null || value === undefined || value === "") {
+        if (spec.fallback === "each") {
+          payload[field] = "EA";
+          provenance[field] = { source: "constant", note: "the line prints no unit of measure" };
+          continue;
+        }
+        contentBlockers.push({
+          code: "LINE_FIELD_NOT_SOURCED",
+          field,
+          line_no: line.index + 1,
+          message: `line ${line.index + 1} does not state ${spec.key}${spec.key === "object_id" ? " (the line did not resolve to an inventory object)" : ""}`,
+        });
+        continue;
+      }
+      payload[field] = String(value);
+      provenance[field] = {
+        source: `line_items[${line.index}].${spec.key}`,
+        page: item.evidence?.[0]?.page ?? null,
+        quote: item.description ? String(item.description).slice(0, 160) : null,
+      };
+      continue;
+    }
+
+    if (spec.from === "warehouse") {
+      // A movement points at a warehouse row or it does not happen. The paper says
+      // "D"; only the master can say which UUID that is.
+      const warehouses = require("./warehouses");
+      const stated = fields.warehouse_code?.value || null;
+      const resolved = stated ? warehouses.resolve(stated) : null;
+      if (resolved) {
+        payload[field] = resolved.warehouse_id;
+        provenance[field] = { source: `warehouses.${resolved.via}`, code: resolved.code, name: resolved.name };
+      } else {
+        contentBlockers.push({
+          code: stated ? "WAREHOUSE_UNRESOLVED" : "WAREHOUSE_NOT_STATED",
+          field,
+          message: stated
+            ? `the document names warehouse "${stated}", which is not in the warehouse master (provisioned: ${warehouses.list().map((w) => w.code).join(", ") || "none"})`
+            : "the document does not say which warehouse received the goods",
+        });
+      }
       continue;
     }
 
@@ -509,6 +648,20 @@ function assemble(documentId, { xdocType = null, overrides = {}, corpus = null }
           field,
           message: `cannot determine the reverse-charge position: the document states neither the treatment nor both parties' VAT registrations (supplier ${reverse.supplier_country || "—"}, recipient ${reverse.recipient_country || "—"}). Guessing changes the input tax.`,
         });
+      }
+      continue;
+    }
+
+    if (spec.from === "condition") {
+      // "Accepted"/"received" without a damage note is `ok`. A receipt that says
+      // damaged or partial must not be booked as complete stock.
+      const receiptText = String(text).toLowerCase();
+      const damaged = /damaged|broken|crushed|short[ -]?delivered/.test(receiptText);
+      const partial = /partial(?:ly)? (?:delivered|received)|short shipment/.test(receiptText);
+      payload[field] = damaged ? "damaged" : partial ? "partial" : "ok";
+      provenance[field] = { source: "derived(document text)", note: damaged ? "the receipt mentions damage" : partial ? "the receipt mentions a partial delivery" : "no damage or shortage is recorded" };
+      if (payload[field] !== "ok") {
+        warnings.push({ code: "RECEIPT_NOT_CLEAN", field, message: `condition recorded as ${payload[field]} — a followup is required before the invoice is matched` });
       }
       continue;
     }
@@ -633,4 +786,4 @@ function assemble(documentId, { xdocType = null, overrides = {}, corpus = null }
   };
 }
 
-module.exports = { assemble, assembleLines, reverseChargeFor, threeWayMatch, RECIPES, RECIPE_TYPES, extractionFor, countryOf, EU };
+module.exports = { assemble, assembleBatch, assembleLines, reverseChargeFor, threeWayMatch, RECIPES, RECIPE_TYPES, extractionFor, countryOf, EU };

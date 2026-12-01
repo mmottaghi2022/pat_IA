@@ -123,7 +123,7 @@ test("the headline gaps are the ones the registry calls blockers", () => {
   for (const id of ["SD-09", "SD-28", "GL-12", "FS-06", "TX-US-06", "TX-EU-09"]) {
     assert.ok(!gaps.includes(id), `${id} was closed and must not appear as a gap`);
   }
-  for (const id of ["SD-13", "SD-14", "BE-06", "BE-07", "FS-04", "RT-03"]) {
+  for (const id of ["SD-13", "SD-14", "FS-04", "RT-03", "GL-05"]) {
     assert.ok(gaps.includes(id), `${id} is still partial and must stay visible`);
   }
   assert.equal(registry.coverage().totals.missing, 0, "no registry document is without a type");
@@ -177,7 +177,7 @@ test("the kernel tool answers with totals, gaps and per-document detail", async 
   const summary = await tools.run("get_accounting_registry", {});
   assert.equal(summary.success, true);
   assert.equal(summary.totals.total, registry.loadIndex().length);
-  assert.ok(summary.gapCount >= 18, "partial coverage stays visible");
+  assert.ok(summary.gapCount >= 13, "partial coverage stays visible");
   assert.ok(summary.gaps.length > 0);
 
   const filtered = await tools.run("get_accounting_registry", { layer: 5 });

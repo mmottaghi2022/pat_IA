@@ -46,8 +46,8 @@ xdocs.seed(pat);
 test("the system defaults install idempotently", () => {
   const again = xdocs.seed(pat);
   assert.equal(again.created, 0);
-  assert.ok(again.updated >= 90);
-  assert.equal(xdocs.list().length, 90);
+  assert.ok(again.updated >= 95);
+  assert.equal(xdocs.list().length, 95);
 });
 
 test("all four families are present, with Adoc proving transactions", () => {
@@ -57,7 +57,7 @@ test("all four families are present, with Adoc proving transactions", () => {
   assert.equal(byFamily("warehouse").length, 8);
   assert.equal(byFamily("operations").length, 12, "5 + sales order, count sheet, origin, payroll input, board resolution, SOA, audit package");
   assert.equal(byFamily("tax").length, 22, "14 + VAT refund, DAC7 and six US filings");
-  assert.equal(byFamily("reporting").length, 17, "5 statements + 6 registers + consolidation + FS-06..10");
+  assert.equal(byFamily("reporting").length, 22, "5 statements + 11 registers + consolidation + FS-06..10");
   // Only Adoc claims to prove a transaction.
   for (const t of byFamily("accounting")) assert.equal(t.proves_transaction, 1, t.type_code);
   for (const t of [...byFamily("warehouse"), ...byFamily("operations"), ...byFamily("tax"), ...byFamily("reporting")]) {

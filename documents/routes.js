@@ -35,6 +35,7 @@ const production = require("./production");
 const mail = require("../mail");
 const mailIntake = require("../mail/intake");
 const assemble = require("./assemble");
+const warehouses = require("./warehouses");
 const hs = require("./house_secretary");
 const { FAMILIES } = require("./xdocs");
 
@@ -332,17 +333,49 @@ function createRouter() {
   // blockers — without recording a proposal.
   router.get("/:documentId/xdoc-preview", (req, res) => {
     try {
-      const result = assemble.assemble(req.params.documentId, {
+      // A batch recipe (goods receipt → one movement per line) returns every
+      // movement; a single-document recipe returns a batch of one, so the caller
+      // has one shape to handle either way.
+      const batch = assemble.assembleBatch(req.params.documentId, {
         xdocType: req.query.xdoc_type || null,
-        overrides: req.query.doc_number ? { doc_number: req.query.doc_number } : {},
+        docNumber: req.query.doc_number || null,
       });
-      return send(res, result);
+      if (batch.per_line) {
+        return send(res, {
+          per_line: true,
+          count: batch.count,
+          ok: batch.items.every((it) => it.ok),
+          postable: batch.items.every((it) => it.postable),
+          items: batch.items,
+        });
+      }
+      return send(res, batch.items[0]);
     } catch (err) {
       return handleError(res, err);
     }
   });
 
   router.get("/assembly/types", (req, res) => send(res, { assembled: assemble.RECIPE_TYPES() }));
+
+  // --- warehouse master: the identifier a movement points at ---------------
+  router.get("/warehouses", (req, res) => send(res, { warehouses: warehouses.list({ activeOnly: req.query.all !== "1" }) }));
+
+  router.post("/warehouses", (req, res) => {
+    try {
+      if (!req.body?.code) return res.status(400).json({ error: "code is required", code: "BAD_REQUEST" });
+      return send(res, warehouses.add({ code: req.body.code, name: req.body.name, site: req.body.site, workCenterCode: req.body.work_center_code }), 201);
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
+
+  router.delete("/warehouses/:code", (req, res) => {
+    try {
+      return send(res, warehouses.deactivate(req.params.code));
+    } catch (err) {
+      return handleError(res, err);
+    }
+  });
 
   // --- re-conversion (operator action) -----------------------------------
   // Not exposed as an MCP tool on purpose: re-running the extractor over stored

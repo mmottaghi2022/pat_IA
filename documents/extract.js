@@ -291,17 +291,44 @@ function field(value, units, { currency, evidenceText, self_ref } = {}) {
   return out;
 }
 
+// A reference is not a label. Docling collapses a column-header row into one
+// paragraph ("Goods Receipt No · Receipt date · Purchase Order · Delivery note …"),
+// so `Purchase Order` is followed by the next LABEL, not by a number: the old
+// single-shot match captured "Delivery" as the PO number and the three-way match
+// then compared an invoice against a purchase order called "Delivery".
+const LABEL_WORDS = new Set([
+  "delivery", "note", "date", "no", "number", "num", "nr", "warehouse", "order",
+  "receipt", "invoice", "inv", "total", "amount", "due", "supplier", "vendor",
+  "customer", "reference", "ref", "page", "item", "description", "quantity", "qty",
+]);
+
+/** Does this look like a reference rather than a label word? */
+function looksLikeReference(value, key) {
+  const v = String(value || "").trim().toLowerCase();
+  if (!v) return false;
+  if (LABEL_WORDS.has(v)) return false;
+  // A number or an identifier contains a digit: "PO-2026-0151", "GRN-2026-0088".
+  if (/_number$|_ref$|_reference$|^po_number$|^receipt_number$/.test(key) && !/\d/.test(v)) return false;
+  return true;
+}
+
 /** Extract "Label: value" pairs; the label regex decides what it means. */
 function scanFields(markdown, units) {
   const found = {};
   const take = (key, re, transform) => {
-    const m = re.exec(markdown);
-    if (!m) return;
-    const raw = m[1] ?? m[2];
-    if (!raw) return;
-    const value = transform ? transform(raw) : raw.trim();
-    if (value != null && value !== "") found[key] = { value, evidenceText: m[0] };
-    else if (value === undefined) found[key] = { value: raw.trim(), evidenceText: m[0] };
+    // Walk every occurrence, skipping captures that are themselves labels. A
+    // header row is followed by more labels; the value lives further on.
+    const flags = re.flags.includes("g") ? re.flags : re.flags + "g";
+    const scan = new RegExp(re.source, flags);
+    let m;
+    while ((m = scan.exec(markdown))) {
+      const raw = m[1] ?? m[2];
+      if (!raw) continue;
+      const value = transform ? transform(raw) : raw.trim();
+      if (!looksLikeReference(value, key)) continue;
+      found[key] = { value, evidenceText: m[0] };
+      return;
+    }
   };
 
   take("invoice_number", /(?:invoice|inv)\s*(?:no\.?|number|#)\s*[:#-]?\s*([A-Za-z0-9][A-Za-z0-9\-/_.]{2,32})/i);
@@ -350,6 +377,41 @@ function scanFields(markdown, units) {
     if (!amount) continue;
     const currency = detectCurrency(m[0])?.currency || null;
     found[key] = { value: amount, currency, evidenceText: m[0] };
+  }
+
+  // --- where the goods went ------------------------------------------------
+  // A movement has to name a warehouse, and the paper prints a CODE, not a UUID.
+  // Two layouts in the wild: "Warehouse D" on one line, and Docling splitting the
+  // label and the value into separate blocks ("Warehouse" / "D"). Both are read,
+  // and both keep their evidence so a reviewer can see which one was used.
+  {
+    // The value after "Warehouse" must look like a location code, not like the
+    // next column header. A Docling header row reads "… Delivery note Warehouse
+    // GRN-2026-0088" — taking the next token blindly gave "GRN-2026-" as the
+    // warehouse. Codes are short and alphanumeric: D, WH-1, D12.
+    // A location code is SHORT: D, D12, WH-1. Anything carrying a four-digit run
+    // is a reference that happened to follow the word "Warehouse" in a header row.
+    const validCode = (v) => /^[A-Z0-9][A-Z0-9._-]*$/.test(v) && v.length <= 6 && !/\d{4}/.test(v);
+    // The code class is CASE-SENSITIVE on purpose: "Warehouse copy · accounting
+    // copy" (a distribution note on a receipt) must not read as warehouse "COPY".
+    const candidates = [
+      { re: /warehouse\s*(?:no\.?|code)?\s*[:#-]\s*([A-Z0-9][A-Z0-9._-]{0,9})\b/i, label: (m) => m[0].trim() },
+      { re: /[Ww]arehouse[ \t]+([A-Z0-9][A-Z0-9._-]{0,9})\b/, label: (m) => m[0].trim() },
+      { re: /^[ \t]*[Ww]arehouse[ \t]*\r?\n[ \t]*([A-Z0-9][A-Z0-9._-]{0,9})[ \t]*$/m, label: (m) => `Warehouse\n${m[1]}` },
+    ];
+    // Every occurrence of every candidate, in order: the header row's false hit
+    // must not shadow the real "Warehouse D" three lines further down.
+    const hit = (() => {
+      for (const { re, label } of candidates) {
+        const scan = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
+        let m;
+        while ((m = scan.exec(markdown))) {
+          if (validCode(m[1])) return { value: m[1].toUpperCase(), evidenceText: label(m) };
+        }
+      }
+      return null;
+    })();
+    if (hit) found.warehouse_code = hit;
   }
 
   // --- VAT identity (M9) ---------------------------------------------------

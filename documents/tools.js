@@ -773,7 +773,73 @@ async function run(name, args = {}, persona = { name: "pat" }) {
             if (overrides[k] === undefined) overrides[k] = v;
           }
 
-          assembly = assemble.assemble(args.document_id, { xdocType: args.xdoc_type, overrides });
+          // A goods receipt becomes one movement PER LINE, so the tool has to be
+          // able to record several proposals for one document. Everything else
+          // returns a batch of exactly one.
+          const batch = assemble.assembleBatch(args.document_id, { xdocType: args.xdoc_type, overrides });
+          if (batch.count > 1 || batch.per_line) {
+            const failed = batch.items.filter((it) => !it.ok);
+            if (failed.length) {
+              return err("XDOC_UNASSEMBLABLE", `Cannot assemble ${args.xdoc_type}: ${failed.length} of ${batch.count} movement(s) have blockers`, {
+                type: args.xdoc_type,
+                document_type: batch.items[0]?.document_type || null,
+                count: batch.count,
+                blockers: failed.flatMap((it) => it.blockers.map((b) => ({ ...b, line_no: b.line_no ?? null }))),
+                note: "Nothing was recorded. Every line of the document must resolve before any of it is booked — a half-received shipment is worse than an unposted one.",
+              });
+            }
+            const notPostable = batch.items.filter((it) => !it.postable);
+            if (notPostable.length) {
+              return err("XDOC_NOT_POSTABLE", `${args.xdoc_type} assembles into ${batch.count} movements but none can be posted yet`, {
+                type: args.xdoc_type,
+                count: batch.count,
+                pending_envelope: [...new Set(notPostable.flatMap((it) => it.pending_envelope))],
+                needs_input: notPostable[0].needs_input,
+                failures: notPostable[0].verdict?.failures || [],
+                note: "The document is complete; the posting is not. Each movement needs its own document number, and a foreign-currency receipt needs the rate at the receipt date.",
+              });
+            }
+
+            const proposals = batch.items.map((it) => {
+              const verdict = it.verdict;
+              const xd = {
+                type_code: verdict.type,
+                family: verdict.family,
+                purpose: verdict.prove,
+                legs: verdict.legs,
+                next_move: verdict.next_move,
+                workflow: verdict.workflow,
+                provenance: it.provenance,
+                warnings: it.warnings,
+              };
+              const proposal = pipeline.proposeAction(args.document_id, {
+                actionType: args.action_type,
+                payload: { ...it.payload, xdoc: xd },
+                proposedBy: args.proposed_by || persona.name || "pat",
+                rationale: args.rationale || "",
+              });
+              return { action_id: proposal.action_id, payload: it.payload, xdoc: xd, provenance: it.provenance };
+            });
+
+            return {
+              success: true,
+              document_id: args.document_id,
+              action_type: args.action_type,
+              status: "proposed",
+              count: proposals.length,
+              proposals: proposals.map((pr) => ({
+                action_id: pr.action_id,
+                item_id: pr.payload.item_id,
+                quantity: pr.payload.quantity,
+                legs: pr.xdoc.legs,
+                xdoc_type: pr.xdoc.type_code,
+              })),
+              provenance: proposals.map((pr) => pr.provenance),
+              note: `${proposals.length} ${args.xdoc_type} movements proposed — one per line, each with its own legs. Nothing posted: every movement still requires human approval.`,
+            };
+          }
+
+          assembly = batch.items[0];
 
           if (!assembly.ok) {
             return err("XDOC_UNASSEMBLABLE", `Cannot assemble ${args.xdoc_type} from this document: ${assembly.blockers.length} blocker(s)`, {

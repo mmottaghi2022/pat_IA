@@ -551,7 +551,17 @@ function approveDocument(documentId, { actor, note = "" } = {}) {
 }
 
 // --- downstream proposals ---------------------------------------------------
-const ACTION_TYPES = ["record_invoice", "record_payment", "create_purchase_order", "send_supplier_message"];
+// The downstream actions a validated document can PROPOSE. `record_goods_receipt`
+// and `adjust_stock` are here because a receipt is an action like any other: the
+// movement is proposed, then approved — the receipt note does not book itself.
+const ACTION_TYPES = [
+  "record_invoice",
+  "record_payment",
+  "create_purchase_order",
+  "send_supplier_message",
+  "record_goods_receipt",
+  "adjust_stock",
+];
 
 /**
  * Record a PROPOSAL only. Acceptance criterion 7: extraction can never cause an

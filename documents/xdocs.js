@@ -294,6 +294,9 @@ function checkStatement(data, add) {
  * a disposal whose gain disagrees with its proceeds, a reconciliation claiming
  * a difference that is not the difference).
  */
+/** An asset's depreciation charge, tolerating either key. */
+const charge0 = (a) => scaled(a.depreciation_charge) ?? 0n;
+
 const TYPE_RULES = {
   "ADOC.PAY.ROLL"(data, add) {
     const gross = scaled(data.gross_wages);
@@ -355,6 +358,195 @@ const TYPE_RULES = {
     if (data.vat_category_code && !["S", "Z", "E"].includes(String(data.vat_category_code))) {
       add("SIMPLIFIED_CATEGORY_NOT_ALLOWED", `category ${data.vat_category_code} needs the full invoice content (Art 226), not the simplified form`);
     }
+  },
+
+  // --- Layer 2 registers: a listing whose closing balance is a sum ---------
+  "REG.STOCK.LEDGER"(data, add) {
+    const lines = Array.isArray(data.lines) ? data.lines : [];
+    const openingQty = scaled(data.opening_quantity);
+    const openingVal = scaled(data.opening_value);
+    const closingQty = scaled(data.closing_quantity);
+    const closingVal = scaled(data.closing_value);
+    if (!lines.length) return;
+    const dQty = lines.reduce((s, l) => s + (scaled(l.quantity_change) ?? 0n), 0n);
+    const dVal = lines.reduce((s, l) => s + (scaled(l.value_change) ?? 0n), 0n);
+    if (openingQty != null && closingQty != null && openingQty + dQty !== closingQty) {
+      add("STOCK_LEDGER_QUANTITY_DOES_NOT_ROLL", `opening ${fromMinor(openingQty)} + movements ${fromMinor(dQty)} != closing ${fromMinor(closingQty)}`);
+    }
+    if (openingVal != null && closingVal != null && openingVal + dVal !== closingVal) {
+      add("STOCK_LEDGER_VALUE_DOES_NOT_ROLL", `opening value ${fromMinor(openingVal)} + movements ${fromMinor(dVal)} != closing ${fromMinor(closingVal)}`);
+    }
+    const glMovement = scaled(data.gl_movement);
+    if (glMovement != null && dVal !== glMovement) {
+      add("STOCK_LEDGER_DOES_NOT_RECONCILE", `movement value ${fromMinor(dVal)} != the ${data.gl_account_code} movement ${fromMinor(glMovement)}`);
+    }
+    // A running balance that does not run is a transcription error, and it is the
+    // one error a totals check cannot see.
+    let running = openingQty;
+    for (const [i, l] of lines.entries()) {
+      if (running == null) break;
+      running += scaled(l.quantity_change) ?? 0n;
+      const stated = scaled(l.running_quantity);
+      if (stated != null && stated !== running) {
+        add("STOCK_LEDGER_RUNNING_BALANCE_WRONG", `line ${i + 1} states a running quantity of ${fromMinor(stated)}; the movements give ${fromMinor(running)}`);
+        break;
+      }
+    }
+  },
+
+  "REG.FIXED_ASSETS"(data, add) {
+    const assets = Array.isArray(data.assets) ? data.assets : [];
+    const t = data.totals || {};
+    if (!assets.length) return;
+    let cost = 0n;
+    let accumulated = 0n;
+    let charge = 0n;
+    for (const a of assets) {
+      cost += scaled(a.cost) ?? 0n;
+      charge += scaled(a.depreciation_charge) ?? 0n;
+      const opening = scaled(a.opening_accumulated_depreciation) ?? 0n;
+      const additions = scaled(a.additions) ?? 0n;
+      const disposals = scaled(a.disposals) ?? 0n;
+      const closing = scaled(a.closing_accumulated_depreciation) ?? 0n;
+      accumulated += closing;
+      if (opening + additions + charge0(a) - disposals !== closing) {
+        // per-asset roll-forward: opening + additions + charge − disposals
+        add("ASSET_DEPRECIATION_DOES_NOT_ROLL", `${a.description || a.asset_id || "?"}: opening ${fromMinor(opening)} + additions ${fromMinor(additions)} + charge ${fromMinor(charge0(a))} - disposals ${fromMinor(disposals)} != closing ${fromMinor(closing)}`);
+      }
+      const netBook = (scaled(a.cost) ?? 0n) - closing;
+      if (netBook < 0n) add("ASSET_OVER_DEPRECIATED", `${a.description || a.asset_id || "?"}: accumulated depreciation exceeds cost — net book value would be negative`);
+    }
+    const statedCost = scaled(t.cost);
+    if (statedCost != null && statedCost !== cost) {
+      add("ASSET_REGISTER_COST_MISSTATED", `totals.cost ${fromMinor(statedCost)} != the sum of the assets ${fromMinor(cost)}`);
+    }
+    const glMovement = scaled(data.gl_movement);
+    if (glMovement != null && charge !== glMovement) {
+      add("ASSET_REGISTER_CHARGE_DISAGREES", `depreciation charge ${fromMinor(charge)} != the ${data.gl_depreciation_expense_account} movement ${fromMinor(glMovement)}`);
+    }
+    const statedAcc = scaled(t.accumulated_depreciation);
+    if (statedAcc != null && statedAcc !== accumulated) {
+      add("ASSET_ACCUMULATED_MISSTATED", `totals.accumulated_depreciation ${fromMinor(statedAcc)} != the sum of the assets ${fromMinor(accumulated)}`);
+    }
+  },
+
+  "REG.GRNI"(data, add) {
+    const lines = Array.isArray(data.lines) ? data.lines : [];
+    const t = data.totals || {};
+    if (!lines.length) return;
+    let open = 0n;
+    for (const l of lines) {
+      const value = scaled(l.value) ?? 0n;
+      const invoiced = scaled(l.invoiced_value) ?? 0n;
+      if (invoiced > value) {
+        add("GRNI_OVER_INVOICED", `${l.po_reference || "?"}: invoiced ${fromMinor(invoiced)} exceeds received value ${fromMinor(value)} — the invoice is for goods that were not received`);
+      }
+      open += value - invoiced;
+    }
+    const statedOpen = scaled(t.open_value);
+    if (statedOpen != null && statedOpen !== open) {
+      add("GRNI_OPEN_VALUE_MISSTATED", `totals.open_value ${fromMinor(statedOpen)} != the sum of the lines ${fromMinor(open)}`);
+    }
+    const glBalance = scaled(data.gl_balance);
+    if (glBalance != null && glBalance !== open) {
+      add("GRNI_DOES_NOT_RECONCILE", `the ${data.gl_account_code} balance ${fromMinor(glBalance)} != the open received-not-invoiced value ${fromMinor(open)}`);
+    }
+    // An old open line is the completeness risk this register exists to expose.
+    const aged = lines.filter((l) => Number(l.age_days) > 90);
+    const disclosed = new Set((Array.isArray(data.aged_lines) ? data.aged_lines : []).map((a) => a.po_reference));
+    const undisclosed = aged.filter((l) => !disclosed.has(l.po_reference));
+    if (undisclosed.length) {
+      add("GRNI_AGED_AND_UNDISCLOSED", `${undisclosed.length} line(s) are open beyond 90 days and are not in aged_lines — an ageing accrual nobody explains is an accrual nobody tests`);
+    }
+  },
+
+  "REG.REVENUE.CONTRACTS"(data, add) {
+    const contracts = Array.isArray(data.contracts) ? data.contracts : [];
+    const t = data.totals || {};
+    if (!contracts.length) return;
+    let price = 0n;
+    let recognised = 0n;
+    let deferred = 0n;
+    let asset = 0n;
+    let liability = 0n;
+    for (const c of contracts) {
+      const p = scaled(c.transaction_price) ?? 0n;
+      const r = scaled(c.recognised_to_date) ?? 0n;
+      const d = scaled(c.deferred) ?? 0n;
+      price += p; recognised += r; deferred += d;
+      if (r + d !== p) {
+        add("CONTRACT_DOES_NOT_RECONCILE", `${c.contract_ref || "?"}: recognised ${fromMinor(r)} + deferred ${fromMinor(d)} != transaction price ${fromMinor(p)}`);
+      }
+      if (r > p) add("CONTRACT_OVER_RECOGNISED", `${c.contract_ref || "?"}: recognised ${fromMinor(r)} exceeds the transaction price ${fromMinor(p)} (IFRS 15.120)`);
+      // Deferred revenue on a contract with nothing left to deliver is a liability
+      // that will never be earned.
+      if (Number(c.obligations_complete) === 1 && d > 0n) {
+        add("CONTRACT_COMPLETE_BUT_DEFERRED", `${c.contract_ref || "?"}: all performance obligations are complete yet ${fromMinor(d)} remains deferred — revenue that should have been recognised`);
+      }
+      // IFRS 15.105: a contract is EITHER a contract asset (we performed first) or a
+      // contract liability (they paid first). A row claiming both is a netting that
+      // has not been done. Recognised > 0 with deferred > 0 is normal — that is a
+      // contract partly performed and partly prepaid, and it nets to one of these.
+      const cAsset = scaled(c.contract_asset) ?? 0n;
+      const cLiability = scaled(c.contract_liability) ?? 0n;
+      if (cAsset > 0n && cLiability > 0n) {
+        add("CONTRACT_ASSET_AND_LIABILITY", `${c.contract_ref || "?"}: both a contract asset ${fromMinor(cAsset)} and a contract liability ${fromMinor(cLiability)} — present the net position (IFRS 15.105)`);
+      }
+      asset += cAsset;
+      liability += cLiability;
+    }
+    const checks = [["transaction_price", price], ["recognised", recognised], ["deferred", deferred]];
+    for (const [key, value] of checks) {
+      const stated = scaled(t[key]);
+      if (stated != null && stated !== value) add("CONTRACT_TOTAL_MISSTATED", `totals.${key} ${fromMinor(stated)} != the sum of the contracts ${fromMinor(value)}`);
+    }
+    const statedAsset = scaled(t.contract_asset);
+    if (statedAsset != null && statedAsset !== asset) {
+      add("CONTRACT_ASSET_DISAGREES", `totals.contract_asset ${fromMinor(statedAsset)} != the contracts' contract assets ${fromMinor(asset)}`);
+    }
+    const statedLiability = scaled(t.contract_liability);
+    if (statedLiability != null && statedLiability !== liability) {
+      add("CONTRACT_LIABILITY_DISAGREES", `totals.contract_liability ${fromMinor(statedLiability)} != the contracts' contract liabilities ${fromMinor(liability)}`);
+    }
+  },
+
+  "REG.LEASES"(data, add) {
+    const leases = Array.isArray(data.leases) ? data.leases : [];
+    const t = data.totals || {};
+    if (!leases.length) return;
+    let rou = 0n;
+    let liability = 0n;
+    let interest = 0n;
+    for (const l of leases) {
+      const r = scaled(l.rou_asset) ?? 0n;
+      const liab = scaled(l.lease_liability) ?? 0n;
+      const current = scaled(l.current_portion) ?? 0n;
+      const nonCurrent = scaled(l.non_current_portion) ?? 0n;
+      rou += r; liability += liab; interest += scaled(l.interest_expense) ?? 0n;
+      if (current + nonCurrent !== liab) {
+        add("LEASE_SPLIT_DOES_NOT_ADD_UP", `${l.lease_ref || "?"}: current ${fromMinor(current)} + non-current ${fromMinor(nonCurrent)} != liability ${fromMinor(liab)}`);
+      }
+      // A right-of-use asset and its liability start equal (IFRS 16.24); they only
+      // diverge through initial direct costs and incentives.
+      const drift = r - liab;
+      if (drift > 5000n || drift < -5000n) {
+        add("LEASE_ROU_VS_LIABILITY", `${l.lease_ref || "?"}: right-of-use ${fromMinor(r)} and liability ${fromMinor(liab)} differ by ${fromMinor(drift)} — explain the initial direct costs or correct the figure`);
+      }
+      if (l.start_date && l.end_date && Number(l.term_months)) {
+        const months = (new Date(l.end_date) - new Date(l.start_date)) / (86400000 * 30.44);
+        if (Math.abs(months - Number(l.term_months)) > 1.5) {
+          add("LEASE_TERM_DISAGREES_WITH_DATES", `${l.lease_ref || "?"}: term ${l.term_months} months but the dates give ${Math.round(months)}`);
+        }
+      }
+    }
+    const statedLiability = scaled(t.lease_liability);
+    if (statedLiability != null && statedLiability !== liability) {
+      add("LEASE_TOTAL_MISSTATED", `totals.lease_liability ${fromMinor(statedLiability)} != the sum of the leases ${fromMinor(liability)}`);
+    }
+    if (Number(data.short_term_exemption_applied) === 1 && !data.exemption_policy) {
+      add("LEASE_EXEMPTION_WITHOUT_POLICY", "the short-term/low-value exemption is applied without stating the policy (IFRS 16.6) — the choice is an accounting policy, not a bookkeeping convenience");
+    }
+    void rou; void interest;
   },
 
   // --- Layer 5 filings: the amount remitted must be explained by its parts --
