@@ -143,9 +143,18 @@ function coverage() {
 function dependencies(layer) {
   const rows = list({ layer: Number(layer) });
   const upstream = list().filter((r) => r.layer_primary < Number(layer) && r.coverage === "missing");
+  // The shape is stable: a caller reading `own.missing` must get 0, not undefined.
+  // "No gaps" and "this key does not exist" are different answers.
+  const counts = rows.reduce((a, r) => ({ ...a, [r.coverage]: (a[r.coverage] || 0) + 1 }), {});
   return {
     layer: Number(layer),
-    own: rows.reduce((a, r) => ({ ...a, [r.coverage]: (a[r.coverage] || 0) + 1 }), {}),
+    own: {
+      covered: counts.covered || 0,
+      partial: counts.partial || 0,
+      missing: counts.missing || 0,
+      not_applicable: counts.not_applicable || 0,
+      total: rows.length,
+    },
     upstreamMissing: upstream.length,
     upstreamMissingIds: upstream.map((r) => r.registry_id),
   };

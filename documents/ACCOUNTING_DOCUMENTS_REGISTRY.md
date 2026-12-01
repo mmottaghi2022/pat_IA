@@ -7,6 +7,13 @@ DAC, CSRD) · international (IFRS/IAS, OECD, ISO, EN 16931)
 **Purpose:** authoritative list of every document the books must be able to produce or
 receive, with the field-level data each one must carry, each field tied to a source.
 
+**Implementation status.** Coverage is a query, not a reading exercise:
+`GET /api/ingest/registry/coverage` (or the `get_accounting_registry` tool) reports
+per-document state. As of the M9 fill — **0 missing, 18 partial, 73 covered of 95
+(90.1%)** — every document in this list has a type. See
+`MILESTONE_M9_REGISTRY_FILL.md` for what each new type enforces, and
+`registry-map.js` for the per-document opinion and its justification.
+
 ---
 
 ## 0. Method, sources, and honesty statement

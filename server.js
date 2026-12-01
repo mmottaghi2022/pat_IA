@@ -397,6 +397,46 @@ if (!pat.prepare("SELECT 1 FROM skills WHERE name = ?").get("Purchase Procedure"
   );
 }
 
+// Sales Order and Stock Count procedures — idempotent, same shape as the purchase
+// cycle. They exist because XDOC.SALES_ORDER and XDOC.STOCK_COUNT declare these
+// skills as their workflow: a declared workflow that resolves to nothing is a
+// dangling reference, and the catalog is checked for exactly that.
+for (const [name, description, steps] of [
+  [
+    "Sales Order Procedure",
+    "Customer order → credit check → commitment → shipment → invoice → collection",
+    [
+      { step: 1, role: "sales", action: "record the customer order and its reference" },
+      { step: 2, role: "accounting", action: "credit check the customer before the order is accepted" },
+      { step: 3, role: "ceo", action: "accept the order and commit the delivery date" },
+      { step: 4, role: "warehouse", action: "ship and record the packing list" },
+      { step: 5, role: "accounting", action: "issue the sales invoice against the shipment" },
+      { step: 6, role: "accounting", action: "collect and reconcile the receipt" },
+    ],
+  ],
+  [
+    "Stock Count Procedure",
+    "Freeze → count → variance → approval → adjustment",
+    [
+      { step: 1, role: "warehouse", action: "freeze the stock and record the freeze timestamp" },
+      { step: 2, role: "warehouse", action: "count the shelves and record book vs counted" },
+      { step: 3, role: "accounting", action: "approve the variance and post the adjustment" },
+    ],
+  ],
+]) {
+  if (!pat.prepare("SELECT 1 FROM skills WHERE name = ?").get(name)) {
+    pat.prepare(`INSERT INTO skills (skill_id, name, description, steps, created_by, status)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(
+      crypto.randomUUID(),
+      name,
+      description,
+      JSON.stringify(steps),
+      "architect",
+      "proposed"
+    );
+  }
+}
+
 // CEO purchase-commitment gate on Purchase Procedure step 4 (create PO).
 // Rules: < $1,000 → notify (delegate decides, CEO notified); >= $1,000 → must
 // (CEO signs). Standing delegation: CEO → accounting, $1,000 per item and a

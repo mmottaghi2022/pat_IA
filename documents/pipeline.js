@@ -18,6 +18,7 @@ const store = require("./store");
 const intake = require("./intake");
 const audit = require("./audit");
 const docling = require("./docling");
+const einvoice = require("./einvoice");
 const extract = require("./extract");
 const validate = require("./validate");
 const search = require("./search");
@@ -312,11 +313,16 @@ async function processDocument(documentId) {
 
   let conversion;
   try {
-    conversion = await docling.convert(buffer, {
-      filename: doc.original_filename,
-      mime: doc.mime_type,
-      documentId,
-    });
+    // A structured e-invoice is already data. Rendering it into the same shape the
+    // converter produces keeps ONE extraction path: the same extractor, the same
+    // validation and the same Xdoc assembly read a UBL file and a scanned PDF.
+    conversion = einvoice.isStructured(buffer, doc.original_filename)
+      ? einvoice.toConversion(buffer, doc.original_filename).conversion
+      : await docling.convert(buffer, {
+          filename: doc.original_filename,
+          mime: doc.mime_type,
+          documentId,
+        });
   } catch (err) {
     const attempts = (doc.attempts || 0) + 1;
     const retry = attempts < cfg.maxAttempts && !["SCHEMA_MISMATCH", "REMOTE_CONVERTER_BLOCKED"].includes(err.code);

@@ -53,6 +53,10 @@ const EXT_INFO = {
     mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   },
   txt: { kind: "text", sig: null, mimes: ["text/plain", "application/octet-stream"], mime: "text/plain" },
+  // Structured e-invoices (EN 16931 / Peppol / UBL / CII). Accepted because they
+  // are the one invoice format that arrives as data — OCR would add uncertainty
+  // the file does not have, and lose the per-line VAT category a PDF never carries.
+  xml: { kind: "structured", sig: null, mimes: ["application/xml", "text/xml", "application/octet-stream"], mime: "application/xml" },
   md: { kind: "text", sig: null, mimes: ["text/markdown", "text/plain", "application/octet-stream"], mime: "text/markdown" },
 };
 

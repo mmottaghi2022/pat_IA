@@ -185,10 +185,12 @@ test("a statutory statement needs a comparative period", () => {
 
 test("the registry now records the statements as documents", () => {
   const c = documents.registry.coverage();
-  assert.equal(c.byLayer[4].covered, 2, "FS-01 and FS-02");
+  // FS-01/FS-02 are derived; FS-03..05 are partial (they need the prior-year
+  // column); FS-06..10 became documents in the registry fill.
+  assert.equal(c.byLayer[4].covered, 7);
   assert.equal(c.byLayer[4].partial, 3, "FS-03, FS-04, FS-05");
-  assert.equal(c.byLayer[4].missing, 5, "FS-06 … FS-10");
-  assert.ok(c.percentCovered > 45);
+  assert.equal(c.byLayer[4].missing, 0, "FS-06 … FS-10 are now types");
+  assert.ok(c.percentCovered > 85);
   assert.deepEqual(documents.registry.get("FS-01").xdoc_types, ["FS-01"]);
 });
 

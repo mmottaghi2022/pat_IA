@@ -34,6 +34,11 @@ pat.prepare("INSERT INTO skills (skill_id, name, version, status, steps) VALUES 
   .run("skill-purchase", "Purchase Procedure", 4, "approved", "[]");
 pat.prepare("INSERT INTO skills (skill_id, name, version, status, steps) VALUES (?,?,?,?,?)")
   .run("skill-obj", "New Object Approval", 1, "proposed", "[]");
+// The catalog declares these two as workflows (XDOC.SALES_ORDER, XDOC.STOCK_COUNT);
+// a declared workflow that resolves to nothing is a dangling reference.
+for (const [id, name] of [["skill-so", "Sales Order Procedure"], ["skill-count", "Stock Count Procedure"]]) {
+  pat.prepare("INSERT INTO skills (skill_id, name, version, status, steps) VALUES (?,?,?,?,?)").run(id, name, 1, "proposed", "[]");
+}
 documents.configure({ pat });
 xdocs.seed(pat);
 
@@ -41,18 +46,18 @@ xdocs.seed(pat);
 test("the system defaults install idempotently", () => {
   const again = xdocs.seed(pat);
   assert.equal(again.created, 0);
-  assert.ok(again.updated >= 66);
-  assert.equal(xdocs.list().length, 66);
+  assert.ok(again.updated >= 90);
+  assert.equal(xdocs.list().length, 90);
 });
 
 test("all four families are present, with Adoc proving transactions", () => {
   const types = xdocs.list();
   const byFamily = (f) => types.filter((t) => t.family === f);
-  assert.equal(byFamily("accounting").length, 28);
+  assert.equal(byFamily("accounting").length, 31, "28 + self-billed, summary and simplified invoices");
   assert.equal(byFamily("warehouse").length, 8);
-  assert.equal(byFamily("operations").length, 5);
-  assert.equal(byFamily("tax").length, 14, "12 taxdocs + payee status + residency certificate");
-  assert.equal(byFamily("reporting").length, 11, "5 statements + 6 registers");
+  assert.equal(byFamily("operations").length, 12, "5 + sales order, count sheet, origin, payroll input, board resolution, SOA, audit package");
+  assert.equal(byFamily("tax").length, 22, "14 + VAT refund, DAC7 and six US filings");
+  assert.equal(byFamily("reporting").length, 17, "5 statements + 6 registers + consolidation + FS-06..10");
   // Only Adoc claims to prove a transaction.
   for (const t of byFamily("accounting")) assert.equal(t.proves_transaction, 1, t.type_code);
   for (const t of [...byFamily("warehouse"), ...byFamily("operations"), ...byFamily("tax"), ...byFamily("reporting")]) {
@@ -502,8 +507,11 @@ test("migration 004 preserves a human-owned type's fields and legs", () => {
     // The new family is accepted by the rebuilt CHECK, and seeding works.
     // (`reporting` arrives in 006, so it is excluded here on purpose.)
     const seeded = xdocs.seed(db2, { families: ["accounting", "warehouse", "operations", "tax"] });
-    assert.equal(seeded.created, 14, "12 taxdocs + payee status + residency are new at this migration");
-    assert.equal(db2.prepare("SELECT count(*) c FROM xdoc_types WHERE family='tax'").get().c, 14);
+    // Every tax-family type in the catalog is new at 004, however many that is:
+    // the assertion is that seeding adds them all and the CHECK accepted them.
+    const taxTypes = Object.values(require("../documents/xdoc-catalog").CATALOG).filter((t) => t.family === "tax").length;
+    assert.equal(seeded.created, taxTypes, "all tax-family types are new at this migration");
+    assert.equal(db2.prepare("SELECT count(*) c FROM xdoc_types WHERE family='tax'").get().c, taxTypes);
   } finally {
     // Always restore the shared handle: a failed assertion must not leave the
     // rest of the file validating against this throwaway database.

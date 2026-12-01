@@ -29,7 +29,7 @@ function buildConfig(env = process.env) {
     maxPages: int(env.DOC_MAX_PAGES, 50),
     maxFilename: int(env.DOC_MAX_FILENAME, 200),
     allowedExtensions: (env.DOC_ALLOWED_EXTENSIONS ||
-      "pdf,png,jpg,jpeg,tif,tiff,docx,xlsx,pptx,txt,md")
+      "pdf,png,jpg,jpeg,tif,tiff,docx,xlsx,pptx,txt,md,xml")
       .split(",")
       .map((s) => s.trim().toLowerCase().replace(/^\./, ""))
       .filter(Boolean),

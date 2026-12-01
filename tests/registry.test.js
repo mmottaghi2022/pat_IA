@@ -118,9 +118,15 @@ test("coverage totals add up and the weighted score is sane", () => {
 
 test("the headline gaps are the ones the registry calls blockers", () => {
   const gaps = registry.coverage().gaps.map((g) => g.registry_id);
+  // The twenty-six documents that had no type at all are now closed; what remains
+  // open is a field or a view, never a missing document.
   for (const id of ["SD-09", "SD-28", "GL-12", "FS-06", "TX-US-06", "TX-EU-09"]) {
-    assert.ok(gaps.includes(id), `${id} should be an open gap`);
+    assert.ok(!gaps.includes(id), `${id} was closed and must not appear as a gap`);
   }
+  for (const id of ["SD-13", "SD-14", "BE-06", "BE-07", "FS-04", "RT-03"]) {
+    assert.ok(gaps.includes(id), `${id} is still partial and must stay visible`);
+  }
+  assert.equal(registry.coverage().totals.missing, 0, "no registry document is without a type");
   // SD-22 stays partial on purpose: M2 added the Art 226 fields but the invoice
   // still has no line_items with quantity/nature and per-line discount.
   assert.equal(registry.get("SD-22").coverage, "partial");
@@ -137,9 +143,11 @@ test("coverage is filterable by layer and state, and a document resolves to its 
   assert.ok(layer5.length >= 20);
   for (const r of layer5) assert.equal(r.layer_primary, 5);
 
-  const missing = registry.list({ coverage: "missing" });
-  assert.ok(missing.length > 0);
-  for (const r of missing) assert.equal(r.coverage, "missing");
+  // Nothing is missing any more; the filter still has to work.
+  const partial = registry.list({ coverage: "partial" });
+  assert.ok(partial.length > 0);
+  for (const r of partial) assert.equal(r.coverage, "partial");
+  assert.equal(registry.list({ coverage: "missing" }).length, 0);
 
   const invoice = registry.get("SD-27");
   assert.deepEqual(invoice.xdoc_types, ["ADOC.PUR.INVOICE"]);
@@ -153,11 +161,14 @@ test("coverage is filterable by layer and state, and a document resolves to its 
 test("a filing's upstream dependencies are countable", () => {
   const deps = registry.dependencies(4); // financial statements
   assert.equal(deps.layer, 4);
-  assert.equal(deps.own.covered, 2, "FS-01 and FS-02 exist (M5)");
+  assert.equal(deps.own.covered, 7, "FS-01, FS-02 and the narrative/audit/publication package");
   assert.equal(deps.own.partial, 3);
-  assert.equal(deps.own.missing, 5, "FS-06 … FS-10 remain");
-  assert.ok(deps.upstreamMissing > 0, "statements depend on layers that still have gaps");
+  assert.equal(deps.own.missing, 0, "FS-06 … FS-10 are now documents");
+  // Upstream missing is now zero — the point of the assertion is that the count is
+  // reported and consistent with the ids it names, not that gaps exist.
+  assert.equal(deps.upstreamMissing, deps.upstreamMissingIds.length);
   assert.ok(deps.upstreamMissingIds.every((id) => registry.get(id).layer_primary < 4));
+  assert.equal(deps.own.covered + deps.own.partial + deps.own.missing + deps.own.not_applicable, deps.own.total);
 });
 
 // --- kernel tool -----------------------------------------------------------
@@ -166,7 +177,7 @@ test("the kernel tool answers with totals, gaps and per-document detail", async 
   const summary = await tools.run("get_accounting_registry", {});
   assert.equal(summary.success, true);
   assert.equal(summary.totals.total, registry.loadIndex().length);
-  assert.ok(summary.gapCount >= 40);
+  assert.ok(summary.gapCount >= 18, "partial coverage stays visible");
   assert.ok(summary.gaps.length > 0);
 
   const filtered = await tools.run("get_accounting_registry", { layer: 5 });
