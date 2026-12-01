@@ -744,7 +744,7 @@ Key design/milestone documents:
 
 | Document | Scope |
 |---|---|
-| `documents/SYSTEM.md` | Architecture reference (kernel, memory, layers) — partially older than current code; treat this README and the milestone documents as authoritative where they differ |
+| `documents/SYSTEM.md` | Engineering architecture reference: two-database model, 56-tool kernel and authority, retrieval pipeline, document intelligence, taxonomy, accounting/movements through M11, M7 cost engine, workflow/approvals, privacy boundaries, setup and verification |
 | `documents/DOCUMENT_INGESTION.md` | Ingestion harness end to end |
 | `documents/XDOCS.md` | Xdoc families and the catalogue-as-data model |
 | `documents/XDOC_ASSEMBLY.md` | Derived payloads, provenance, blockers, reverse charge |
@@ -879,9 +879,6 @@ Stated so that readers do not have to discover them:
   centres, 3 work orders and 1 warehouse; the `approvals`, `workflow_amendments`,
   `delegations` and `cost_rollups` tables are exercised by tests but empty in the shipped
   database.
-- **`documents/SYSTEM.md` predates several milestones** (it still describes an earlier
-  tool count). Where it disagrees with this README or the milestone documents, the latter
-  are authoritative.
 - **Two SQLite/PostgreSQL schema paths.** Historical tables are still created inline in
   `server.js` (`initDb`) alongside `migrations/`; new schema work goes through migrations,
   but the inline path has not been fully retired.
