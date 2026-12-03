@@ -1,6 +1,6 @@
 # Debug_1 — external code-review remediation register
 
-> **Status: OPEN — waves 1–3a landed.** All 42 findings were reproduced against the code
+> **Status: OPEN — waves 1–3b landed.** All 42 findings were reproduced against the code
 > on 2026-12-01. **Wave 1 (access control)** is implemented and verified against the running
 > server (§1.1). **Wave 2 (installability + a PostgreSQL harness)** is implemented and
 > verified on an empty database (§1.2). Waves 3–5 remain open, and wave 3 now has an
@@ -153,6 +153,51 @@ true, a re-run was a no-op, and a new posting afterwards chained correctly.
 Still open in §6 (D-CORE-1b/1c): the posting core is **not** extracted yet, and there is no
 Rust service. H13 is a column, not yet a rule the posting code enforces; the handler still
 does not require a warehouse on a movement.
+
+### 1.4 Wave 3b result — the posting core is a module, and it is testable
+
+D-CORE-1b existed for one reason: the posting logic could not be exercised without booting
+the whole backend, which is how K6 (stock never decreasing) survived. It now lives in
+`ledger/posting.js` behind five entry points:
+
+```
+apply(op)                      one operation, one transaction
+postEvent(event, {client})     the primitive every path uses
+reverse({operationId, …})      a new offsetting event; the original untouched
+balance({accountCode, currency, asOf})
+trialBalance({asOf})           every account, per currency, never summed
+```
+
+`server.js` keeps the HTTP and tool layers and calls `posting.apply(op)` from both — the
+route and the three ledger tools now share one path, which is the structural version of
+wave 4's "one posting path" for these operations. `server.js` shrank by 504 lines and the
+accounting code moved byte-for-byte: the extraction was verified by the suite, not by
+reading the diff.
+
+**Handler-level tests against PostgreSQL** (`tests/pg-posting-core.test.js`, 11 passing +
+4 todo) — the thing H15 said was missing:
+
+| Test | Asserts |
+|---|---|
+| postEvent | a balanced event posts and `verify_chain()` returns true |
+| postEvent | an unbalanced event and a cross-currency event are refused |
+| **K6** | a receipt creates stock and an issue reduces it — through the real handler |
+| **K6** | the weighted-average path moves stock too (the branch that posted cost and left stock alone) |
+| **K6** | an over-issue is refused and moves nothing (no partial consumption) |
+| invoice | the payable moves by exactly the invoice total |
+| payment | the payment reduces the payable |
+| reversal | a new offsetting event; the original stays posted and unchanged |
+| **H10** | applying the same invoice twice is refused by the database |
+| trialBalance | one row per account **and** currency |
+
+Four `todo` entries record what the handlers still get wrong, so they show up in the runner
+instead of being either hidden or turning CI red: **H11** (invoice posts the gross, no tax
+split), **H12** (variance without a receipt), **H13** (a movement need not name a
+warehouse), **H7** (the handler omits currency, so a EUR invoice posts in USD).
+
+Two fixture bugs of my own were caught by the new tests and fixed: `postEvent` returned a
+bare string where the API documents `{eventId}`, and the test fixture assumed
+`core.warehouses(code, name)` when the table is `(name, location)`.
 
 ## 2. What could and could not be tested
 
@@ -375,7 +420,7 @@ Required before any posting code is called "traceable":
 | **0** | Verify | all 42 | **done** — this document |
 | **1** | Access control | K1–K4, N7, N8, M8, M9, M13 | **✅ done (2026-12-02)** — loopback bind; session gate before every route; `public/` only; identity from the session; injection closed; no credentials printed; 23 tests in `tests/security-wave1.test.js` |
 | **2** | Install + tests | K5, H15 | **✅ done (2026-12-02)** — `setup.sh` fails on SQL errors and asserts the result; `scripts/ci-postgres.sh` reproduces an empty-database install on a throwaway cluster; `tests/pg-posting-contract.test.js` encodes the wave-3 backlog (7 failing invariants, 2 guards) |
-| **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | **3a ✅ done (2026-12-02)**: all seven invariants are DDL and the contract suite is 9/9. **3b/3c open**: extract the core behind post/reverse/balance, then the Rust service, with criterion §6.5.3 (both implementations agree) still unmet |
+| **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | **3a ✅ done (2026-12-02)**: seven invariants are DDL, contract 9/9. **3b ✅ done (2026-12-02)**: `ledger/posting.js`, 11 handler tests against PostgreSQL. **3c open**: the Rust service, with criterion §6.5.3 (both implementations agree on a conformance corpus) unmet |
 | **4** | One posting path | H1–H6, M1–M5 | only proposals from tools/routes; approval binds the displayed values; one writer |
 | **5** | Structure and truth | M6–M15, N1–N6 | `server.js` decomposed; every README claim backed by a test |
 
@@ -467,6 +512,15 @@ examine them and this milestone does not claim to.
 | `server.js` | FIFO branch no longer decrements stock (the trigger owns it); `GET /api/ledger/verify-chain` |
 | `scripts/ci-postgres.sh` | asserts the chain and the cross-currency refusal; fixtures post event + lines atomically |
 | `tests/pg-posting-contract.test.js` | fixtures corrected (a line cannot be both debit and credit; `created_by` is required; an event cannot commit alone) |
+
+### Wave 3b files
+
+| File | Change |
+|---|---|
+| `ledger/posting.js` | new (705 lines): `apply`, `postEvent`, `reverse`, `balance`, `trialBalance` + the movement/invoice/payment/reversal handlers, moved byte-for-byte from `server.js` |
+| `server.js` | 3,815 → 3,311 lines; `withTransaction` and the posting handlers removed; `/api/operations` and the three ledger tools call `posting.apply()` |
+| `tests/pg-posting-core.test.js` | new: 11 handler-level tests against PostgreSQL + 4 `todo` entries for known gaps |
+| `scripts/ci-postgres.sh` | `--contract` now runs both Postgres suites; an invariant regression fails the gate, a core failure is reported |
 
 **Operator account.** An `admin` person (role `admin`) was created on demand with
 `scripts/set-credential.js --create --role admin`. The role has **no implicit scope**;

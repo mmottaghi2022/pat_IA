@@ -46,7 +46,7 @@ The reference state is:
 | PostgreSQL tables | **17** (8 functions, 8 triggers; requires the `pgcrypto` extension) |
 | Chart-of-accounts codes | **48** |
 | Declared source document types | **16** (+ `unknown`) |
-| Test suite | **27 files, 415 tests** (414 pass, 0 fail, 1 skipped) |
+| Test suite | **30 files, 462 tests** (437 pass, 0 fail, 21 gated) |
 
 Maintenance rule: when a count or interface changes, it changes here in the same commit as
 the code. This document carries no roadmap claims — §13 separates implemented from
@@ -526,6 +526,24 @@ nothing only if that is a deliberate decision.
 ---
 
 ## 7. Accounting and inventory movements through M11
+
+### 7.0 The posting core (`ledger/posting.js`)
+
+Posting logic is a module, not part of `server.js` (Debug_1 D-CORE-1b). It owns the
+posting transaction and is the only code that turns an operation into journal lines:
+
+| Entry point | Purpose |
+|---|---|
+| `apply(op)` | dispatch one operation (`stock_movement`, `invoice`, `payment`, `reversal`, `journal_entry`, `party`, `item`, …) inside its own transaction |
+| `postEvent(event, {client})` | post a balanced event — the primitive every path uses |
+| `reverse({operationId, eventId, reason, createdBy})` | post an offsetting event; the original is untouched |
+| `balance({accountCode, currency, asOf})` | net of one account in one currency |
+| `trialBalance({asOf})` | every account, **per currency**, never summed across them |
+
+`server.js` keeps only the HTTP and tool layers: `/api/operations` and the three ledger
+tools call `posting.apply()`, so both reach the same code path. Every invariant in §2.1
+is enforced by the database underneath, so a handler bug becomes a refused posting rather
+than a wrong entry.
 
 ### 7.1 Ledger
 

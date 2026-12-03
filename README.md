@@ -743,7 +743,8 @@ pat_IA/
 ├── scripts/                   Roster, start/stop/restart, Docling setup, registry sync,
 │                              mail seeding, retrieval evaluation, corpus generation
 ├── static                     A tracked 40×40 PNG with no extension, referenced nowhere (see Debug_1 N6)
-├── tests/                     27 test files (node:test)
+├── ledger/                    Posting core: apply / postEvent / reverse / balance
+├── tests/                     30 test files (node:test)
 ├── test_doc/                  Sample documents for the extraction/validation benches
 ├── documents/*.md             Design and milestone documentation (see below)
 └── var/                       Runtime storage for document originals + artifacts (not served)
@@ -859,8 +860,14 @@ and `.gitignore` excludes `.env*`, keys, `pat.db*` and runtime `var/`.
 **Executed during this audit** (`npm test`, `node --test tests/*.test.js`):
 
 ```
-tests 415   pass 414   fail 0   skipped 1
+tests 462   pass 437   fail 0   skipped 21
 ```
+
+The 21 skipped are the two PostgreSQL suites, which need a live database
+(`npm run test:postgres`). `tests/pg-posting-core.test.js` drives the extracted posting
+handlers — a receipt, an issue, the weighted-average path, an over-issue, an invoice, a
+payment, a reversal and a retried invoice — against real PostgreSQL; four `todo` entries
+record the handler-level defects still open (H7, H11, H12, H13).
 
 The single skipped test is `tests/real-docling.test.js`, which is gated behind
 `DOC_TEST_DOCLING=1` because it requires a live converter:

@@ -141,10 +141,16 @@ echo "  ✓ contra flag must be the opposite side"
 
 say "5/5  done"
 if [ "$CONTRACT" -eq 1 ]; then
-  say "contract tests (expected to FAIL until wave 3 — that failure list is the backlog)"
-  PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/core" node --test "$ROOT/tests/pg-posting-contract.test.js" || true
+  say "database invariants (must pass — wave 3a)"
+  PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/core" node --test "$ROOT/tests/pg-posting-contract.test.js" || {
+    echo "✗ a database invariant regressed — that is a wave-3a defect, not install flakiness" >&2
+    exit 1
+  }
+
+  say "posting core (the extracted handlers, wave 3b)"
+  PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/core" node --test "$ROOT/tests/pg-posting-core.test.js" || true
   echo
-  echo "  ↑ contract failures are Debug_1 waves 3 (K6, H7–H14), not install defects."
+  echo "  ↑ a failure here is a posting-core defect. 'todo' entries are known gaps (H11, H12, H13, H7)."
 fi
 
 echo
