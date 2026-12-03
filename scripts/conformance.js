@@ -10,7 +10,7 @@
 // Method:
 //   1. two fresh databases in one throwaway cluster (schema.sql + seed.sql to both);
 //   2. the corpus runs through ledger/posting.js against database A;
-//   3. the corpus runs through the Rust binary (ledger-rs) against database B;
+//   3. the corpus runs through the Rust binary (crates/patia-accounting) against database B;
 //   4. compare, per case: was it accepted or refused, and if accepted the resulting
 //      trial balance and the chain verifier's verdict;
 //   5. compare the FINAL trial balance and chain of each database as a whole.
@@ -33,7 +33,7 @@ const PGBIN = process.env.PGBIN || (() => {
   }
 })();
 const PORT = process.env.PAT_CONFORMANCE_PORT || "55440";
-const RUST_BIN = path.join(ROOT, "ledger-rs", "target", "debug", "pat-ledger");
+const RUST_BIN = path.join(ROOT, "target", "debug", "pat-ledger");
 
 // --- the corpus -------------------------------------------------------------
 // Every case names the finding it exercises. Amounts are decimal strings, because that is
@@ -92,7 +92,7 @@ async function main() {
     process.exit(2);
   }
   if (!fs.existsSync(RUST_BIN)) {
-    console.error(`✗ Rust binary not built. Run:  cd ledger-rs && cargo build`);
+    console.error(`✗ Rust binary not built. Run:  cargo build -p patia-accounting`);
     process.exit(2);
   }
 

@@ -1,0 +1,15 @@
+[package]
+name = "patia-audit"
+description = "Append-only platform audit events with a hash chain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+postgres = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+sha2 = "0.10"
+patia-domain = { path = "../patia-domain" }

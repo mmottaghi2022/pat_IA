@@ -569,14 +569,20 @@ than a wrong entry.
 
 ### 7.0.1 The second core (Rust)
 
-`ledger-rs/` implements the same contract — `journal_entry`, `invoice`, `payment`,
-`reversal`, `balance`, `trialBalance` — over the same database, for exact arithmetic and a
-typed posting path. It is a **second implementation, so it must be compared**, not assumed:
+`crates/patia-accounting/` implements the same contract — `journal_entry`, `invoice`,
+`payment`, `reversal`, `balance`, `trialBalance` — over the same database, for exact
+arithmetic and a typed posting path. It is a **second implementation, so it must be
+compared**, not assumed:
 
 ```bash
-npm run ledger:build && npm run ledger:test     # cargo build / cargo test (6 tests)
+npm run ledger:build && npm run ledger:test     # cargo build / cargo test
 npm run conformance                            # one corpus, two cores, diffed ledgers
 ```
+
+Since the platform migration the crate is a member of the workspace at the repository root;
+`patia-domain` supplies the canonical `Money`, so the posting core and the platform share one
+money type rather than two. See `documents/ARCHITECTURE_RUST_PLATFORM.md` for the phase plan
+and for what is deliberately still absent.
 
 The harness runs the corpus through both against separate databases and fails on any
 divergence in acceptance, result shape, trial balance or chain verdict. It exists because the

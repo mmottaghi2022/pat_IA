@@ -19,8 +19,9 @@
     "ci:postgres": "bash scripts/ci-postgres.sh",
     "test:postgres": "bash scripts/ci-postgres.sh --contract",
     "conformance": "node scripts/conformance.js",
-    "ledger:build": "cd ledger-rs && cargo build",
-    "ledger:test": "cd ledger-rs && cargo test"
+    "ledger:build": "cargo build -p patia-accounting",
+    "ledger:test": "cargo test",
+    "runtime:test": "./scripts/pg-runtime-check.sh"
   },
   "keywords": [],
   "author": "",

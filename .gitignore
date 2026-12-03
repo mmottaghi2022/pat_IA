@@ -41,5 +41,6 @@ var/
 First Architectural Reading gpt.rtf
 static
 
-# Rust build artifacts (ledger-rs)
+# Rust build artifacts (the workspace writes to ./target now that the crates are members)
+target/
 ledger-rs/target/

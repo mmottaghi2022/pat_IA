@@ -13,8 +13,8 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 
-use pat_ledger::model::Operation;
-use pat_ledger::posting;
+use patia_accounting::model::Operation;
+use patia_accounting::posting;
 
 fn arg(name: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();

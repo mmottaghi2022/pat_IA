@@ -1,0 +1,12 @@
+[package]
+name = "patia-domain"
+description = "Canonical business types: money, currency, identifiers, periods, tax, rounding"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }

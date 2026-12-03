@@ -1,0 +1,17 @@
+[package]
+name = "patia-accounting"
+description = "Posting core: events, invoices, payments, reversals over the authoritative ledger"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "pat-ledger"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+postgres = { workspace = true }
+patia-domain = { path = "../patia-domain" }

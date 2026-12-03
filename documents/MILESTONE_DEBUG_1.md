@@ -674,6 +674,47 @@ wildcard role" property that K3/N8 were about — the elevation is a named, logg
 removable grant rather than a code path. Segregation verified: accounting is still
 refused HIL tools and HIL is still refused `record_invoice`.
 
+### Wave 6 — the Rust platform, phase 1
+
+This wave does not close a numbered finding. It answers the *architecture* question that
+D-CORE-1 raised and left open: whether the accounting core becomes a Rust island or the first
+component of a Rust platform. The owner's instruction was a platform-wide migration; the plan
+is in `documents/ARCHITECTURE_RUST_PLATFORM.md`.
+
+| File | Change |
+|---|---|
+| `Cargo.toml`, `Cargo.lock` | workspace (resolver 2), five crates, shared dependency table |
+| `crates/patia-accounting/` | `ledger-rs` moved in; `money.rs` reduced to a shim over `patia-domain`, so one money implementation serves both |
+| `crates/patia-domain/` | `Money`, `CurrencyCode` (declared precision, unknown refused), `TaxRate`, `RoundingRule`, `AccountingPeriod`, seven typed ids — 23 tests |
+| `crates/patia-persistence/` | connection, transaction helper, `IdempotencyKey` — 3 tests |
+| `crates/patia-audit/` | order-independent canonical JSON, SHA-256 hash-chained event — 4 tests |
+| `crates/patia-runtime/` | typed validated `PlatformConfig` + immutable snapshots, `ExecutionContext`, `PermissionSet`, atomic `load`/`activate`, audit-chain verifier — 15 unit + 7 PostgreSQL tests |
+| `migrations/pg/002_platform.sql` | `platform` schema: tenant/organisation/membership, versioned config, org settings, feature flags, module registry, policies, append-only audit, event outbox, RLS |
+| `scripts/pg-runtime-check.sh` | throwaway cluster → schema + platform + runtime tests, one command |
+| `scripts/conformance.js`, `package.json` | paths follow the move; `ledger:build`/`ledger:test` now workspace-wide; `runtime:test` added |
+
+**Three defects this wave found in its own code**, each kept as a test:
+
+1. **Self-deadlock.** `PlatformRuntime::load` held the database write lock and then called
+   `activate`, which took it again. Rust's `RwLock` is not reentrant, so the integration tests
+   **hung** instead of failing. Fixed by funnelling every access through a `with_db` closure
+   whose scope is one statement, and by never nesting locks. The general rule is recorded in
+   the module docs.
+2. **Rounding was asymmetric.** `round(-15, 10, HalfUp)` returned −1 because of a stray
+   `.max(...)` that bound to the else branch; money must round away from zero on both sides.
+3. **A test premise was wrong, not the schema.** A runtime test tried to activate a second
+   configuration while the first was still `active`; the partial unique index refused it. The
+   schema was right and the test now models a real transition (supersede, then activate).
+
+**What this wave does not claim.** No traffic reaches the Rust core (`D-CORE-1d` unstarted: no
+health check, flag or rollback). Stock movements are unported — the conformance harness still
+prints that gap. `PlatformRuntime` is not wired into `server.js`. RLS policies are created but
+untested. The audit chain detects silent edits; it is not a signature.
+
+**Verification.** `cargo test` 49 passed; `node scripts/conformance.js` CONFORMANCE PASSED
+(8/8 cases, identical trial balances, both chains verify 5 events); `./scripts/pg-runtime-check.sh`
+7/7 integration tests; `npm test` 490 tests, 465 pass, 0 fail, 22 skipped — unchanged.
+
 ## 12. Definition of done
 
 All 42 findings carry a verdict **and** a resolution (fixed with commit, redesigned with a

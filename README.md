@@ -763,6 +763,7 @@ Key design/milestone documents:
 | `documents/house_secretary.md` | Immutable IDs, custody, trace |
 | `documents/MILESTONE_*` | M1–M6, M7 cost of conversion, M8 mail, M9 registry fill, M10 movements/registers, M11 movement family |
 | [`documents/MILESTONE_DEBUG_1.md`](documents/MILESTONE_DEBUG_1.md) | **Open remediation register**: 42 externally reported findings, each reproduced against the code, with verdicts, decisions and the core-accounting decision (extract → Rust service) |
+| [`documents/ARCHITECTURE_RUST_PLATFORM.md`](documents/ARCHITECTURE_RUST_PLATFORM.md) | **Rust platform migration**: crate map grounded in code that exists, canonical Money/ids/tax, versioned validated configuration, ExecutionContext and permissions, platform schema, phase gates — and an explicit list of what is not done |
 
 ---
 
