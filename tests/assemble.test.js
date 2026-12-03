@@ -212,11 +212,16 @@ test("an invoice with no purchase order on file is not 'matched'", () => {
 
 // --- the reviewer can correct, and the correction is visible ----------------
 test("an override is recorded as an override, never as something read", () => {
-  const a = assemble.assemble(SINV.documentId, { overrides: { due_date: "2027-01-15" } });
+  // H4: the source distinguishes WHO overrode it. By default an override comes from the
+  // assistant, and it must not be presented as a reviewer's correction.
+  const model = assemble.assemble(SINV.documentId, { overrides: { due_date: "2027-01-15" } });
+  assert.equal(model.payload.due_date, "2027-01-15");
+  assert.equal(model.provenance.due_date.source, "override(model)");
+  assert.match(model.provenance.due_date.note, /NOT read from the document/);
 
-  assert.equal(a.payload.due_date, "2027-01-15");
-  assert.equal(a.provenance.due_date.source, "override");
-  assert.match(a.provenance.due_date.note, /not read from the document/);
+  const human = assemble.assemble(SINV.documentId, { overrides: { due_date: "2027-01-15" }, overrideSource: "reviewer" });
+  assert.equal(human.provenance.due_date.source, "override(reviewer)");
+  assert.match(human.provenance.due_date.note, /supplied by the reviewer, not read from the document/);
 });
 
 // --- what the assembler refuses to do ---------------------------------------

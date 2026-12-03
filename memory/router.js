@@ -15,11 +15,11 @@ function classifyIntent(text) {
     return "document";
   }
   if (/(need|order|purchase|buy|procure|rfq|quote|price inquiry|\bpi\b)/.test(t)) return "purchase_request";
-  if (/(approve|reject|confirm|sign|review)/.test(t) && /(amendment|object|party|pending|hil)/.test(t)) return "hil_review";
-  if (/(task|followup|todo|what.*open|deadline|my tasks)/.test(t)) return "query";
-  if (/(workflow|advance|step|route|amend)/.test(t)) return "workflow_action";
-  if (/(balance|ledger|cash|money|bank|treasury)/.test(t)) return "ledger_query";
-  return "chat";
+  if (/(approve|reject|confirm|sign|review)/.test(t) && /(amendment|object|party|pending|hil)/.test(t)) return "approval";
+  if (/(task|followup|todo|what.*open|deadline|my tasks)/.test(t)) return "general";
+  if (/(workflow|advance|step|route|amend)/.test(t)) return "workflow";
+  if (/(balance|ledger|cash|money|bank|treasury)/.test(t)) return "ledger";
+  return "general";
 }
 
 function extractQuantities(text) {
@@ -65,7 +65,17 @@ function nameMatches(name, lowerText) {
   );
 }
 
-/** Route a raw message into an envelope: { intent, entities, quantities, confidence }. */
+/**
+ * Route a raw message into an envelope: { intent, raw, entities, quantities, confidence }.
+ *
+ * Debug_1 M1: the intent names here did not match the keys of INTENT_TOOLS, so six of the
+ * seven intents fell through to `general` and the approval tools were never offered in
+ * chat. The names are now the tool filter's keys, and a test asserts every value this
+ * function can return is a key there.
+ *
+ * Debug_1 M2: the envelope carries `raw` — the retriever joins it into its search text, and
+ * without it a message that named no known object or party searched for nothing.
+ */
 async function route(message, db) {
   const text = String(message || "");
   const lower = text.toLowerCase();
@@ -115,7 +125,7 @@ async function route(message, db) {
   const intent = classifyIntent(text);
   const confidence = entities.objects.length || entities.parties.length || entities.skills.length ? 0.9 : 0.5;
 
-  return { intent, entities, quantities, confidence };
+  return { intent, raw: text, entities, quantities, confidence };
 }
 
 module.exports = { route, classifyIntent, extractQuantities, normalize, nameMatches };

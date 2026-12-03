@@ -750,7 +750,9 @@ function createRouter() {
 
   router.post("/:id/actions/:actionId/decide", (req, res) => {
     try {
-      const { decision, actor, note } = req.body || {};
+      const { decision, note } = req.body || {};
+      // Debug_1 H2: the decider is the session, never a name in the body.
+      const actor = req.actor ? req.actor.name : null;
       return send(res, pipeline.decideAction(req.params.id, req.params.actionId, { decision, actor, note }));
     } catch (err) {
       return handleError(res, err);

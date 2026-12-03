@@ -626,8 +626,75 @@ function decideAction(documentId, actionId, { decision, actor, note = "" } = {})
   db()
     .prepare("UPDATE document_actions SET status = ?, approved_by = ?, decision_note = ?, decided_at = ? WHERE action_id = ?")
     .run(decision, actor, note, now(), actionId);
-  audit.append(documentId, "action_decided", { actor, detail: { action_id: actionId, decision, note } });
-  return actions(documentId).find((a) => a.action_id === actionId);
+
+  // Debug_1 M3: approval only changed a status — the approved action was never carried
+  // anywhere. An approved Xdoc now enters the ledger's posting path as a PROPOSAL whose
+  // lines are the legs the catalog resolved (not a gross total), and an accountant
+  // releases it. So "approved" means "in the pipeline", and no document approval can post
+  // on its own.
+  let proposal = null;
+  if (decision === "approved") {
+    try {
+      proposal = proposeFromAction({ documentId, actionId, row, actor, note });
+    } catch (err) {
+      audit.append(documentId, "action_post_failed", { actor, detail: { action_id: actionId, message: err.message, code: err.code || null } });
+      throw err;
+    }
+  }
+
+  audit.append(documentId, "action_decided", { actor, detail: { action_id: actionId, decision, note, proposal_id: proposal?.proposal_id || null } });
+  return { ...actions(documentId).find((a) => a.action_id === actionId), ledger_proposal: proposal };
+}
+
+/**
+ * Turn an approved document action into a ledger proposal.
+ *
+ * The Xdoc's legs are the posting instruction — account codes and amounts resolved by the
+ * catalog from the document, not by a model. A `journal_entry` operation carries them
+ * verbatim, keyed to the action id so it can be posted at most once.
+ */
+function proposeFromAction({ documentId, actionId, row, actor, note }) {
+  const proposals = require("../ledger/proposals");
+  let payload;
+  try {
+    payload = JSON.parse(row.payload || "{}");
+  } catch (_) {
+    payload = {};
+  }
+  const xdoc = payload.xdoc || null;
+  if (!xdoc || !Array.isArray(xdoc.legs) || !xdoc.legs.length) {
+    // Not a ledger-bearing action (a packing list, an object approval): nothing to post.
+    return { skipped: true, reason: "this action posts nothing to the ledger" };
+  }
+
+  const currency = payload.currency || "USD";
+  const lines = xdoc.legs.map((leg) => ({
+    account_code: leg.account_code,
+    debit: leg.side === "debit" ? leg.amount : 0,
+    credit: leg.side === "credit" ? leg.amount : 0,
+    currency,
+    tags: { xdoc_type: xdoc.type_code, document_id: documentId, action_id: actionId },
+  }));
+
+  const proposal = proposals.propose(
+    {
+      operation_type: "journal_entry",
+      entry_type: `xdoc:${xdoc.type_code}`,
+      reason: payload.rationale || `${xdoc.type_code} approved for ${documentId}`,
+      source_ref: actionId,
+      approved_by: actor,
+      created_by: row.proposed_by || actor,
+      lines,
+      tags: { xdoc_type: xdoc.type_code, document_id: documentId },
+      decision_note: note,
+    },
+    { actor: { name: actor, role: null } }
+  );
+  audit.append(documentId, "action_proposed_to_ledger", {
+    actor,
+    detail: { action_id: actionId, proposal_id: proposal.proposal_id, lines: lines.length, xdoc: xdoc.type_code },
+  });
+  return proposal;
 }
 
 // --- watched intake folder --------------------------------------------------

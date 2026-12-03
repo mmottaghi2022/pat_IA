@@ -1,6 +1,6 @@
 # Debug_1 — external code-review remediation register
 
-> **Status: OPEN — waves 1–3b and 4a landed.** All 42 findings were reproduced against the code
+> **Status: OPEN — waves 1–3b, 4a and 4b landed.** All 42 findings were reproduced against the code
 > on 2026-12-01. **Wave 1 (access control)** is implemented and verified against the running
 > server (§1.1). **Wave 2 (installability + a PostgreSQL harness)** is implemented and
 > verified on an empty database (§1.2). Waves 3–5 remain open, and wave 3 now has an
@@ -238,6 +238,20 @@ accounting, which is now allowed at the gate and refused at the transition; and 
 pipeline test's expected error code moved to `BLOCKING_REVIEWS` only because the verdict
 check is deliberately ordered *after* it.
 
+### 1.6 Wave 4b result — provenance, routing and the smaller controls
+
+| Finding | Was | Now |
+|---|---|---|
+| **H4** | a caller-supplied `payload` was folded into the overrides and labelled "supplied by the reviewer" | overrides carry their source: `override(model)` with "supplied by the assistant during assembly — NOT read from the document and not yet reviewed by a person". The tool also returns a `MODEL_SUPPLIED_VALUES` warning naming the fields |
+| **M1** | the router returned six intent names that `INTENT_TOOLS` did not have, so they fell through to `general` and the approval tools were never offered | the router returns the filter's keys (`approval`, `workflow`, `ledger`, `general`); a test asserts every value it can return is a key |
+| **M2** | the envelope carried no `raw`, so `searchDocuments()` searched an empty string whenever no object or party was named | the envelope includes `raw` |
+| **M3** | approving a document action only changed a status | an approved action's Xdoc legs become a **ledger proposal** (`journal_entry`, `source_ref = action_id`) and an accountant releases it — so approval means "in the pipeline", never "posted". An action with no legs is approved and says it posts nothing |
+| **M4** | a legal hold was `retention_until = NULL`, and `assign()` overwrote it, silently releasing the hold on re-processing | `documents.legal_hold` (migration 021, with a backfill); `assign()` leaves the date alone while held and says so |
+| **M5** | `processed = 1` was set before any work, so a message whose attachment failed was never retried | set at the end of every path; a failed attachment leaves the message pending with its classification recorded |
+
+The document decision route also stopped taking `actor` from the request body (H2's rule
+applied to the one place it had been missed).
+
 ## 2. What could and could not be tested
 
 | | |
@@ -460,7 +474,7 @@ Required before any posting code is called "traceable":
 | **1** | Access control | K1–K4, N7, N8, M8, M9, M13 | **✅ done (2026-12-02)** — loopback bind; session gate before every route; `public/` only; identity from the session; injection closed; no credentials printed; 23 tests in `tests/security-wave1.test.js` |
 | **2** | Install + tests | K5, H15 | **✅ done (2026-12-02)** — `setup.sh` fails on SQL errors and asserts the result; `scripts/ci-postgres.sh` reproduces an empty-database install on a throwaway cluster; `tests/pg-posting-contract.test.js` encodes the wave-3 backlog (7 failing invariants, 2 guards) |
 | **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | **3a ✅ done (2026-12-02)**: seven invariants are DDL, contract 9/9. **3b ✅ done (2026-12-02)**: `ledger/posting.js`, 11 handler tests against PostgreSQL. **3c open**: the Rust service, with criterion §6.5.3 (both implementations agree on a conformance corpus) unmet |
-| **4** | One posting path | H1–H6, M1–M5 | **4a ✅ done (2026-12-02)**: tools propose, a second person approves, the approval executes once (H1); decider from the session (H2); per-transition master-data approval (H3); document approval preconditions (H5); production/period controls fail closed (H6). **4b open**: H4 (model-supplied payload provenance) and M1–M5 |
+| **4** | One posting path | H1–H6, M1–M5 | **4a ✅ done (2026-12-02)**: tools propose, a second person approves, the approval executes once (H1); decider from the session (H2); per-transition master-data approval (H3); document approval preconditions (H5); production/period controls fail closed (H6). **4b ✅ done (2026-12-02)**: H4, M1–M5 — provenance says who overrode a field, routing uses the tool filter's vocabulary, approved actions reach the posting path as proposals, legal hold is a flag, mail is processed only when finished |
 | **5** | Structure and truth | M6–M15, N1–N6 | `server.js` decomposed; every README claim backed by a test |
 
 Waves 1–3 are the gate for real data. The review's recommendation to treat a previously
@@ -573,6 +587,19 @@ examine them and this milestone does not claim to.
 | `mail/intake.js` | empty authority denies; self-validation refused |
 | `kernel/registry.js` | `confirm_object` admits both roles (each transition still role-checked) |
 | `tests/wave4-proposals.test.js` | new: 11 tests on the proposal gate |
+
+### Wave 4b files
+
+| File | Change |
+|---|---|
+| `documents/assemble.js` | `overrideSource` (`model` default / `reviewer`), provenance `override(model)`, threaded through `assembleBatch` |
+| `documents/tools.js` | model-supplied payload fields reported as `MODEL_SUPPLIED_VALUES` instead of masquerading as reviewer corrections |
+| `memory/router.js` | intents are `INTENT_TOOLS` keys; the envelope carries `raw` |
+| `documents/pipeline.js` | an approved action's Xdoc legs become a ledger proposal (`proposeFromAction`) |
+| `documents/routes.js` | the action decision takes its actor from the session |
+| `documents/retention.js` + `migrations/021_legal_hold.sql` | `legal_hold` flag; `assign()` cannot release a hold |
+| `mail/intake.js` | `processed` set at the end of each path, not before the work |
+| `tests/wave4b-fixes.test.js` | new: 7 tests, one per finding |
 
 **Operator account.** An `admin` person (role `admin`) was created on demand with
 `scripts/set-credential.js --create --role admin`. The role has **no implicit scope**;

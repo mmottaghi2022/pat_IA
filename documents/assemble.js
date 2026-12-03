@@ -439,10 +439,11 @@ function corpusFor(documentId) {
  *
  * @returns {{count:number, per_line:boolean, items:object[]}}
  */
-function assembleBatch(documentId, { xdocType = null, overrides = {}, corpus = null, docNumber = null } = {}) {
+function assembleBatch(documentId, { xdocType = null, overrides = {}, corpus = null, docNumber = null, overrideSource = "model" } = {}) {
   // A document number belongs to the posting, and a batch needs one per movement:
   // the caller may pass a base number, and each movement gets it suffixed below.
   const base = { ...(docNumber ? { doc_number: docNumber } : {}), ...overrides };
+  const src = overrideSource;
   const record = extractionFor(documentId);
   if (!record) return { count: 0, per_line: false, items: [assemble(documentId, { xdocType, overrides: base, corpus })] };
 
@@ -450,12 +451,12 @@ function assembleBatch(documentId, { xdocType = null, overrides = {}, corpus = n
   const type = xdocType || candidates[0] || null;
   const recipe = type ? RECIPES[type] : null;
   if (!recipe || !recipe.per_line) {
-    return { count: 1, per_line: false, items: [assemble(documentId, { xdocType, overrides: base, corpus })] };
+    return { count: 1, per_line: false, items: [assemble(documentId, { xdocType, overrides: base, corpus, overrideSource: src })] };
   }
 
   const lineItems = overrides.line_items || record.extraction.line_items || [];
   if (!lineItems.length) {
-    return { count: 1, per_line: true, items: [assemble(documentId, { xdocType, overrides, corpus })] };
+    return { count: 1, per_line: true, items: [assemble(documentId, { xdocType, overrides, corpus, overrideSource: src })] };
   }
 
   // One assembly per line, each told which line it is. The envelope is shared; the
@@ -467,12 +468,13 @@ function assembleBatch(documentId, { xdocType = null, overrides = {}, corpus = n
     // Each movement is its own document, so a shared base number becomes -1, -2 …
     // Two movements under one number would make one of them unfindable.
     if (docNumber) lineOverrides.doc_number = `${docNumber}-${idx + 1}`;
-    return assemble(documentId, { xdocType, overrides: lineOverrides, corpus, line: { index: idx, item: line } });
+    return assemble(documentId, { xdocType, overrides: lineOverrides, corpus, line: { index: idx, item: line }, overrideSource: src });
   });
   return { count: items.length, per_line: true, items };
 }
 
-function assemble(documentId, { xdocType = null, overrides = {}, corpus = null, line = null } = {}) {
+function assemble(documentId, opts = {}) {
+  const { xdocType = null, overrides = {}, corpus = null, line = null } = opts;
   const record = extractionFor(documentId);
   if (!record) {
     return {
@@ -566,10 +568,19 @@ function assemble(documentId, { xdocType = null, overrides = {}, corpus = null, 
   // posting knows) and from nowhere else — and they are recorded as overrides so a
   // later reader can tell what the paper said from what a person decided.
   const overridden = new Set(Object.keys(overrides).filter((k) => overrides[k] !== undefined));
+  // Debug_1 H4: these values were labelled "supplied by the reviewer" even when the
+  // assistant supplied them, so a reviewer saw a false provenance. The caller now says
+  // where an override came from, and the label follows: a model correction must never be
+  // presented as a human one.
+  const overrideSource = opts?.overrideSource === "reviewer" ? "reviewer" : "model";
+  const overrideNote =
+    overrideSource === "reviewer"
+      ? "supplied by the reviewer, not read from the document"
+      : "supplied by the assistant during assembly — NOT read from the document and not yet reviewed by a person";
   for (const [field, value] of Object.entries(overrides)) {
     if (value === undefined) continue;
     payload[field] = value;
-    provenance[field] = { source: "override", note: "supplied by the reviewer, not read from the document" };
+    provenance[field] = { source: `override(${overrideSource})`, note: overrideNote };
   }
 
   // Lines: the reviewer's rows if corrected, otherwise what the extractor read.

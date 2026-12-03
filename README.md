@@ -677,7 +677,7 @@ test status was obtained.
 | Area | Status | Evidence |
 |---|---|---|
 | PostgreSQL enterprise data foundation | **Implemented** | `schema.sql` (17 tables, 8 functions, 8 triggers) |
-| SQLite cognitive/workflow state | **Implemented** | 54 tables (+5 FTS5 shadow) at migration 19 |
+| SQLite cognitive/workflow state | **Implemented** | 54 tables (+5 FTS5 shadow) at migration 21 |
 | Double-entry accounting (balance, normal balance) | **Implemented** | Constraint triggers + `postJournalEntry` |
 | Immutable postings + reversal correction | **Implemented** | `block_mutation` triggers; reversal operation |
 | Multi-currency (per-currency, never summed) | **Implemented** | `entries.currency`, grouped trial balance |
@@ -739,13 +739,13 @@ pat_IA/
 │                              retention, audit export, house secretary, cost engine,
 │                              production reports, structured e-invoices
 ├── mail/                      Local SMTP + IMAP server and the intake that interprets mail
-├── migrations/                Forward-only SQLite migrations (19)
+├── migrations/                Forward-only SQLite migrations (21)
 ├── scripts/                   Roster, start/stop/restart, Docling setup, registry sync,
 │                              mail seeding, retrieval evaluation, corpus generation
 ├── static                     A tracked 40×40 PNG with no extension, referenced nowhere (see Debug_1 N6)
 ├── ledger/                    Posting core (apply/postEvent/reverse/balance) + proposals
 │                              (propose → approve: posting stays a human act)
-├── tests/                     31 test files (node:test)
+├── tests/                     32 test files (node:test)
 ├── test_doc/                  Sample documents for the extraction/validation benches
 ├── documents/*.md             Design and milestone documentation (see below)
 └── var/                       Runtime storage for document originals + artifacts (not served)
@@ -868,7 +868,7 @@ and `.gitignore` excludes `.env*`, keys, `pat.db*` and runtime `var/`.
 **Executed during this audit** (`npm test`, `node --test tests/*.test.js`):
 
 ```
-tests 462   pass 437   fail 0   skipped 21
+tests 481   pass 456   fail 0   skipped 21
 ```
 
 The 21 skipped are the two PostgreSQL suites, which need a live database

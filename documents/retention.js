@@ -81,8 +81,24 @@ const isoDate = (d) => d.toISOString().slice(0, 10);
  */
 function assign(documentId, { sourceType = null, from = null } = {}) {
   const pat = db();
-  const doc = pat.prepare("SELECT document_id, doc_type, created_at, retention_policy FROM documents WHERE document_id = ?").get(documentId);
+  const doc = pat
+    .prepare("SELECT document_id, doc_type, created_at, retention_policy, legal_hold FROM documents WHERE document_id = ?")
+    .get(documentId);
   if (!doc) throw new Error(`document ${documentId} not found`);
+
+  // Debug_1 M4: a hold used to be stored as `retention_until = NULL`, and this function
+  // overwrote it unconditionally — so re-processing a held document silently released it.
+  // A hold is now its own flag and outranks assignment: the policy is recorded, the date
+  // is left untouched, and nothing about holding depends on a column being empty.
+  if (doc.legal_hold) {
+    return {
+      document_id: documentId,
+      policy: doc.retention_policy || policyForSourceType(sourceType || doc.doc_type).policy_key,
+      retention_until: null,
+      held: true,
+      note: "legal hold in force — the retention date is not set while the hold stands",
+    };
+  }
 
   const policy = policyForSourceType(sourceType || doc.doc_type);
   const start = from ? new Date(`${from}T00:00:00Z`) : new Date(`${String(doc.created_at).replace(" ", "T")}Z`);
@@ -98,12 +114,19 @@ function assign(documentId, { sourceType = null, from = null } = {}) {
 function setHold(documentId, { held, reason = null } = {}) {
   const pat = db();
   if (held) {
-    pat.prepare("UPDATE documents SET retention_until = NULL WHERE document_id = ?").run(documentId);
+    pat
+      .prepare("UPDATE documents SET legal_hold = 1, retention_until = NULL WHERE document_id = ?")
+      .run(documentId);
     return { document_id: documentId, hold: true, reason };
   }
-  const doc = pat.prepare("SELECT doc_type FROM documents WHERE document_id = ?").get(documentId);
-  if (!doc) throw new Error(`document ${documentId} not found`);
-  return assign(documentId, { sourceType: doc.doc_type });
+  // Releasing the hold re-derives the policy, so a document cannot sit with no retention
+  // date and no explanation.
+  pat.prepare("UPDATE documents SET legal_hold = 0 WHERE document_id = ?").run(documentId);
+  try {
+    return { ...assign(documentId), hold: false };
+  } catch (_) {
+    return { document_id: documentId, hold: false };
+  }
 }
 
 /**

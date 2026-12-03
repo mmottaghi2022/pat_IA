@@ -762,21 +762,27 @@ async function run(name, args = {}, persona = { name: "pat" }) {
         // correction, recorded as a correction.
         let xdoc = null;
         const payload = { ...(args.payload || {}) };
+        const modelSupplied = []; // values the assistant supplied rather than the document
         let assembly = null;
 
         if (args.xdoc_type) {
           const overrides = { ...(args.overrides || {}) };
           if (args.doc_number) overrides.doc_number = args.doc_number;
-          // A caller that supplies a payload for a type we can assemble is
-          // overridden field by field, but it cannot bypass assembly.
+          // Debug_1 H4: a caller-supplied `payload` used to be folded into the overrides
+          // and then recorded in the provenance as a *reviewer* correction. It is now
+          // recorded for what it is — a value the assistant supplied — and reported back,
+          // so nobody reads the payload as a human decision.
           for (const [k, v] of Object.entries(args.payload || {})) {
-            if (overrides[k] === undefined) overrides[k] = v;
+            if (overrides[k] === undefined) {
+              overrides[k] = v;
+              modelSupplied.push(k);
+            }
           }
 
           // A goods receipt becomes one movement PER LINE, so the tool has to be
           // able to record several proposals for one document. Everything else
           // returns a batch of exactly one.
-          const batch = assemble.assembleBatch(args.document_id, { xdocType: args.xdoc_type, overrides });
+          const batch = assemble.assembleBatch(args.document_id, { xdocType: args.xdoc_type, overrides, overrideSource: "model" });
           if (batch.count > 1 || batch.per_line) {
             const failed = batch.items.filter((it) => !it.ok);
             if (failed.length) {
@@ -891,7 +897,18 @@ async function run(name, args = {}, persona = { name: "pat" }) {
           payload: proposal.payload,
           xdoc: xdoc ? { type_code: xdoc.type_code, family: xdoc.family, legs: xdoc.legs, next_move: xdoc.next_move, workflow: xdoc.workflow } : null,
           provenance: assembly ? assembly.provenance : null,
-          warnings: assembly ? assembly.warnings : [],
+          warnings: [
+            ...(assembly ? assembly.warnings : []),
+            ...(modelSupplied.length
+              ? [
+                  {
+                    code: "MODEL_SUPPLIED_VALUES",
+                    message: `${modelSupplied.length} field(s) came from the assistant's payload, not from the document: ${modelSupplied.join(", ")}. They are labelled override(model) in the provenance and a reviewer must check them.`,
+                    fields: modelSupplied,
+                  },
+                ]
+              : []),
+          ],
           note: xdoc
             ? "Draft internal document (" + xdoc.type_code + ") assembled from the document's own extraction and resolved lines, with resolved double-entry legs. Nothing posted: the ledger write still requires human approval and the existing HIL/accounting gate."
             : "Proposal recorded only. No ledger entry, PO, payment or supplier message was created. A human decision is required.",

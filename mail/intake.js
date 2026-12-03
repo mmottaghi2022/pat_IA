@@ -88,6 +88,11 @@ function classifyMessage(message) {
   return { kind: "other", parsed: null };
 }
 
+/** Mark a message processed. Called at the END of every path, including refusals. */
+function finish(messageId) {
+  db().prepare("UPDATE mail_messages SET processed = 1 WHERE message_id = ?").run(messageId);
+}
+
 // --- the intake -------------------------------------------------------------
 /**
  * Process one stored message. Idempotent: a processed message is not re-processed.
@@ -101,7 +106,10 @@ async function processMessage(messageId) {
   const sender = resolveSender(message.from_addr);
   const classified = classifyMessage(message);
 
-  db().prepare("UPDATE mail_messages SET processed = 1, classification = ? WHERE message_id = ?").run(classified.kind, messageId);
+  db().prepare("UPDATE mail_messages SET classification = ? WHERE message_id = ?").run(classified.kind, messageId);
+  // Debug_1 M5: `processed` was set here, before any work — so a message whose attachment
+  // failed stayed marked done and the rest of it was never retried. The flag is set at the
+  // end of each return path (see finish()), so a failure leaves it at 0.
 
   // Unknown sender: the message is kept, but nothing is acted on. An address that
   // is not in the org chart cannot book hours or submit documents.
@@ -109,6 +117,7 @@ async function processMessage(messageId) {
     db().prepare("UPDATE mail_messages SET classification = 'unknown_sender' WHERE message_id = ?").run(messageId);
     const reason = `${message.from_addr} is not in the org chart`;
     logDecision({ messageId, decision: "unknown_sender", detail: reason });
+    finish(messageId);
     return { message_id: messageId, kind: classified.kind, status: "unknown_sender", reason, report_id: null };
   }
 
@@ -119,6 +128,7 @@ async function processMessage(messageId) {
     if (!db().prepare("SELECT 1 FROM work_centers WHERE code = ?").get(station)) {
       const reason = `no work center ${station}`;
       logDecision({ messageId, decision: "unknown_station", detail: reason, sender });
+      finish(messageId);
       return { message_id: messageId, kind: "production_report", status: "unknown_station", reason };
     }
 
@@ -129,6 +139,7 @@ async function processMessage(messageId) {
     if (!allowed.includes(sender.name)) {
       const reason = `${sender.name} is not provisioned to report on ${station} (reporters: ${allowed.join(", ")})`;
       logDecision({ messageId, decision: "not_authorised", detail: reason, sender });
+      finish(messageId);
       return { message_id: messageId, kind: "production_report", status: "not_authorised", reason };
     }
 
@@ -146,6 +157,7 @@ async function processMessage(messageId) {
       );
 
     logDecision({ messageId, decision: "pending_validation", detail: `${station} ${f.report_date}`, sender });
+    finish(messageId);
     return {
       message_id: messageId,
       kind: "production_report",
@@ -171,14 +183,18 @@ async function processMessage(messageId) {
         db().prepare("UPDATE mail_attachments SET document_id = ? WHERE attachment_id = ?").run(document.document_id, a.attachment_id);
         documentIds.push(document.document_id);
       } catch (err) {
+        // NOT finished: a failed attachment leaves the message pending, so a retry after
+        // the cause is fixed picks it up again.
         return { message_id: messageId, kind: "document", status: "attachment_rejected", reason: `${a.filename}: ${err.message}`, document_ids: documentIds };
       }
     }
+    finish(messageId);
     return { message_id: messageId, kind: "document", status: "queued_for_conversion", document_ids: documentIds };
   }
 
   const reason = "not a report and carries no attachment";
   logDecision({ messageId, decision: "ignored", detail: reason, sender });
+  finish(messageId);
   return { message_id: messageId, kind: "other", status: "ignored", reason };
 }
 

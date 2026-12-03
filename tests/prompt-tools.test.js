@@ -88,8 +88,13 @@ test("document questions route to the document intent", () => {
 
 test("non-document requests still route elsewhere", () => {
   const { classifyIntent } = require("../memory/router");
+  const { INTENT_TOOLS } = require("../kernel/registry");
   assert.equal(classifyIntent("order 500 headlight sockets"), "purchase_request");
-  assert.equal(classifyIntent("what is our cash position"), "ledger_query");
+  // Debug_1 M1: the intent names are the tool filter's keys, not a second vocabulary.
+  assert.equal(classifyIntent("what is our cash position"), "ledger");
+  for (const message of ["hello", "what is our cash position", "approve the pending object", "advance the workflow", "show me the invoice"]) {
+    assert.ok(INTENT_TOOLS[classifyIntent(message)], `${message} → an intent with no tool set`);
+  }
 });
 
 // --- the prompt carries the rules ------------------------------------------
