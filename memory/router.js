@@ -6,6 +6,11 @@
 
 function classifyIntent(text) {
   const t = " " + String(text).toLowerCase() + " ";
+  // Jurisdiction comes before documents: "are we filing under PGC or US GAAP?" is a settings
+  // question, and the document intent would otherwise claim it on the word "filing".
+  if (/(jurisdiction|jurisdicci|basis of|which basis|regime|us gaap|ifrs|pgc|nia-es|pcaob|lac\b|aeat|verifactu|compliance register)/.test(t)) {
+    return "settings";
+  }
   // Document work first: "read this invoice" must not be read as a purchase request.
   // Document work first: "read this invoice" must not be read as a purchase request.
   // The vocabulary covers the harness, the Xdoc catalog, the registry, statements,

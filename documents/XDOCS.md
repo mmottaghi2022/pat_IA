@@ -1,5 +1,9 @@
 # Xdocs — internal documents
 
+> **Namespace lock (2026-11-27):** Iranian / Farsi / RTL / Jalali material is **not** part of
+> this catalogue. It lives in `documents/iran/` as locked research (`documents/iran/README.md`).
+> The Farsi version is a separate, later deliverable — it must not edit the types below.
+
 Three words, three different things. Getting them confused is how a system ends up
 with "an invoice" that is a PDF, a payable, and a workflow all at once.
 

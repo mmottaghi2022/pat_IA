@@ -559,7 +559,15 @@ test("TX-US-12 state return: jurisdiction lines must add to the amount due", () 
 test("every registry document now has a home, and the number says so", () => {
   const cov = registry.coverage();
   assert.equal(cov.totals.missing, 0, `still missing: ${cov.gaps.filter((g) => g.coverage === "missing").map((g) => g.registry_id).join(", ")}`);
-  assert.equal(cov.totals.total, 95);
+  // 96 since GL-16 (the FX boundary register) arrived with documents/FX_TRANSLATION_RULES.md.
+  // The register grew; the number in this assertion is the registry's own count, not a claim
+  // that coverage grew with it — GL-16 is `partial`, and says what is missing.
+  assert.equal(cov.totals.total, 96);
+  assert.equal(
+    cov.totals.total,
+    require("../documents/registry").loadIndex().length,
+    "the asserted total must equal the parsed registry, or this guard drifts silently"
+  );
   assert.ok(cov.percentCovered >= 90, `coverage fell to ${cov.percentCovered}%`);
   assert.equal(pat.prepare("SELECT count(*) c FROM xdoc_types").get().c, 95, "95 internal document types");
 

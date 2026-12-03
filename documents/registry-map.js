@@ -81,6 +81,13 @@ const M = {
   "GL-11": ["covered", ["ADOC.PROVISION"], ""],
   "GL-12": ["covered", ["GL-12"], "Worksheet arithmetic is a document: members less eliminations equals consolidated, NCI derived from ownership, every exclusion carrying its reason (IFRS 10.B86)."],
   "GL-13": ["covered", ["XDOC.PERIOD.CLOSE"], ""],
+  // GL-16 arrived with the FX rules paper (documents/FX_TRANSLATION_RULES.md, FX-1). The
+  // closing revaluation is a document (ADOC.FX.REVAL); the *register* — one row per conversion
+  // boundary (recognition / settlement / closing / presentation / tax) carrying its own rate,
+  // rate date, rate source and posted result — is not a type yet. Named as partial rather than
+  // covered, because the paper's own rule is that conversion happens at a boundary and the
+  // result is posted as an event: a revaluation document alone cannot evidence that.
+  "GL-16": ["partial", ["ADOC.FX.REVAL"], "Closing revaluation is a document; the per-boundary FX register (rate + rate date + rate source + posted result per recognition/settlement/closing/presentation/tax event) is not modelled."],
 
   // --- Layer 4: financial statements (M5) --------------------------------
   "FS-01": ["covered", ["FS-01"], ""],

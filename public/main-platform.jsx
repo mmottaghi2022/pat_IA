@@ -227,6 +227,7 @@ function NavIcon({ id }) {
     documents: "M7 3h7l5 5v13H7zM14 3v5h5M9 12h6M9 16h6",
     followups: "M5 4h14v16H5zM8 9h8M8 13h5",
     pat: "M4 5h16v11H8l-4 4z",
+    jurisdiction: "M12 3l8 4v5c0 4-3.4 7.4-8 9-4.6-1.6-8-5-8-9V7z",
     orgchart: "M12 3v5M6 8h12M6 8v4h5M18 8v4h-5M6 12v3h4M18 12v3h-4M8 15h2v3H8zM14 15h2v3h-2z",
     parties: "M8 11a3 3 0 100-6 3 3 0 000 6zM16 11a3 3 0 100-6 3 3 0 000 6zM3 19c0-3 2.5-5 5-5s5 2 5 5M13 19c0-2.5 2-4.5 4.5-4.5S22 16.5 22 19",
     workflows: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4",
@@ -816,6 +817,202 @@ function OrgChartModule() {
               Add to chart
             </button>
           </div>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+
+// ============================================================================
+// Jurisdiction — "on which basis are we working?"
+//
+// Three bases: US, EU, ES. The platform supports all three; exactly one is active. The panel
+// does not only store a choice: it shows what the choice obliges, and — for a basis whose
+// national layer is not modelled — exactly which obligations are owed but cannot be resolved
+// to a law. That list is the difference between an EU-only model and this one.
+// ============================================================================
+function JurisdictionModule() {
+  const [state, setState] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState("");
+  const [selected, setSelected] = useState("");
+
+  const load = () => {
+    apiGet("/settings/jurisdiction", null)
+      .then((data) => {
+        setState(data);
+        if (data?.basis) setSelected(data.basis);
+      })
+      .catch((err) => setError(err.message));
+    apiGet("/settings/jurisdiction/history", null)
+      .then((data) => setHistory(data?.history || []))
+      .catch(() => {});
+  };
+
+  useEffect(load, []);
+
+  const apply = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fetch(`${API_BASE}/settings/jurisdiction`, {
+        method: "PUT",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ basis: selected, reason }),
+      });
+      handleUnauthorized(r);
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.error || "could not set the basis");
+      setReason("");
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!state) {
+    return <div className="flex items-center justify-center h-32"><span className="text-sm font-mono" style={{ color: "#5C6660" }}>Loading jurisdiction…</span></div>;
+  }
+
+  const options = state.options || [];
+  const current = options.find((o) => o.code === state.basis);
+
+  return (
+    <Section
+      title="Jurisdiction"
+      subtitle="The basis this organisation works on. It decides which accounting and audit obligations the platform reports — US, EU and Spain are all supported, and Spain is not a subset of the EU."
+    >
+      {!state.configured && (
+        <div className="mb-6 px-4 py-3 text-sm" style={{ border: "1px solid #8A6D3B", backgroundColor: "#F6F1E4", color: "#5A4A22" }}>
+          No basis has been chosen yet. The platform will not report what this organisation owes until one is set.
+        </div>
+      )}
+
+      <div className="grid grid-cols-3 gap-6 mb-8">
+        {options.map((option) => {
+          const active = state.basis === option.code;
+          const isSelected = selected === option.code;
+          return (
+            <button
+              key={option.code}
+              onClick={() => setSelected(option.code)}
+              className="text-left p-4"
+              style={{
+                border: isSelected ? "2px solid #1C2B2E" : "1px solid #C9C6B8",
+                backgroundColor: active ? "#F6F1E4" : "#fff",
+              }}
+            >
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm font-semibold" style={{ color: "#1C2B2E" }}>{option.label}</span>
+                <span className="text-xs font-mono" style={{ color: "#8A6D3B" }}>{option.code}</span>
+              </div>
+              <div className="text-xs font-mono mt-1" style={{ color: "#5C6660" }}>{option.tags.join(" · ")}</div>
+              <div className="text-xs mt-3" style={{ color: "#1C2B2E" }}>{option.frameworks.accounting}</div>
+              <div className="text-xs mt-1" style={{ color: "#5C6660" }}>{option.frameworks.audit}</div>
+              <div className="text-xs font-mono mt-3" style={{ color: "#5C6660" }}>
+                {option.coverage.applicable} applicable · {option.coverage.unresolved} unresolvable
+              </div>
+              {active && <div className="text-xs mt-2" style={{ color: "#3F6B45" }}>← current basis</div>}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-3 gap-10">
+        <div className="col-span-1">
+          <div className="text-xs mb-2" style={{ color: "#5C6660" }}>Record a change</div>
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={3}
+            placeholder="Why this basis? (required — it decides what the company owes)"
+            className="w-full text-sm p-2 mb-3"
+            style={{ border: "1px solid #C9C6B8", backgroundColor: "#fff" }}
+          />
+          <button
+            onClick={apply}
+            disabled={busy || !selected || reason.trim().length < 8}
+            className="px-4 py-2 text-sm rounded-sm"
+            style={{
+              backgroundColor: busy || !selected || reason.trim().length < 8 ? "#C9C6B8" : "#1C2B2E",
+              color: "#fff",
+              cursor: busy ? "default" : "pointer",
+            }}
+          >
+            {busy ? "Saving…" : "Set basis"}
+          </button>
+          {error && <div className="text-xs mt-3" style={{ color: "#7A2E2E" }}>{error}</div>}
+
+          {history.length > 0 && (
+            <div className="mt-8">
+              <div className="text-xs mb-2" style={{ color: "#5C6660" }}>History (append-only)</div>
+              <table className="w-full text-xs font-mono">
+                <tbody>
+                  {history.map((entry) => (
+                    <tr key={entry.version} style={{ borderBottom: "1px solid #DBD8CB" }}>
+                      <td className="py-1" style={{ color: "#5C6660" }}>v{entry.version}</td>
+                      <td className="py-1">{entry.previousBasis ? `${entry.previousBasis} → ` : ""}{entry.basis}</td>
+                      <td className="py-1" style={{ color: "#5C6660" }}>{entry.changedBy}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="col-span-2">
+          {state.configured ? (
+            <>
+              <div className="flex items-baseline justify-between mb-3">
+                <div className="text-sm" style={{ color: "#1C2B2E" }}>
+                  Obligations under <span className="font-semibold">{current?.label || state.label}</span>
+                </div>
+                <div className="text-xs font-mono" style={{ color: "#5C6660" }}>
+                  {state.coverage.applicable} applicable of {state.coverage.register} · version {state.version}
+                </div>
+              </div>
+
+              {state.nationalInstrumentModelled === false && (
+                <div className="mb-4 px-3 py-2 text-xs" style={{ border: "1px solid #8A6D3B", backgroundColor: "#F6F1E4", color: "#5A4A22" }}>
+                  This basis does not model the member state's national instruments. {state.coverage.unresolved} obligation(s)
+                  below are owed and cannot be resolved to a law — the platform says so instead of applying Spain's law by default.
+                </div>
+              )}
+
+              <table className="w-full text-xs">
+                <thead>
+                  <tr style={{ borderBottom: "1px solid #C9C6B8" }}>
+                    <th className="text-left py-2 font-normal" style={{ color: "#5C6660" }}>Obligation</th>
+                    <th className="text-left py-2 font-normal" style={{ color: "#5C6660" }}>Jurisdiction</th>
+                    <th className="text-left py-2 font-normal" style={{ color: "#5C6660" }}>Outcome</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(state.unresolved || []).map((row) => (
+                    <tr key={row.id} style={{ borderBottom: "1px solid #DBD8CB" }}>
+                      <td className="py-1.5" style={{ color: "#1C2B2E" }}>{row.title}</td>
+                      <td className="py-1.5 font-mono" style={{ color: "#5C6660" }}>{row.jurisdiction}</td>
+                      <td className="py-1.5 font-mono" style={{ color: "#7A2E2E" }}>{row.outcome}</td>
+                    </tr>
+                  ))}
+                  {(state.unresolved || []).length === 0 && (
+                    <tr><td colSpan={3} className="py-3 text-xs" style={{ color: "#3F6B45" }}>Every applicable obligation resolves to an instrument this basis models.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </>
+          ) : (
+            <div className="text-sm" style={{ color: "#5C6660" }}>
+              Choose a basis to see what it obliges. The register holds {options[0]?.coverage ? "the annotated accounting and audit documents" : ""} —
+              including the Spanish-only ones (DA 11ª declaration, legalización, depósito de cuentas, Verifactu, SII) that an EU-only model would miss.
+            </div>
+          )}
         </div>
       </div>
     </Section>
@@ -2442,6 +2639,7 @@ function MainPlatform() {
     { id: "secretary", label: "Secretary" },
     { id: "mail", label: "Mail" },
     { id: "xdocs", label: "Xdocs & Registry" },
+    { id: "jurisdiction", label: "Jurisdiction" },
     { id: "bom", label: "BOM" },
     { id: "pending", label: "Pending" },
     { id: "orgchart", label: "Org Chart" },
@@ -2513,6 +2711,7 @@ function MainPlatform() {
           {module === "mail" && <MailModule />}
           {module === "secretary" && <SecretaryModule />}
           {module === "xdocs" && <XdocsModule />}
+          {module === "jurisdiction" && <JurisdictionModule />}
           {module === "bom" && <BomModule />}
           {module === "pending" && <PendingModule />}
           {module === "orgchart" && <OrgChartModule />}

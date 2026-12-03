@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "note": [
+    "The jurisdiction vocabulary, in one place, read by both implementations.",
+    "",
+    "The annotated registries (documents/AUDIT_FORMS_REGISTRY.md,",
+    "documents/ACCOUNTING_DOCUMENTS_REGISTRY.md Part 11) use five tags. The registries stay the",
+    "source of truth for WHICH row carries which tag; this file is the source of truth for what a",
+    "tag MEANS and how tags imply each other. scripts/parse-regulators.js refuses to emit",
+    "registry.json if the two disagree, and the Rust domain reads this file in a test — so the",
+    "vocabulary cannot drift between the platforms."
+  ],
+  "tags": {
+    "US": {
+      "label": "US",
+      "means": "US federal law or a US standards body (SEC, PCAOB, AICPA/ASB)",
+      "binds": "issuers, brokers and US-registered firms",
+      "layer": "jurisdiction",
+      "instrumentOwner": "SEC / PCAOB / FASB / AICPA"
+    },
+    "EU": {
+      "label": "EU",
+      "means": "Directly applicable EU law (a Regulation) or a Directive obligation",
+      "binds": "all member states; inside a member state through transposition",
+      "layer": "jurisdiction",
+      "instrumentOwner": "European Union",
+      "neverAlone": {
+        "why": "No EU audit or accounting obligation reaches a practitioner unmediated",
+        "observed": 0,
+        "consequence": "a row tagged EU alone would mean the national operative text is missing from the registry"
+      }
+    },
+    "EU·ES": {
+      "label": "EU·ES",
+      "means": "An EU obligation whose operative instrument in Spain is Spanish law",
+      "binds": "Spain",
+      "layer": "transposition",
+      "instrumentOwner": "España (LAC / PGC / AEAT)",
+      "implies": [
+        "EU",
+        "ES"
+      ]
+    },
+    "ES": {
+      "label": "ES",
+      "means": "Spain only — no US or EU equivalent",
+      "binds": "Spain",
+      "layer": "jurisdiction",
+      "instrumentOwner": "España",
+      "notSubsetOf": {
+        "of": "EU",
+        "why": "ES documents are created by Spanish law and have no EU or US counterpart, so an EU-only model silently drops them",
+        "documents": [
+          "DA 11ª tax declaration",
+          "legalización de libros",
+          "depósito de cuentas",
+          "Verifactu / TicketBAI",
+          "SII"
+        ]
+      }
+    },
+    "INTL": {
+      "label": "INTL",
+      "means": "IAASB / IESBA standards (ISAs, ISQMs, the Code) — no jurisdiction of their own",
+      "binds": "everywhere, through adoption (as NIA-ES in Spain, as clarified AU-C/AS in the US)",
+      "layer": "standard",
+      "instrumentOwner": "IAASB / IESBA",
+      "notJurisdictional": true
+    }
+  },
+  "bases": {
+    "US": {
+      "label": "United States",
+      "tags": [
+        "US",
+        "INTL"
+      ],
+      "legalTags": [
+        "US"
+      ],
+      "frameworks": {
+        "accounting": "US GAAP (FASB ASC) / Reg S-X presentation",
+        "audit": "PCAOB auditing standards for issuers; AICPA AU-C otherwise",
+        "tax": "Internal Revenue Code — Forms 1120/1099/W-2/5472/FBAR"
+      },
+      "instruments": [
+        "SEC",
+        "PCAOB",
+        "FASB",
+        "AICPA",
+        "IRS"
+      ],
+      "nationalInstrumentModelled": true,
+      "notes": "The US does not prescribe a chart of accounts or a voucher format; it prescribes presentation, records (IRC §6001) and information returns."
+    },
+    "EU": {
+      "label": "European Union (member state not modelled)",
+      "tags": [
+        "EU",
+        "INTL"
+      ],
+      "legalTags": [
+        "EU"
+      ],
+      "frameworks": {
+        "accounting": "IFRS as adopted (Reg. 1606/2002) for listed groups; Directive 2013/34/EU for the rest",
+        "audit": "Directive 2006/43/EC + Regulation (EU) 537/2014; ISAs as adopted",
+        "tax": "VAT Directive 2006/112/EC; national forms per member state"
+      },
+      "instruments": [
+        "Regulation (EU) 537/2014",
+        "Directive 2006/43/EC",
+        "Directive 2013/34/EU",
+        "VAT Directive 2006/112/EC"
+      ],
+      "nationalInstrumentModelled": false,
+      "notes": "Every EU obligation is still operated by a national instrument. This basis is coherent for a member state whose national layer the platform does not model yet; the platform says so rather than applying Spanish law by default."
+    },
+    "ES": {
+      "label": "España",
+      "tags": [
+        "EU",
+        "EU·ES",
+        "ES",
+        "INTL"
+      ],
+      "legalTags": [
+        "EU",
+        "EU·ES",
+        "ES"
+      ],
+      "frameworks": {
+        "accounting": "PGC (RD 1514/2007 / RD 1515/2007 for pymes); NOFCAC (RD 1159/2010) for groups",
+        "audit": "NIA-ES / NIGC (ICAC); LAC (Ley 22/2015) + RD 2/2021",
+        "tax": "AEAT models — 200/202, 303/390, 349, 111/190, 115/180, 216/296, 232, SII"
+      },
+      "instruments": [
+        "Ley 22/2015 (LAC)",
+        "RD 2/2021",
+        "PGC",
+        "NOFCAC",
+        "ICAC",
+        "AEAT",
+        "Registro Mercantil"
+      ],
+      "nationalInstrumentModelled": true,
+      "notes": "The EU Regulation applies directly, but Spanish law repeats and extends it, so in Spain both are applied and the Spanish text binds the auditor."
+    }
+  },
+  "resolution": {
+    "note": [
+      "How a requirement's tag set meets a basis. Stated here so both implementations agree on",
+      "the words, not only the answer."
+    ],
+    "outcomes": {
+      "applies": "every tag the requirement carries is in the basis",
+      "applies_by_adoption": "the requirement is standard-only (INTL) and therefore binds through adoption",
+      "national_instrument_unmodelled": "the basis is in the EU but the requirement is operated by a national text the basis does not model (e.g. an EU·ES row seen from an EU basis)",
+      "eu_without_national_instrument": "the requirement is tagged EU alone: it binds, but the registry holds no national instrument for it — this is the finding the registry is built to expose, and a row like this should be added to the registry only with its national text",
+      "not_applicable": "the requirement belongs to a jurisdiction the basis does not include"
+    }
+  },
+  "alternatives": {
+    "note": [
+      "Some rows describe ONE document type that exists in two regimes under different names, so the",
+      "J cell lists the regimes as alternatives rather than as cumulative obligations. The tag set is",
+      "the union (the platform must recognise the document under either regime); the classification",
+      "used for counting is the regime the registry leads with. Each such row is declared here by id,",
+      "because the parser must not guess between 'cumulative' and 'alternative' from punctuation."
+    ],
+    "rows": {
+      "AUD-REP-02": {
+        "primary": "EU·ES",
+        "why": "Key audit matters are mandatory for PIEs in the EU and Spain; the US equivalent is critical audit matters under AS 3101. One document concept, two regimes."
+      }
+    }
+  }
+}

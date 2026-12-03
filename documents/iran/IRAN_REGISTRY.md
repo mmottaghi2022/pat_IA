@@ -193,6 +193,30 @@ is not.
 
 ---
 
-*End of v1.0. Owner: `cons_acc`. The decisive facts here are two: **IFRS is mandatory for a
+
+
+---
+
+## 9. FX rule (RESERVED — locked)
+
+Iran has its own standard on the effects of changes in foreign exchange rates, and a
+**CBI-administered multiple-rate regime** (official / managed / market rates). That combination is
+the reason the FX question exists at all: when the rate is administered rather than market-quoted,
+"one rate per document" is a policy decision, not a lookup.
+
+**Status: not documented, not verified, not implementable.** It must be researched here — in this
+locked folder — before any Persian or Iranian FX work starts. The US/EU/Spain FX analysis lives
+outside the lock, in `../FX_TRANSLATION_RULES.md` (§7 only points back here).
+
+| # | Open question | Close by |
+|---|---|---|
+| 1 | Which Iranian NAS governs FX (number and current text)? | AOI standards register (`standardTypeCode=2`) |
+| 2 | Which rate is the functional-currency rate for accounting: CBI official, CBI managed, or market? | CBI circulars + AOI guidance |
+| 3 | What does the Direct Taxes Act require for translating foreign-currency transactions for tax? | INTA regulations |
+| 4 | Is there a separate rate for customs / import VAT? | Customs (IRICA) |
+
+---
+
+*End of v1.1. Owner: `cons_acc`. The decisive facts here are two: **IFRS is mandatory for a
 defined Iranian population but statutory single-entity FS follow Iranian NAS**, and **audit
 standards are ISA-numbered** — everything else in these registries is replaceable.*

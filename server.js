@@ -28,6 +28,7 @@ const documents = require("./documents");
 // transaction and is the only code that turns an operation into journal lines.
 const posting = require("./ledger/posting");
 const ledgerCore = require("./ledger/core");
+const jurisdictionSettings = require("./settings/jurisdiction");
 const proposals = require("./ledger/proposals");
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL || "postgres://localhost/core" });
@@ -1011,6 +1012,38 @@ app.get("/api/pat/proposals/:id", (req, res) => {
   const proposal = proposals.get(req.params.id);
   if (!proposal) return res.status(404).json({ error: "proposal not found", code: "NOT_FOUND" });
   res.json(proposal);
+});
+
+// --- jurisdiction basis (settings) -----------------------------------------
+// The basis decides which obligations the platform reports, so reading it is open to any
+// signed-in person and changing it needs the governance scope.
+app.get("/api/settings/jurisdictions", (req, res) => {
+  res.json({ success: true, options: jurisdictionSettings.options() });
+});
+
+app.get("/api/settings/jurisdiction", (req, res) => {
+  res.json({ success: true, ...jurisdictionSettings.get({ pat }) });
+});
+
+app.get("/api/settings/jurisdiction/obligations", (req, res) => {
+  const { kind, layer, outcome } = req.query || {};
+  const result = jurisdictionSettings.obligations({ pat, kind, layer, outcome });
+  res.json({ success: result.configured !== false, ...result });
+});
+
+app.get("/api/settings/jurisdiction/history", (req, res) => {
+  res.json({ success: true, history: jurisdictionSettings.history({ pat, limit: req.query?.limit }) });
+});
+
+app.put("/api/settings/jurisdiction", requireScope("ceo"), (req, res) => {
+  try {
+    const { basis, reason } = req.body || {};
+    const result = jurisdictionSettings.set({ pat, basis, actor: req.actor?.name, reason });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    const status = err.name === "JurisdictionError" ? 400 : 500;
+    res.status(status).json({ error: err.message, code: err.code || "JURISDICTION_ERROR", details: err.details || null });
+  }
 });
 
 app.post("/api/pat/proposals/:id/approve", requireScope("accounting", "finance"), async (req, res) => {
@@ -2110,6 +2143,37 @@ async function executeTool(tool, persona) {
           args.valid_from || null, args.valid_to || null, args.reason || null, args.scope ? JSON.stringify(args.scope) : null
         );
         return { success: true, delegation: pat.prepare("SELECT * FROM delegations WHERE delegation_id = ?").get(id) };
+      }
+
+      case "describe_jurisdiction": {
+        const current = jurisdictionSettings.get({ pat });
+        if (!current.configured) return { success: true, configured: false, message: current.message, options: current.options };
+        const obligations = jurisdictionSettings.obligations({ pat, outcome: args.outcome || undefined });
+        return {
+          success: true,
+          configured: true,
+          basis: current.basis,
+          label: current.label,
+          tags: current.tags,
+          nationalInstrumentModelled: current.nationalInstrumentModelled,
+          coverage: current.coverage,
+          unresolved: current.unresolved.slice(0, 20),
+          obligations: obligations.rows.slice(0, 40),
+          note:
+            current.basis === "EU"
+              ? "This basis does not model the member state's national instruments: the rows under `unresolved` are owed and cannot be resolved to a text."
+              : undefined,
+        };
+      }
+
+      case "set_jurisdiction_basis": {
+        const result = jurisdictionSettings.set({
+          pat,
+          basis: args.basis,
+          actor: persona.name,
+          reason: args.reason,
+        });
+        return { success: true, ...result };
       }
 
       case "set_vendor_terms": {

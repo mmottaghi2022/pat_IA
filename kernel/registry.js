@@ -381,6 +381,32 @@ const TOOLS = [
     properties: {},
   },
 
+
+  // --- Jurisdiction: which body of law this organisation works on ---------
+  {
+    name: "describe_jurisdiction",
+    description:
+      "Report the jurisdiction basis this organisation works on (US, EU or ES), what it means, and how many register obligations apply and cannot be resolved to an instrument. Read-only: the basis is a governance setting, not a chat decision.",
+    mode: "read", scope: "*", category: "settings",
+    required: [],
+    properties: {
+      outcome: {
+        type: "string",
+        description: "Optional filter on the resolution outcome, e.g. national_instrument_unmodelled, applies, not_applicable",
+      },
+    },
+  },
+  {
+    name: "set_jurisdiction_basis",
+    description:
+      "Change the jurisdiction basis (US / EU / ES). It decides which accounting and audit obligations the platform says this organisation owes, so it is versioned, attributed and needs a reason. Never infer it from a document.",
+    mode: "write", scope: ["ceo"], category: "settings",
+    required: ["basis", "reason"],
+    properties: {
+      basis: { type: "string", enum: ["US", "EU", "ES"], description: "The basis of working" },
+      reason: { type: "string", description: "Why the basis is being set or changed — recorded in the append-only history" },
+    },
+  },
   // --- Parties / orders / documents --------------------------------------
   {
     name: "set_vendor_terms",
@@ -734,6 +760,11 @@ const INTENT_TOOLS = {
     "get_retention_status", "export_audit_file", "close_period",
     "record_invoice", "record_payment", "search_parties",
   ],
+  // The jurisdiction basis is a settings question, not a document question: it decides which
+  // obligations the platform reports. Offered here so the model can answer "on which basis are
+  // we working?" and, for a governance-scoped user, propose a change — a write the intent
+  // filter must not hide, or the tool is unreachable by design.
+  settings: ["describe_jurisdiction", "set_jurisdiction_basis", "get_accounting_registry"],
   general: [
     "send_message", "get_followups", "search_objects", "get_ledger",
     "lookup_skill", "check_stock", "create_item",

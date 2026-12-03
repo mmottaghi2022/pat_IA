@@ -1,0 +1,1710 @@
+{
+  "generatedAt": "derived — do not edit; run node scripts/parse-regulators.js",
+  "vocabularyVersion": 1,
+  "sources": {
+    "audit": "documents/AUDIT_FORMS_REGISTRY.md",
+    "accounting": "documents/ACCOUNTING_DOCUMENTS_REGISTRY.md"
+  },
+  "counts": {
+    "auditRows": 73,
+    "spainBlockRows": 12,
+    "accountingRows": 25,
+    "byJurisdiction": {
+      "INTL·US·EU": 5,
+      "INTL·US": 28,
+      "US·EU·ES": 2,
+      "INTL": 1,
+      "INTL·US·ES": 5,
+      "INTL·US·EU·ES": 4,
+      "EU·ES": 13,
+      "US": 14,
+      "ES": 1
+    },
+    "stated": {
+      "US": 14,
+      "INTL·US": 24,
+      "EU·ES": 13,
+      "INTL·US·ES": 5,
+      "INTL·US·EU": 5,
+      "US·EU·ES": 2,
+      "US·EU·ES·INTL": 2,
+      "INTL·US·EU·ES": 2,
+      "US·INTL": 4,
+      "ES": 1,
+      "EU": 0,
+      "INTL": 1
+    }
+  },
+  "rows": [
+    {
+      "id": "AUD-ENG-01",
+      "title": "Audit engagement letter",
+      "kind": "audit_document",
+      "layer": "AUD-ENG",
+      "jurisdiction": "INTL·US·EU",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "EU"
+      ],
+      "sources": [
+        "Reg. 537/2014 Art 4"
+      ],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ENG-02",
+      "title": "Group audit / component instructions",
+      "kind": "audit_document",
+      "layer": "AUD-ENG",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ENG-03",
+      "title": "Independence declaration",
+      "kind": "audit_document",
+      "layer": "AUD-ENG",
+      "jurisdiction": "INTL·US·EU",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ENG-04",
+      "title": "Pre-approval of non-audit services",
+      "kind": "audit_document",
+      "layer": "AUD-ENG",
+      "jurisdiction": "US·EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US",
+        "EU",
+        "ES"
+      ],
+      "sources": [
+        "Reg. 537/2014 Art 5"
+      ],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ENG-05",
+      "title": "Appointment / re-appointment / rotation record",
+      "kind": "audit_document",
+      "layer": "AUD-ENG",
+      "jurisdiction": "US·EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US",
+        "EU",
+        "ES"
+      ],
+      "sources": [
+        "LAC art 40"
+      ],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ENG-06",
+      "title": "Engagement acceptance / continuance file",
+      "kind": "audit_document",
+      "layer": "AUD-ENG",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ENG-07",
+      "title": "Predecessor-auditor communication",
+      "kind": "audit_document",
+      "layer": "AUD-ENG",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-PLAN-01",
+      "title": "Audit strategy",
+      "kind": "audit_document",
+      "layer": "AUD-PLAN",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-PLAN-02",
+      "title": "Audit plan",
+      "kind": "audit_document",
+      "layer": "AUD-PLAN",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-PLAN-03",
+      "title": "Materiality memorandum",
+      "kind": "audit_document",
+      "layer": "AUD-PLAN",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-PLAN-04",
+      "title": "Risk assessment / understanding of the entity and IT",
+      "kind": "audit_document",
+      "layer": "AUD-PLAN",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-PLAN-05",
+      "title": "Fraud discussion memo",
+      "kind": "audit_document",
+      "layer": "AUD-PLAN",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-PLAN-06",
+      "title": "Laws and regulations file",
+      "kind": "audit_document",
+      "layer": "AUD-PLAN",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-PLAN-07",
+      "title": "Group audit pack",
+      "kind": "audit_document",
+      "layer": "AUD-PLAN",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-PLAN-08",
+      "title": "Experts / service organisations",
+      "kind": "audit_document",
+      "layer": "AUD-PLAN",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-PLAN-09",
+      "title": "Time budget and staffing",
+      "kind": "audit_document",
+      "layer": "AUD-PLAN",
+      "jurisdiction": "INTL",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-01",
+      "title": "Bank confirmation",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-02",
+      "title": "AR / AP confirmation",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-03",
+      "title": "Legal-letter / litigation inquiry",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-04",
+      "title": "Management representation letter",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-05",
+      "title": "Written representations from TCWG",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-06",
+      "title": "Going-concern assessment file",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "ES"
+      ],
+      "sources": [
+        "NIA-ES 570 (Rev. 2024)"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-07",
+      "title": "Subsequent-events review file",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-08",
+      "title": "Inventory count attendance record",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-09",
+      "title": "Related-party file",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-10",
+      "title": "Accounting-estimates memo",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-11",
+      "title": "Journal-entry testing file",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-12",
+      "title": "ITGC / ICFR testing file",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US",
+        "INTL"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-13",
+      "title": "Sampling schedules",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-14",
+      "title": "Uncorrected-misstatement schedule",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-15",
+      "title": "SOC 1 / SOC 2 report (received)",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US",
+        "INTL"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-16",
+      "title": "Deficiency / management letter",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-17",
+      "title": "Required communications to TCWG",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "ES"
+      ],
+      "sources": [
+        "§ 210.2-07"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-18",
+      "title": "Engagement quality review sign-off",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US·EU",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-EVID-19",
+      "title": "Audit documentation file",
+      "kind": "audit_document",
+      "layer": "AUD-EVID",
+      "jurisdiction": "INTL·US·EU",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "EU"
+      ],
+      "sources": [
+        "§ 210.2-06"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-01",
+      "title": "Unmodified auditor's report",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US·EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US",
+        "EU",
+        "ES",
+        "INTL"
+      ],
+      "sources": [
+        "AS 3101",
+        "§ 210.2-02",
+        "LAC art 5"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-02",
+      "title": "Key audit matters",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": [
+        "EU·ES",
+        "US"
+      ],
+      "tags": [
+        "EU·ES",
+        "US"
+      ],
+      "sources": [
+        "ISA 701"
+      ],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-03",
+      "title": "Qualified / adverse / disclaimer",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US·EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US",
+        "EU",
+        "ES",
+        "INTL"
+      ],
+      "sources": [
+        "LAC art 5.1.e"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-04",
+      "title": "Emphasis of matter / other matter",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-05",
+      "title": "Going-concern statement",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US·EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "EU",
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-06",
+      "title": "Other information / management-report consistency",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US·EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "EU",
+        "ES"
+      ],
+      "sources": [
+        "management report",
+        "LAC art 5.1.f"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-07",
+      "title": "ICFR opinion",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [
+        "AS 2201"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-08",
+      "title": "Independence / no-prohibited-services declaration inside the report",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [
+        "Reg. 537/2014 Art 10",
+        "LAC art 5.1.d"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-09",
+      "title": "Additional report to the audit committee",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [
+        "Reg. 537/2014 Art 11",
+        "LAC art 36"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-10",
+      "title": "Auditor's consent letter",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-11",
+      "title": "Comfort letter",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US",
+        "INTL"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-12",
+      "title": "Interim FS review report",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US·EU",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US",
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-13",
+      "title": "Special-purpose reports",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-14",
+      "title": "Compilation / preparation report",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US",
+        "INTL"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-15",
+      "title": "Agreed-upon procedures report",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "INTL·US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-16",
+      "title": "Sustainability assurance report",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REP-17",
+      "title": "Tax-report declaration inside the audit report",
+      "kind": "audit_document",
+      "layer": "AUD-REP",
+      "jurisdiction": "ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "ES"
+      ],
+      "sources": [
+        "tax report (DA 11ª LAC)",
+        "LAC art 5.1.g"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-01",
+      "title": "10-K",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-02",
+      "title": "8-K Item 4.01 + Item 304 letter",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-03",
+      "title": "DEF 14A",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-04",
+      "title": "PCAOB Form 1 (registration)",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-05",
+      "title": "PCAOB Form 2 (annual report)",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-06",
+      "title": "PCAOB Form 3 (special report)",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-07",
+      "title": "PCAOB Form 4 (successor)",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-08",
+      "title": "PCAOB Form 5 (withdrawal)",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-09",
+      "title": "PCAOB Form AP",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-10",
+      "title": "Rule 3526 independence letter",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-11",
+      "title": "Peer review report",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-US-12",
+      "title": "PCAOB inspection report",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "US",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-EU-01",
+      "title": "Statutory audit report",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [
+        "Dir. 2006/43/EC Art 28",
+        "LAC art 5"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-EU-02",
+      "title": "Transparency report",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [
+        "Reg. 537/2014 Art 13",
+        "LAC art 37"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-EU-03",
+      "title": "Audit-firm registration file",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-EU-04",
+      "title": "Public oversight / QA inspection report",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-EU-05",
+      "title": "Audit-committee report",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [
+        "Reg. 537/2014 Art 6"
+      ],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-EU-06",
+      "title": "Auditor's statement on dismissal/resignation",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-EU-07",
+      "title": "Additional report to the audit committee",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [
+        "Reg. 537/2014 Art 11",
+        "LAC art 36"
+      ],
+      "verification": "read",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-EU-08",
+      "title": "Sustainability assurance opinion",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-REG-EU-09",
+      "title": "Cross-border audit notification",
+      "kind": "audit_document",
+      "layer": "AUD-REG",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-04",
+      "title": "Tax-report declaration in the audit report",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "ES"
+      ],
+      "sources": [
+        "DA 11ª LAC",
+        "Registro Mercantil"
+      ],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-05",
+      "title": "Depósito de cuentas (annual-accounts filing)",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "ES"
+      ],
+      "sources": [
+        "audit report",
+        "Registro Mercantil"
+      ],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-06",
+      "title": "Legalización de libros",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-07",
+      "title": "Formulación de cuentas + informe de gestión + EINF + IAGC + IAR",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-08",
+      "title": "Carta de encargo / carta de manifestaciones (NIA-ES)",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-09",
+      "title": "Informe de auditoría de cuentas consolidadas",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-01",
+      "title": "Informe de auditoría de cuentas anuales — *\"documento mercantil\"* with minimum content (a)–(h)",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-02",
+      "title": "Informe adicional a la Comisión de Auditoría (PIEs)",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [
+        "Reg. 537/2014 Art 11"
+      ],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-03",
+      "title": "Informe anual de transparencia",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [
+        "Reg. 537/2014 Art 13"
+      ],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-10",
+      "title": "ROAC registration / ICAC authorisation",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-11",
+      "title": "ICAC quality-control inspection",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "AUD-ES-12",
+      "title": "NIA-ES / NIGC (the standards actually applied)",
+      "kind": "audit_document",
+      "layer": "AUD-ES",
+      "jurisdiction": "EU·ES",
+      "alsoAppliesUnder": null,
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "AUDIT_FORMS_REGISTRY"
+    },
+    {
+      "id": "ACC-FAMILY-§2-SD-01-SD-30-source-documents",
+      "title": "§2 `SD-01…SD-30` source documents",
+      "kind": "accounting_family",
+      "layer": "ACC",
+      "jurisdiction": "INTL·US·EU",
+      "tags": [
+        "EU",
+        "INTL",
+        "US",
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "only the invoice is harmonised; the rest are commercial practice"
+    },
+    {
+      "id": "ACC-FAMILY-§3.5-3.13-3.15-registers-VAT-FX-revenue-leases-",
+      "title": "§3.5/3.13–3.15 registers (VAT, FX, revenue, leases)",
+      "kind": "accounting_family",
+      "layer": "ACC",
+      "jurisdiction": "INTL·US·EU",
+      "tags": [
+        "INTL",
+        "EU",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "accounting standards, no filing form"
+    },
+    {
+      "id": "ACC-FAMILY-§4.1-IFRS-statements",
+      "title": "§4.1 IFRS statements",
+      "kind": "accounting_family",
+      "layer": "ACC",
+      "jurisdiction": "INTL·EU",
+      "tags": [
+        "EU",
+        "INTL"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "IFRS is not US GAAP"
+    },
+    {
+      "id": "ACC-FAMILY-§4.2-EU-annual-accounts-management-report",
+      "title": "§4.2 EU annual accounts + management report",
+      "kind": "accounting_family",
+      "layer": "ACC",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "2013/34/EU transposed by the **PGC** and the **Código de Comercio**"
+    },
+    {
+      "id": "ACC-FAMILY-§4.3-US-statements-ASC-Reg-S-X-",
+      "title": "§4.3 US statements (ASC + Reg S-X)",
+      "kind": "accounting_family",
+      "layer": "ACC",
+      "jurisdiction": "US",
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "SEC/GAAP only"
+    },
+    {
+      "id": "ACC-FAMILY-§5.1-EU-tax-filings-VAT-return-ESL-Intrastat-OSS-CbCR-DAC6-7-8-GIR-SAF-T-",
+      "title": "§5.1 EU tax filings (VAT return, ESL, Intrastat, OSS, CbCR, DAC6/7/8, GIR, SAF-T)",
+      "kind": "accounting_family",
+      "layer": "ACC",
+      "jurisdiction": "EU·EU·ES",
+      "tags": [
+        "EU",
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "content is EU, the **form** is national"
+    },
+    {
+      "id": "ACC-FAMILY-§5.2-US-tax-forms-W-9-1099-941-1120-5472-FBAR-",
+      "title": "§5.2 US tax forms (W-9/1099/941/1120/5472/FBAR)",
+      "kind": "accounting_family",
+      "layer": "ACC",
+      "jurisdiction": "US",
+      "tags": [
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "federal only"
+    },
+    {
+      "id": "ES-ACC-01",
+      "title": "Cuentas anuales per PGC (balance, P&L, ECPN, EFE, memoria)",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "ES",
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "RD 1514/2007 (PGC); RD 1515/2007 (PGC Pymes); the four statements map onto 2013/34 Annexes III–VI"
+    },
+    {
+      "id": "ES-ACC-02",
+      "title": "Cuentas anuales consolidadas (NOFCAC)",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "ES",
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "RD 1159/2010"
+    },
+    {
+      "id": "ES-ACC-03",
+      "title": "Formulación de cuentas by the board + informe de gestión",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "ES",
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "TRLSC; the audit report must opine on consistency (LAC art 5.1.f)"
+    },
+    {
+      "id": "ES-ACC-04",
+      "title": "EINF — estado de información no financiera",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "Ley 11/2018 → being replaced by the CSRD/ESRS statement"
+    },
+    {
+      "id": "ES-ACC-05",
+      "title": "IAGC / IAR — corporate-governance and directors' remuneration reports",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "ES",
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "CNMV for listed companies"
+    },
+    {
+      "id": "ES-ACC-06",
+      "title": "Legalización de libros (diario, inventarios y cuentas anuales, actas, registro de socios)",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "ES",
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "presented to the Registro Mercantil; no US/EU equivalent"
+    },
+    {
+      "id": "ES-ACC-07",
+      "title": "Depósito de cuentas at the Registro Mercantil",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "ES",
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "the \"publication\" act that Art 30 of 2013/34/EU requires in Spain"
+    },
+    {
+      "id": "ES-ACC-08",
+      "title": "Libro de facturas / billing records under Verifactu (RD 1007/2023) and TicketBAI",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "ES",
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "software-level record, no US/EU equivalent"
+    },
+    {
+      "id": "ES-ACC-09",
+      "title": "Factura / Facturae (FACe)",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "e-invoice for the public sector; **Ley 18/2022 (Crea y Crece)** B2B mandate pending"
+    },
+    {
+      "id": "ES-ACC-10",
+      "title": "SII — Suministro Inmediato de Información",
+      "kind": "accounting_document",
+      "layer": "ACC-ES",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "real-time ledger reporting of sales/purchase books (VAT)"
+    },
+    {
+      "id": "TAXDOC.VAT.RETURN",
+      "title": "**Modelo 303** (periodic) + **390** (annual summary)",
+      "kind": "tax_form",
+      "layer": "TAX-ES",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "Spanish form: **Modelo 303** (periodic) + **390** (annual summary)"
+    },
+    {
+      "id": "TAXDOC.VAT.ESL",
+      "title": "**Modelo 349** (recapitulativa intracomunitaria / VIES)",
+      "kind": "tax_form",
+      "layer": "TAX-ES",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "Spanish form: **Modelo 349** (recapitulativa intracomunitaria / VIES)"
+    },
+    {
+      "id": "TAXDOC.INTRASTAT",
+      "title": "Intrastat via **Aduanas** (separate from 349)",
+      "kind": "tax_form",
+      "layer": "TAX-ES",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "Spanish form: Intrastat via **Aduanas** (separate from 349)"
+    },
+    {
+      "id": "TAXDOC.VAT.OSS",
+      "title": "OSS/IOSS via the Spanish OSS portal",
+      "kind": "tax_form",
+      "layer": "TAX-ES",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "Spanish form: OSS/IOSS via the Spanish OSS portal"
+    },
+    {
+      "id": "TAXDOC.WHT.DECLARATION",
+      "title": "**111/190** (employment, professional), **115/180** (rents), **123/193**, **216/296** (non-residents)",
+      "kind": "tax_form",
+      "layer": "TAX-ES",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "Spanish form: **111/190** (employment, professional), **115/180** (rents), **123/193**, **216/296** (non-residents)"
+    },
+    {
+      "id": "TAXDOC.US.INCOME.RETURN",
+      "title": "**Modelo 200** (corporate tax) + **202** (payments on account)",
+      "kind": "tax_form",
+      "layer": "TAX-ES",
+      "jurisdiction": "ES",
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "Spanish form: **Modelo 200** (corporate tax) + **202** (payments on account)"
+    },
+    {
+      "id": "TAXDOC.CBCR.FILING",
+      "title": "Modelo 231 (CbCR) / 232 (related parties)",
+      "kind": "tax_form",
+      "layer": "TAX-ES",
+      "jurisdiction": "EU·ES",
+      "tags": [
+        "EU·ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "Spanish form: Modelo 231 (CbCR) / 232 (related parties)"
+    },
+    {
+      "id": "TAXDOC.AUDIT.FILE",
+      "title": "SAF-T not adopted in Spain; the SII books + **legalización** play that role",
+      "kind": "tax_form",
+      "layer": "TAX-ES",
+      "jurisdiction": "ES",
+      "tags": [
+        "ES"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "Spanish form: SAF-T not adopted in Spain; the SII books + **legalización** play that role"
+    }
+  ]
+}

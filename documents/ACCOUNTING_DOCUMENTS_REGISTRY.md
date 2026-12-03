@@ -6,6 +6,9 @@
 DAC, CSRD) · international (IFRS/IAS, OECD, ISO, EN 16931)
 **Purpose:** authoritative list of every document the books must be able to produce or
 receive, with the field-level data each one must carry, each field tied to a source.
+**Jurisdiction variants:** US / EU / Spain are annotated in Part 11; **Iran** is a
+**locked, separate namespace** — `documents/iran/` (read `documents/iran/README.md` first); it does
+not modify anything in this file. A Farsi / RTL / Jalali version is planned for later.
 
 **Implementation status.** Coverage is a query, not a reading exercise:
 `GET /api/ingest/registry/coverage` (or the `get_accounting_registry` tool) reports
@@ -131,6 +134,7 @@ record is a defect, not a workaround.
 | BE-12 | Revenue contract register + contract asset/liability roll-forward | 2/3 | **IFRS 15.113–118; ASC 606-10-50** | contract + 6–10 y |
 | BE-13 | Lease register | 2/3 | **IFRS 16.51–60; ASC 842-20-50** | lease + 6–10 y |
 | BE-14 | FX revaluation register | 2/3 | IAS 21.23–30, 39; ASC 830 | 6–10 y |
+| GL-16 | **FX boundary register** (recognition / settlement / closing / presentation / tax, per rate type and source) | 3 | **FX-1** in `FX_TRANSLATION_RULES.md`; IAS 21.21–23, 38–43; PGC NRV 11ª; ASC 830-20/30; IRC §985–§988 | 6–10 y |
 | BE-15 | Tax register (current + deferred tax computation) | 2/3 | IAS 12.80–81; ASC 740-10-50 | 6–10 y |
 | GL-01 | General ledger + chart of accounts | 3 | 2013/34 Art 6; ASC 210 | 6–10 y |
 | GL-02 | Trial balance | 3 | Double entry | 6–10 y |
@@ -1536,3 +1540,77 @@ to list four families — the docs are the contract other agents read.
 
 *Part 10 added 2026-11-27. Owner: `cons_acc`. TAX-1…TAX-5 are hard constraints — a change
 to any of them is a chart-of-accounts decision, not an engineering one.*
+
+---
+
+# PART 11 — Jurisdiction annotation: US / EU / Spain (added 2026-11-27)
+
+Parts 1–10 were written as **US ** and **EU ** only. That is accurate for the standards but it
+hides a third layer: in Spain the operative text is Spanish law, and a few documents exist **only**
+in Spain. This part annotates the whole registry and fills the gap. Companion:
+`documents/AUDIT_FORMS_REGISTRY.md` (v1.1, which carries the same annotation for audit forms).
+
+## 11.1 The three regimes, in one line each
+
+* **US** — does *not* prescribe a chart of accounts, a voucher format or bookkeeping form. It
+  prescribes *presentation* (ASC / Reg S-X), *records* (IRC §6001) and *information returns*
+  (1099/W-2/1120). Jurisdiction tag: `US`.
+* **EU** — prescribes the **invoice** (Art 226) and the **annual accounts** (2013/34/EU
+  Annexes III–VI). It does **not** prescribe bookkeeping form, retention length, VAT-return
+  boxes or the audit file. Jurisdiction tag: `EU`; member state transposition: `EU·ES`.
+* **Spain** — applies the EU rules through **PGC** (Plan General de Contabilidad), **LAC**
+  (Ley 22/2015) and the **AEAT** forms. Spain *adds* documents the EU does not require.
+  Jurisdiction tag: `ES`.
+
+## 11.2 Annotation of each part
+
+| Part / family | Jurisdiction | Why |
+|---|---|---|
+| §2 `SD-01…SD-30` source documents | `SD-22/23/24/25/26/28` = `EU` (Art 226/226b/218) · `SD-27/29` = `INTL·US` · `SD-11/12` = `EU` (UCC) | only the invoice is harmonised; the rest are commercial practice |
+| §3.5/3.13–3.15 registers (VAT, FX, revenue, leases) | `INTL·EU·US` | accounting standards, no filing form |
+| §4.1 IFRS statements | `EU` (Reg. 1606/2002 for listed groups) · `INTL` elsewhere | IFRS is not US GAAP |
+| §4.2 EU annual accounts + management report | `EU·ES` | 2013/34/EU transposed by the **PGC** and the **Código de Comercio** |
+| §4.3 US statements (ASC + Reg S-X) | `US` | SEC/GAAP only |
+| §5.1 EU tax filings (VAT return, ESL, Intrastat, OSS, CbCR, DAC6/7/8, GIR, SAF-T) | `EU` (ESL/Intrastat/OSS) · `EU·ES` (national returns) | content is EU, the **form** is national |
+| §5.2 US tax forms (W-9/1099/941/1120/5472/FBAR) | `US` | federal only |
+| `TAXDOC.*` family (Part 10) | `EU`/`US` as marked per type; Spanish versions of each are the AEAT models (§11.3) | the family models *declarations*, not jurisdictions |
+| Spain accounting layer | `ES` | §11.3 |
+
+## 11.3 Spain — the missing documents and forms
+
+| ID | Document / form | Jurisdiction | Note |
+|---|---|---|---|
+| ES-ACC-01 | **Cuentas anuales** per PGC (balance, P&L, ECPN, EFE, memoria) | `ES` | RD 1514/2007 (PGC); RD 1515/2007 (PGC Pymes); the four statements map onto 2013/34 Annexes III–VI |
+| ES-ACC-02 | **Cuentas anuales consolidadas** (NOFCAC) | `ES` | RD 1159/2010 |
+| ES-ACC-03 | **Formulación de cuentas** by the board + **informe de gestión** | `ES` | TRLSC; the audit report must opine on consistency (LAC art 5.1.f) |
+| ES-ACC-04 | **EINF** — estado de información no financiera | `EU·ES` | Ley 11/2018 → being replaced by the CSRD/ESRS statement |
+| ES-ACC-05 | **IAGC / IAR** — corporate-governance and directors' remuneration reports | `ES` | CNMV for listed companies |
+| ES-ACC-06 | **Legalización de libros** (diario, inventarios y cuentas anuales, actas, registro de socios) | `ES` | presented to the Registro Mercantil; no US/EU equivalent |
+| ES-ACC-07 | **Depósito de cuentas** at the Registro Mercantil | `ES` | the "publication" act that Art 30 of 2013/34/EU requires in Spain |
+| ES-ACC-08 | **Libro de facturas** / billing records under **Verifactu** (RD 1007/2023) and **TicketBAI** | `ES` | software-level record, no US/EU equivalent |
+| ES-ACC-09 | **Factura / Facturae (FACe)** | `EU·ES` | e-invoice for the public sector; **Ley 18/2022 (Crea y Crece)** B2B mandate pending |
+| ES-ACC-10 | **SII** — Suministro Inmediato de Información | `EU·ES` | real-time ledger reporting of sales/purchase books (VAT) |
+
+### Spanish tax models (the `TAXDOC` types, in their Spanish form)
+
+| `TAXDOC` type | Spain | Jurisdiction |
+|---|---|---|
+| `TAXDOC.VAT.RETURN` | **Modelo 303** (periodic) + **390** (annual summary) | `EU·ES` |
+| `TAXDOC.VAT.ESL` | **Modelo 349** (recapitulativa intracomunitaria / VIES) | `EU·ES` |
+| `TAXDOC.INTRASTAT` | Intrastat via **Aduanas** (separate from 349) | `EU·ES` |
+| `TAXDOC.VAT.OSS` | OSS/IOSS via the Spanish OSS portal | `EU·ES` |
+| `TAXDOC.WHT.DECLARATION` | **111/190** (employment, professional), **115/180** (rents), **123/193**, **216/296** (non-residents) | `EU·ES` |
+| `TAXDOC.US.INCOME.RETURN` | **Modelo 200** (corporate tax) + **202** (payments on account) | `ES` |
+| `TAXDOC.CBCR.FILING` | Modelo 231 (CbCR) / 232 (related parties) | `EU·ES` |
+| `TAXDOC.AUDIT.FILE` | SAF-T not adopted in Spain; the SII books + **legalización** play that role | `ES` |
+
+## 11.4 What this means before coding
+
+1. **Do not add a `jurisdiction` column with two values.** There are three: `US`, `EU`, `ES` —
+   plus `EU·ES` for "EU rule, Spanish instrument". A VAT return is `EU·ES`; a 1099 is `US`; a
+   legalización de libros is `ES`.
+2. **`ES` is not a subset of `EU`.** Five documents (DA 11ª statement, legalización, depósito,
+   Verifactu/TicketBAI, SII) have no EU or US equivalent and will be missed by any EU-only model.
+3. **The invoice is the only `EU` document with field-level law.** Everything Spanish below the
+   invoice is form-level (AEAT models), and the forms change by *orden* — version them by
+   exercise, not by release.

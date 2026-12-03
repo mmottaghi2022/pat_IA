@@ -352,6 +352,14 @@
     "retention": "6–10 y"
   },
   {
+    "id": "GL-16",
+    "name": "**FX boundary register** (recognition / settlement / closing / presentation / tax, per rate type and source)",
+    "layer_raw": "3",
+    "layer_primary": 3,
+    "obligation": "**FX-1** in `FX_TRANSLATION_RULES.md`; IAS 21.21–23, 38–43; PGC NRV 11ª; ASC 830-20/30; IRC §985–§988",
+    "retention": "6–10 y"
+  },
+  {
     "id": "BE-15",
     "name": "Tax register (current + deferred tax computation)",
     "layer_raw": "2/3",
