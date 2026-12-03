@@ -181,7 +181,7 @@ test("a foreign-currency receipt needs the rate at the receipt date", () => {
 
   const withRate = assemble.assembleBatch(GRN.documentId, {
     docNumber: "GRN-2026-0088-1",
-    overrides: { fx_rate: "1.0850", fx_rate_date: "2026-11-25" },
+    overrides: { fx_rate: "1.0850", fx_rate_date: "2026-11-25", fx_rate_type: "spot", fx_rate_source: "ecb", fx_pair: "EUR/USD" },
   });
   assert.equal(withRate.items[0].postable, true, JSON.stringify(withRate.items[0].verdict.failures));
 });
@@ -194,7 +194,7 @@ test("the tool records one proposal per movement", async () => {
     action_type: "record_goods_receipt",
     xdoc_type: "WRDOC.GRN",
     doc_number: "GRN-2026-0088-1",
-    overrides: { fx_rate: "1.0850", fx_rate_date: "2026-11-25" },
+    overrides: { fx_rate: "1.0850", fx_rate_date: "2026-11-25", fx_rate_type: "spot", fx_rate_source: "ecb", fx_pair: "EUR/USD" },
     rationale: "goods received against PO-2026-0151",
   });
 

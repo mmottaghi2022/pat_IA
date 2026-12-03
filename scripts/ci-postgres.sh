@@ -60,6 +60,11 @@ TABLES=$("${PSQL[@]}" -d core -tAc "SELECT count(*) FROM pg_tables WHERE scheman
 echo "  ✓ $TABLES tables"
 
 say "3/5  seed.sql"
+if [ "${PAT_FX_SPLIT_ACCOUNTS:-0}" = "1" ]; then
+  # WP5 chart proposal: applied only when the operator has approved it.
+  "${PSQL[@]}" -d core -f "$ROOT/seed_fx_split.sql" || { echo "✗ seed_fx_split.sql failed" >&2; exit 1; }
+  say "     ✓ FX split accounts seeded (PAT_FX_SPLIT_ACCOUNTS=1)"
+fi
 if ! "${PSQL[@]}" -d core -f "$ROOT/seed.sql"; then
   echo "✗ seed.sql failed (this is Debug_1 K5)" >&2
   exit 1
@@ -151,6 +156,8 @@ if [ "$CONTRACT" -eq 1 ]; then
   PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/core" node --test "$ROOT/tests/pg-posting-core.test.js" || true
   # The switch's own tests: routing, no fallback, no retry (Debug_1 D-CORE-1d).
   PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/core" node --test "$ROOT/tests/ledger-core.test.js" || true
+  # The FX boundary model: T1-T8 plus the rate-store rules (documents/PROMPT_FX_IMPLEMENTATION.md).
+  PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/core" node --test "$ROOT/tests/fx-boundary.test.js" || true
   echo
   echo "  ↑ a failure here is a posting-core defect. 'todo' entries are known gaps (H11, H12, H13, H7)."
 fi

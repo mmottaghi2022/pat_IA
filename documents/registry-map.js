@@ -81,13 +81,12 @@ const M = {
   "GL-11": ["covered", ["ADOC.PROVISION"], ""],
   "GL-12": ["covered", ["GL-12"], "Worksheet arithmetic is a document: members less eliminations equals consolidated, NCI derived from ownership, every exclusion carrying its reason (IFRS 10.B86)."],
   "GL-13": ["covered", ["XDOC.PERIOD.CLOSE"], ""],
-  // GL-16 arrived with the FX rules paper (documents/FX_TRANSLATION_RULES.md, FX-1). The
-  // closing revaluation is a document (ADOC.FX.REVAL); the *register* — one row per conversion
-  // boundary (recognition / settlement / closing / presentation / tax) carrying its own rate,
-  // rate date, rate source and posted result — is not a type yet. Named as partial rather than
-  // covered, because the paper's own rule is that conversion happens at a boundary and the
-  // result is posted as an event: a revaluation document alone cannot evidence that.
-  "GL-16": ["partial", ["ADOC.FX.REVAL"], "Closing revaluation is a document; the per-boundary FX register (rate + rate date + rate source + posted result per recognition/settlement/closing/presentation/tax event) is not modelled."],
+  // GL-16 (the FX boundary register) closed by the boundary model: every ledger line records
+  // which boundary converted it (fx_boundary), at which rate and rate type, from which source and
+  // for which pair, and ledger.fx_rates is the append-only store behind it. The register is the
+  // set of lines with fx_boundary set — queryable per boundary, per rate type and per source, and
+  // reproducible because the rate is stored next to the amount rather than re-fetched.
+  "GL-16": ["covered", ["ADOC.FX.REVAL"], "Boundary register: recognition / settlement / closing / translation / tax on the line (fx_boundary + fx_rate + fx_rate_type + fx_rate_source + fx_pair), backed by the append-only ledger.fx_rates."],
 
   // --- Layer 4: financial statements (M5) --------------------------------
   "FS-01": ["covered", ["FS-01"], ""],

@@ -142,7 +142,7 @@ test("once the posting supplies a number and a rate, the entry balances", () => 
   // The two things assembly refuses to invent: the document number (a sequence
   // allocation) and the FX rate (treasury's rate at the tax point).
   const a = assemble.assemble(SINV.documentId, {
-    overrides: { doc_number: "AP-INV-2026-0101", fx_rate: "1.0850", fx_rate_date: "2026-11-26" },
+    overrides: { doc_number: "AP-INV-2026-0101", fx_rate: "1.0850", fx_rate_date: "2026-11-26", fx_rate_type: "spot", fx_rate_source: "ecb", fx_pair: "EUR/USD" },
   });
 
   assert.equal(a.ok, true, JSON.stringify(a.blockers));
@@ -310,7 +310,7 @@ test("the tool assembles and refuses a hand-written payload it cannot support", 
     action_type: "record_invoice",
     xdoc_type: "ADOC.PUR.INVOICE",
     doc_number: "AP-INV-2026-0101",
-    overrides: { fx_rate: "1.0850", fx_rate_date: "2026-11-26" },
+    overrides: { fx_rate: "1.0850", fx_rate_date: "2026-11-26", fx_rate_type: "spot", fx_rate_source: "ecb", fx_pair: "EUR/USD" },
   });
   assert.equal(ok.success, true, JSON.stringify(ok));
   assert.equal(ok.payload.net_amount, "232200.00");

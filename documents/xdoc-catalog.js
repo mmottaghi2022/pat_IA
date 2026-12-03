@@ -59,6 +59,18 @@ const ACCOUNT_CODES = {
   "6000": "Warehouse Labor & Overhead",
   "6100": "Depreciation Expense",
   "7100": "Net Monetary Gain/Loss",
+  // WP5 chart proposal. Present only when the operator has enabled PAT_FX_SPLIT_ACCOUNTS=1, which
+  // is also when seed_fx_split.sql is applied — an account code in the catalog that no row in
+  // seed.sql backs is exactly what tests/xdocs.test.js:59 refuses.
+  ...(process.env.PAT_FX_SPLIT_ACCOUNTS === "1"
+    ? {
+        "3950": "Foreign Currency Translation Reserve",
+        "7110": "FX Gain — Realised",
+        "7120": "FX Loss — Realised",
+        "7130": "FX Gain — Unrealised",
+        "7140": "FX Loss — Unrealised",
+      }
+    : {}),
   "2400": "VAT Payable / (Receivable)",
   "3000": "Retained Earnings",
   "3900": "FX Translation Reserve",
@@ -103,10 +115,22 @@ const COMMON = [
   { field: "doc_number", data_type: "string", required: 0, notes: "Sequential unique number from the type's numbering scheme, allocated by the house secretary", standard_ref: "VAT Dir. Art 226(2); 2013/34 Art 6" },
   { field: "fx_rate", data_type: "decimal", required: 0, notes: "Rate to the functional currency; mandatory when currency differs", standard_ref: "IAS 21.21" },
   { field: "fx_rate_date", data_type: "date", required: 0, notes: "Date the rate was taken (spot, or an average for a period)", standard_ref: "IAS 21.22-23" },
+  // FX-3: a rate without a type is an unlabelled conversion, and a pair that is not
+  // transaction/functional is how triangulation hides. Both are optional in the envelope and
+  // required by the validator whenever fx_rate is present.
+  { field: "fx_rate_type", data_type: "enum", required: 0, enum_values: ["spot", "closing", "average"], notes: "Which rate this is: transaction spot, period-average, or closing", standard_ref: "IAS 21.21-23; PGC NRV 11ª §1" },
+  { field: "fx_rate_source", data_type: "enum", required: 0, enum_values: ["ecb", "cbi", "bank", "contract", "manual"], notes: "Where the rate came from. A rate with no source cannot be audited", standard_ref: "IAS 21 (source is a disclosed policy)" },
+  { field: "fx_pair", data_type: "string", required: 0, notes: "Transaction/functional, e.g. USD/EUR. Base is always the document currency (FX-1)", standard_ref: "documents/FX_TRANSLATION_RULES.md §9.2" },
   { field: "document_hash", data_type: "string", required: 0, notes: "SHA-256 of the canonical payload, set at emission — makes the document layer tamper-evident", standard_ref: "Project rule 3 (immutability)" },
   { field: "reverses_id", data_type: "string", required: 0, notes: "The Xdoc this one reverses; a reversal is always a new document", standard_ref: "Project rule 2 (append-only)" },
   { field: "approved_by", data_type: "string", required: 0, notes: "Who approved; required before status = posted", standard_ref: "HIL gate; signature identity" },
 ];
+
+const dedupeFields = (fields) => {
+  const byName = new Map();
+  for (const field of fields) byName.set(field.field, { ...(byName.get(field.field) || {}), ...field });
+  return [...byName.values()];
+};
 
 const TYPE = (t) => ({
   catalog_version: CATALOG_VERSION,
@@ -118,7 +142,10 @@ const TYPE = (t) => ({
   // NOTE: fields/legs are composed AFTER the spread. When they were composed
   // before it, `...t` overwrote them and the whole COMMON envelope was silently
   // dropped for every type that declared its own fields — which was all of them.
-  fields: [...COMMON, ...(t.fields || [])],
+  // A type may override a COMMON field (ADOC.FX.REVAL forces fx_rate_type = "closing" and makes
+  // it required). xdoc_fields is keyed by (type_code, field), so a duplicate would be a seeding
+  // error rather than an override — dedupe here, keeping the type's own definition.
+  fields: dedupeFields([...COMMON, ...(t.fields || [])]),
   legs: t.legs || [],
 });
 
@@ -1482,13 +1509,17 @@ const CATALOG = [
     approval_gate: "accounting",
     standard_ref: "IAS 21.23-30, 39; ASC 830",
     fields: [
-      { field: "monetary_account_code", data_type: "enum", required: 1, enum_values: ["1002", "1004", "1100", "2000"], notes: "Which monetary item is being revalued" },
+      { field: "monetary_account_code", data_type: "enum", required: 1, enum_values: ["1002", "1004", "1100", "2000"], notes: "Which monetary item is being revalued. Non-monetary accounts (inventory, PP&E) are refused: FX-6" },
       { field: "foreign_currency", data_type: "currency", required: 1, notes: "Currency of the monetary item" },
       { field: "foreign_amount", data_type: "decimal", required: 1 },
       { field: "closing_rate", data_type: "decimal", required: 1, notes: "Closing rate applied at the reporting date", standard_ref: "IAS 21.23" },
       { field: "carrying_amount", data_type: "decimal", required: 1, notes: "Functional-currency carrying amount before revaluation" },
       { field: "revalued_amount", data_type: "decimal", required: 1 },
       { field: "direction", data_type: "enum", required: 1, enum_values: ["gain", "loss"] },
+      // A revaluation at closing is by definition an unrealised difference, so the rate type is
+      // fixed and the realised flag is forced to 0 rather than left to the caller.
+      { field: "fx_rate_type", data_type: "enum", required: 1, enum_values: ["closing"], notes: "A closing revaluation is measured at the closing rate and nothing else", standard_ref: "IAS 21.23(a)" },
+      { field: "fx_realised", data_type: "integer", required: 1, notes: "Forced to 0: a period-end revaluation is unrealised by construction", standard_ref: "IAS 21.23; PGC NRV 11ª §1.2.1" },
       { field: "gain_loss", data_type: "decimal", required: 1, notes: "Absolute difference between carrying and revalued amount" },
     ],
     legs: [
@@ -1496,6 +1527,9 @@ const CATALOG = [
       { leg_no: 1, side: "debit", account_code: "1004", amount_expr: "gain_loss", condition: "direction=gain&monetary_account_code=1004" },
       { leg_no: 1, side: "debit", account_code: "1100", amount_expr: "gain_loss", condition: "direction=gain&monetary_account_code=1100" },
       { leg_no: 1, side: "debit", account_code: "2000", amount_expr: "gain_loss", condition: "direction=loss&monetary_account_code=2000" },
+      // TODO(cons_acc): split realised / unrealised once the chart change (3950 / 7110-7140) is
+      // approved — WP5. Until then 7100 absorbs all four differences, which is the defect the FX
+      // rules paper names. Do not change this line without the human decision.
       { leg_no: 2, side: "credit", account_code: "7100", amount_expr: "gain_loss", condition: "direction=gain" },
       { leg_no: 2, side: "credit", account_code: "1002", amount_expr: "gain_loss", condition: "direction=loss&monetary_account_code=1002" },
       { leg_no: 2, side: "credit", account_code: "1004", amount_expr: "gain_loss", condition: "direction=loss&monetary_account_code=1004" },

@@ -50,6 +50,14 @@ function buildConfig(env = process.env) {
     // TAXDOC_FX: tax declarations must be stated in the entity's functional
     // currency (IAS 21.8). Configurable per deployment.
     functionalCurrency: (env.PAT_FUNCTIONAL_CURRENCY || "USD").toUpperCase(),
+    // FX boundary model (documents/FX_TRANSLATION_RULES.md §9). The presentation currency is the
+    // currency statements are translated into; when it differs from the functional currency the
+    // difference is a translation reserve in equity (IAS 21.38-43), not profit. Defaults to the
+    // functional currency, which makes presentation a no-op until someone sets it.
+    presentationCurrency: (env.PAT_PRESENTATION_CURRENCY || env.PAT_FUNCTIONAL_CURRENCY || "USD").toUpperCase(),
+    // How stale a rate may be before lookup refuses it. Three days by default: a rate from last
+    // quarter is not a spot rate, it is an assumption, and an assumption in the ledger is a defect.
+    fxRateMaxAgeDays: int(env.PAT_FX_MAX_AGE_DAYS, 3),
     allowRemote: env.PAT_ALLOW_REMOTE === "1",
   };
 }

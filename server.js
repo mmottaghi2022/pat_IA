@@ -1080,6 +1080,39 @@ app.get("/api/ledger/verify-chain", async (_req, res) => {
   }
 });
 
+// --- FX rates: read-only (WP6) --------------------------------------------
+// Reports show the rate and its date next to a functional amount, and a 2026 statement must
+// reproduce the 2026 rate — so the store is readable and has no write endpoint: rates arrive
+// through an operator script or an import job this build does not provide.
+app.get("/api/fx/rates", async (req, res) => {
+  if (!pool) return res.status(503).json({ error: "the rate store is in PostgreSQL, which is not configured", code: "FX_STORE_UNAVAILABLE" });
+  const { base, quote, rate_type: rateType, on, limit } = req.query || {};
+  const conditions = [];
+  const params = [];
+  const bind = (value) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+  if (base) conditions.push(`base = ${bind(String(base).toUpperCase())}`);
+  if (quote) conditions.push(`quote = ${bind(String(quote).toUpperCase())}`);
+  if (rateType) conditions.push(`rate_type = ${bind(String(rateType))}`);
+  if (on) conditions.push(`rate_date <= ${bind(String(on))}::date`);
+  const cap = Math.max(1, Math.min(500, Number(limit) || 100));
+  try {
+    const { rows } = await pool.query(
+      `SELECT rate_id, base, quote, rate::text AS rate, rate_date, rate_type, source, rate_basis, published_at, fetched_at, created_by
+         FROM ledger.fx_rates
+        ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
+        ORDER BY rate_date DESC, fetched_at DESC
+        LIMIT ${cap}`,
+      params
+    );
+    res.json({ success: true, count: rows.length, rates: rows });
+  } catch (err) {
+    res.status(503).json({ error: `the rate store could not be read: ${err.message}`, code: "FX_STORE_UNAVAILABLE" });
+  }
+});
+
 app.get("/api/ledger/trial-balance", async (_req, res) => {
   const r = await pool.query(`SELECT * FROM ledger.trial_balance`);
   res.json(r.rows);

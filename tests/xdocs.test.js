@@ -559,8 +559,30 @@ test("a foreign-currency document without a rate and rate date is unverifiable",
   const codes = r.failures.filter((f) => f.code === "FX_RATE_MISSING").map((f) => f.field).sort();
   assert.deepEqual(codes, ["fx_rate", "fx_rate_date"]);
 
-  const withRate = xdocs.validate("ADOC.PUR.INVOICE", { ...invoicePayload, currency: "EUR", fx_rate: "1.0850", fx_rate_date: "2026-03-04" });
-  assert.equal(withRate.ok, true, JSON.stringify(withRate.failures));
+  // A rate alone is no longer enough: FX-3 requires the type and the source, and FX-1 requires
+  // the pair to name the document's currency against the functional one.
+  const unlabelled = xdocs.validate("ADOC.PUR.INVOICE", { ...invoicePayload, currency: "EUR", fx_rate: "1.0850", fx_rate_date: "2026-03-04" });
+  assert.equal(unlabelled.ok, false);
+  assert.deepEqual(
+    unlabelled.failures.map((f) => f.code).sort(),
+    ["FX_RATE_SOURCE_MISSING", "FX_RATE_TYPE_MISSING"],
+    JSON.stringify(unlabelled.failures)
+  );
+
+  const labelled = xdocs.validate("ADOC.PUR.INVOICE", {
+    ...invoicePayload, currency: "EUR", fx_rate: "1.0850", fx_rate_date: "2026-03-04",
+    fx_rate_type: "spot", fx_rate_source: "ecb", fx_pair: "EUR/USD",
+  });
+  assert.equal(labelled.ok, true, JSON.stringify(labelled.failures));
+});
+
+test("a pair that names a third currency is triangulation, and is refused", () => {
+  const r = xdocs.validate("ADOC.PUR.INVOICE", {
+    ...invoicePayload, currency: "EUR", fx_rate: "1.0850", fx_rate_date: "2026-03-04",
+    fx_rate_type: "spot", fx_rate_source: "manual", fx_pair: "USD/IRR",
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.failures.some((f) => f.code === "FX_TRIANGULATION"), JSON.stringify(r.failures));
 });
 
 test("the tax point must fall inside the posting period", () => {
@@ -683,6 +705,8 @@ const M3_CASES = {
     ...ENV, tax_point_date: undefined, monetary_account_code: "1004", foreign_currency: "EUR",
     foreign_amount: "25000.00", closing_rate: "1.1500", carrying_amount: "27500.00",
     revalued_amount: "28750.00", direction: "gain", gain_loss: "1250.00",
+    // A closing revaluation is measured at the closing rate and is unrealised by construction.
+    fx_rate_type: "closing", fx_realised: 0,
   },
 };
 

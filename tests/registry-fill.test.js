@@ -190,8 +190,13 @@ const selfBilled = {
   // (straight to inventory). Without this flag the entry would have no debit leg
   // and the balance check would refuse it — which is the behaviour asserted below.
   no_grn_reference: true,
+  // An EUR document in a USD book: the rate is now labelled (type + source + pair), because
+  // FX-3 makes an unlabelled conversion a refusal rather than a note.
   fx_rate: "1.0850",
   fx_rate_date: "2026-03-31",
+  fx_rate_type: "spot",
+  fx_rate_source: "ecb",
+  fx_pair: "EUR/USD",
 };
 
 test("SD-24 self-billing: the authority must exist before the invoice", () => {
@@ -230,6 +235,9 @@ test("SD-25 summary invoice: it must enumerate what it summarises", () => {
     ],
     fx_rate: "1.0850",
     fx_rate_date: "2026-03-31",
+    fx_rate_type: "spot",
+    fx_rate_source: "ecb",
+    fx_pair: "EUR/USD",
   };
   clean("ADOC.SAL.SUMMARY_INVOICE", base);
   has("ADOC.SAL.SUMMARY_INVOICE", { ...base, supply_count: 3 }, "SUMMARY_SUPPLY_COUNT_MISMATCH");
@@ -254,6 +262,9 @@ test("SD-26 simplified invoice: the threshold is enforced, not assumed", () => {
     simplified_threshold: "400.00",
     fx_rate: "1.0850",
     fx_rate_date: "2026-03-31",
+    fx_rate_type: "spot",
+    fx_rate_source: "ecb",
+    fx_pair: "EUR/USD",
   };
   clean("ADOC.SAL.SIMPLIFIED", base);
   has("ADOC.SAL.SIMPLIFIED", { ...base, gross_amount: "400.01" }, "SIMPLIFIED_THRESHOLD_EXCEEDED");

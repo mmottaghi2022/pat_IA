@@ -73,7 +73,7 @@ const legsOf = (item) => (item.verdict.legs || []).map((l) => `${l.side} ${l.acc
 // --- the direction of each movement ----------------------------------------
 test("a material issue takes stock out of inventory into WIP", () => {
   const { documentId } = persist("material-issue.txt");
-  const batch = assemble.assembleBatch(documentId, { docNumber: "MIN-2026-0311", overrides: { fx_rate: "1.00", fx_rate_date: "2026-11-27" } });
+  const batch = assemble.assembleBatch(documentId, { docNumber: "MIN-2026-0311", overrides: { fx_rate: "1.00", fx_rate_date: "2026-11-27", fx_rate_type: "spot", fx_rate_source: "contract" } });
 
   assert.equal(batch.count, 2, "two lines issued");
   const [scooter, charger] = batch.items;
@@ -85,7 +85,7 @@ test("a material issue takes stock out of inventory into WIP", () => {
 
 test("a shipment takes finished goods to cost of sales", () => {
   const { documentId } = persist("shipping-note.txt");
-  const [item] = assemble.assembleBatch(documentId, { docNumber: "DSP-2026-0031", overrides: { fx_rate: "1.00", fx_rate_date: "2026-11-28" } }).items;
+  const [item] = assemble.assembleBatch(documentId, { docNumber: "DSP-2026-0031", overrides: { fx_rate: "1.00", fx_rate_date: "2026-11-28", fx_rate_type: "spot", fx_rate_source: "contract" } }).items;
 
   assert.equal(item.ok, true, JSON.stringify(item.blockers));
   assert.deepEqual(legsOf(item), ["debit 5000 27500.00", "credit 1220 27500.00"]);
@@ -123,7 +123,7 @@ test("a transfer with no destination is refused, not booked into the same bin", 
 // --- the adjustment, where the sign is the entry ---------------------------
 test("a shrinkage books Dr 5100 / Cr 1200 at the absolute value", () => {
   const { documentId } = persist("stock-adjustment.txt");
-  const [item] = assemble.assembleBatch(documentId, { docNumber: "ADJ-2026-0077", overrides: { fx_rate: "1.00", fx_rate_date: "2026-11-28" } }).items;
+  const [item] = assemble.assembleBatch(documentId, { docNumber: "ADJ-2026-0077", overrides: { fx_rate: "1.00", fx_rate_date: "2026-11-28", fx_rate_type: "spot", fx_rate_source: "contract" } }).items;
 
   assert.equal(item.ok, true, JSON.stringify(item.blockers));
   assert.equal(item.payload.quantity_delta, "-3", "the signed delta is kept as evidence");
@@ -141,7 +141,7 @@ test("an overage books the opposite entry — the bug this replaces", () => {
       e.line_items[0].quantity = "3";
     },
   });
-  const [item] = assemble.assembleBatch(documentId, { docNumber: "ADJ-2026-0078", overrides: { fx_rate: "1.00", fx_rate_date: "2026-11-28" } }).items;
+  const [item] = assemble.assembleBatch(documentId, { docNumber: "ADJ-2026-0078", overrides: { fx_rate: "1.00", fx_rate_date: "2026-11-28", fx_rate_type: "spot", fx_rate_source: "contract" } }).items;
 
   assert.equal(item.ok, true, JSON.stringify(item.blockers));
   assert.equal(item.payload.extended_cost, "183.00");

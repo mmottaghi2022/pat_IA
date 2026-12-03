@@ -25,6 +25,7 @@
 
 const { pg } = require("../documents/config");
 const amount = require("./amount");
+const fx = require("./fx");
 
 async function postJournalEntry(client, { eventType, sourceRef, description, createdBy, confidence, entries, status = "posted" }) {
   // Balance is checked in exact minor units. `s + (e.debit || 0)` summed floats and
@@ -53,10 +54,29 @@ async function postJournalEntry(client, { eventType, sourceRef, description, cre
   for (const line of entries) {
     const acctRes = await client.query(`SELECT account_id FROM ledger.accounts WHERE code = $1`, [line.account_code]);
     if (!acctRes.rows[0]) throw new Error(`Unknown account code ${line.account_code}`);
+    // The FX measurement columns are written as NULL for a caller that does not set them, so
+    // every existing path is unaffected (WP2). Only `postBoundary` fills them.
     await client.query(
-      `INSERT INTO ledger.entries (event_id, account_id, debit_amount, credit_amount, currency, tags)
-       VALUES ($1,$2,$3,$4,$5,$6)`,
-      [eventId, acctRes.rows[0].account_id, line.debit || 0, line.credit || 0, line.currency || "USD", line.tags || {}]
+      `INSERT INTO ledger.entries
+         (event_id, account_id, debit_amount, credit_amount, currency, tags,
+          amount_func, fx_rate, fx_rate_date, fx_rate_type, fx_rate_source, fx_boundary, fx_realised, fx_pair)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [
+        eventId,
+        acctRes.rows[0].account_id,
+        line.debit || 0,
+        line.credit || 0,
+        line.currency || "USD",
+        line.tags || {},
+        line.amount_func ?? null,
+        line.fx_rate ?? null,
+        line.fx_rate_date ?? null,
+        line.fx_rate_type ?? null,
+        line.fx_rate_source ?? null,
+        line.fx_boundary ?? null,
+        line.fx_realised ?? null,
+        line.fx_pair ?? null,
+      ]
     );
   }
   return eventId;
@@ -271,6 +291,178 @@ async function handleDocument(client, op) {
     });
   }
   return { operationId };
+}
+
+
+// ============================================================================
+// postBoundary — the only way a functional amount is produced.
+//
+// FX-2 (conversion only at a boundary) is enforced by structure, not by discipline: this is the
+// only function that computes `amount_func`, and it refuses the three ways a caller can go wrong.
+//
+//   · a boundary that is not one of the five                       → FX_BOUNDARY_INVALID
+//   · a pair that is not <line currency>/<functional>              → FX_TRIANGULATION (FX-1)
+//   · a functional-currency line carrying a rate or a conversion   → FX_FUNCTIONAL_CONVERSION
+//   · no rate on or before the date inside the policy window       → FX_RATE_NOT_AVAILABLE / TOO_STALE
+//
+// Non-monetary accounts are refused at the closing boundary (FX-6): inventory and PP&E are
+// measured once at recognition and never retranslated, so a closing revaluation against 1200 is a
+// defect rather than a rounding.
+const NON_MONETARY_ACCOUNTS = new Set(["1200", "1210", "1220", "1500", "1510", "1520", "1600", "1700", "1800"]);
+
+async function postBoundary(options) {
+  // A boundary writes an event AND its lines; the database refuses an event with no entries, so
+  // the two must commit together. A caller that hands a pool gets a transaction; a caller that
+  // hands a client is already inside one and keeps control of it.
+  const target = options.client;
+  if (target && typeof target.connect === "function") {
+    const conn = await target.connect();
+    try {
+      await conn.query("BEGIN");
+      const result = await postBoundaryInner({ ...options, client: conn });
+      await conn.query("COMMIT");
+      return result;
+    } catch (err) {
+      await conn.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+  if (!target) return withTransaction((conn) => postBoundaryInner({ ...options, client: conn }));
+  return postBoundaryInner(options);
+}
+
+async function postBoundaryInner({
+  boundary,
+  rateType = "spot",
+  rateDate,
+  source = "manual",
+  pair = null,
+  functionalCurrency,
+  eventType,
+  sourceRef = null,
+  description = null,
+  createdBy,
+  confidence = null,
+  entries,
+  status = "posted",
+  realised = null,
+  client,
+}) {
+  if (!fx.BOUNDARY.has(boundary)) {
+    throw new fx.FxError(`${boundary} is not a boundary (recognition, settlement, closing, translation, tax)`, {
+      code: "FX_BOUNDARY_INVALID",
+    });
+  }
+  if (!functionalCurrency) {
+    throw new fx.FxError("a boundary needs the functional currency: it is the other side of every pair", {
+      code: "FX_FUNCTIONAL_CURRENCY_REQUIRED",
+    });
+  }
+  const functional = String(functionalCurrency).toUpperCase();
+
+  // Realised/unrealised is a property of the boundary, not a caller preference: a settlement
+  // realises, a closing or translation does not, and recognition/tax are not realisation
+  // questions at all (null, not false — "not applicable" and "unrealised" are different facts).
+  const realisedFlag =
+    realised ?? (boundary === "settlement" ? true : boundary === "closing" || boundary === "translation" ? false : null);
+
+  // FX-1 first: the pair is checked before any rate is read, so a triangulated request cannot even
+  // reach the rate store.
+  for (const line of entries) {
+    const txn = String(line.currency || "USD").toUpperCase();
+    const expected = `${txn}/${functional}`;
+    if (pair && txn !== functional && pair !== expected) {
+      throw new fx.FxError(
+        `fx_pair ${pair} is not ${expected}: an amount converts from its own currency to the functional currency, never through a third (FX-1 / T7)`,
+        { code: "FX_TRIANGULATION", details: { pair, expected } }
+      );
+    }
+  }
+
+  // A boundary that closes the books may not touch a non-monetary account (FX-6).
+  if (boundary === "closing" || boundary === "translation") {
+    for (const line of entries) {
+      if (NON_MONETARY_ACCOUNTS.has(String(line.account_code))) {
+        throw new fx.FxError(
+          `account ${line.account_code} is non-monetary: it is measured once at recognition and never retranslated (IAS 21.23(b), FX-6)`,
+          { code: "FX_NON_MONETARY_REVAL", details: { account: line.account_code } }
+        );
+      }
+    }
+  }
+
+  // One rate per currency per boundary: a document does not get two spot rates.
+  const rates = new Map();
+  const lines = [];
+  for (const line of entries) {
+    const txn = String(line.currency || "USD").toUpperCase();
+    if (txn === functional) {
+      // Conversion original → functional only. A functional line is already measured; attaching a
+      // rate to it would be a conversion that did not happen.
+      if (line.amount_func != null || line.fx_rate != null) {
+        throw new fx.FxError(
+          `a ${functional} line carries a conversion: the functional currency is the measurement, not a conversion target`,
+          { code: "FX_FUNCTIONAL_CONVERSION", details: { account: line.account_code } }
+        );
+      }
+      lines.push({ ...line, fx_boundary: boundary, fx_realised: realisedFlag });
+      continue;
+    }
+
+    if (!rates.has(txn)) {
+      rates.set(
+        txn,
+        await fx.lookupRate({
+          client,
+          base: txn,
+          quote: functional,
+          rateType,
+          date: rateDate,
+          maxAgeDays: Number.isFinite(Number(line.maxAgeDays)) ? Number(line.maxAgeDays) : 3,
+        })
+      );
+    }
+    const rate = rates.get(txn);
+    const debitMinor = line.debit ? amount.toMoneyMinor(line.debit) : 0n;
+    const creditMinor = line.credit ? amount.toMoneyMinor(line.credit) : 0n;
+    const measured = fx.convertMinor(debitMinor + creditMinor > 0n ? (debitMinor > 0n ? debitMinor : creditMinor) : 0n, rate.rate);
+    lines.push({
+      ...line,
+      amount_func: amount.minorToDecimal(measured),
+      fx_rate: rate.rate,
+      fx_rate_date: rate.rate_date,
+      fx_rate_type: rate.rate_type,
+      fx_rate_source: rate.source,
+      fx_boundary: boundary,
+      fx_realised: realisedFlag,
+      fx_pair: `${txn}/${functional}`,
+    });
+  }
+
+  const eventId = await postJournalEntry(client, {
+    eventType,
+    sourceRef,
+    description,
+    createdBy,
+    confidence,
+    entries: lines,
+    status,
+  });
+  return {
+    eventId,
+    boundary,
+    rates: [...rates.entries()].map(([currency, rate]) => ({
+      currency,
+      pair: `${currency}/${functional}`,
+      rate: rate.rate,
+      rateDate: rate.rate_date,
+      rateType: rate.rate_type,
+      source: rate.source,
+      ageDays: rate.ageDays,
+    })),
+  };
 }
 
 /** Compute the cost already posted against a set of receipt movements (the
@@ -748,6 +940,8 @@ async function trialBalance({ asOf = null } = {}) {
 module.exports = {
   // the narrow API
   apply,
+  // the boundary: the only function that may produce a functional amount (FX-2)
+  postBoundary,
   OPERATION_TYPES,
   postEvent,
   reverse,

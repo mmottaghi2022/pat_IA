@@ -1713,6 +1713,58 @@ function validate(typeCode, payload = {}) {
     }
   }
 
+  // FX-3 / FX-1: the four deterministic refusals that make the boundary policy enforceable.
+  // No heuristics: each one is a field presence test or a string comparison, so the same document
+  // is always refused for the same reason.
+  if (data.fx_rate !== undefined && data.fx_rate !== null && data.fx_rate !== "") {
+    if (data.fx_rate_type === undefined || data.fx_rate_type === null || data.fx_rate_type === "") {
+      failures.push({
+        code: "FX_RATE_TYPE_MISSING",
+        field: "fx_rate_type",
+        message: "fx_rate needs fx_rate_type (spot, closing, average): a rate with no type is an unlabelled conversion (FX-3)",
+      });
+    }
+    if (data.fx_rate_source === undefined || data.fx_rate_source === null || data.fx_rate_source === "") {
+      failures.push({
+        code: "FX_RATE_SOURCE_MISSING",
+        field: "fx_rate_source",
+        message: "fx_rate needs fx_rate_source (ecb, cbi, bank, contract, manual): a rate with no source cannot be audited (FX-3)",
+      });
+    }
+  }
+  if (data.fx_pair !== undefined && data.fx_pair !== null && data.fx_pair !== "") {
+    const pair = String(data.fx_pair).toUpperCase();
+    const txn = String(data.currency || "").toUpperCase();
+    const expected = `${txn}/${functional}`;
+    if (pair !== expected) {
+      failures.push({
+        code: "FX_TRIANGULATION",
+        field: "fx_pair",
+        message: `fx_pair ${pair} is not ${expected}: an amount converts from its own currency to the functional currency, never through a third (FX-1)`,
+      });
+    }
+  }
+  // FX-6: a non-monetary item is measured once, at recognition. A closing revaluation against
+  // inventory or PP&E is not a rounding — it is a retranslation that the standards forbid.
+  if (type.type_code === "ADOC.FX.REVAL") {
+    const account = String(data.monetary_account_code || "");
+    const nonMonetary = new Set(["1200", "1210", "1220", "1500", "1510", "1520", "1600", "1700", "1800"]);
+    if (nonMonetary.has(account)) {
+      failures.push({
+        code: "FX_NON_MONETARY_REVAL",
+        field: "monetary_account_code",
+        message: `account ${account} is non-monetary: it is measured at the recognition-date rate and never retranslated (IAS 21.23(b); PGC NRV 11ª §1.2.2; FX-6)`,
+      });
+    }
+    if (data.fx_realised !== undefined && data.fx_realised !== null && Number(data.fx_realised) !== 0) {
+      failures.push({
+        code: "FX_REALISED_ON_REVALUATION",
+        field: "fx_realised",
+        message: "a period-end revaluation is unrealised by construction; a realised difference belongs to a settlement event (IAS 21.23)",
+      });
+    }
+  }
+
   // The tax point decides the VAT period, so it must fall inside the posting period.
   if (data.tax_point_date && data.posting_period && String(data.tax_point_date).slice(0, 7) !== String(data.posting_period)) {
     failures.push({
