@@ -1,6 +1,9 @@
 # MILESTONE M12 — the joint index: retrieval over records, text and signed outcomes
 
-**Status:** design, approved for implementation in phases. **Owner:** engineering.
+**Status:** design — **superseded in its implementation details by
+`documents/MILESTONE_M12_AUDIT.md`**, which audits this document and replaces the SQLite storage,
+the versioning model, the feedback table and the ranking weights with corrected designs. The central
+concept (§0) stands. Read the audit before implementing anything here.
 **Predecessors:** M1–M11 (documents, registry, movements), Debug_1 (the gates), the jurisdiction
 register, the FX boundary, people/permissions.
 **Supersedes:** the "vector tier" question in `documents/AGENT_CAPABILITY_REPORT.md` §3, which is
@@ -91,8 +94,10 @@ treats a spec as a typed tag and gains a `tag_definitions` vocabulary (§3.3). A
 
 ## 3. Schema
 
-SQLite, in `pat.db`, next to the data it describes. No separate service, no graph database: at this
-scale a typed adjacency table plus recursive CTE is simpler and backed up with everything else.
+~~SQLite, in `pat.db`~~ — **rejected by the audit (D1)**: shared cross-tenant state belongs in the
+platform PostgreSQL, tenant-scoped and RLS-enforced. See `documents/MILESTONE_M12_AUDIT.md` §3 and
+`migrations/pg/proposed/004_rag_joint_index.sql`. The schema below is kept only as the node/edge
+vocabulary, which the audit preserves.
 
 ### 3.1 Nodes
 
@@ -174,7 +179,7 @@ unit") without a synonym table.
 | `corrected_to` | extraction_field → value_node | signed correction (positive exemplar) |
 | `precedent_of` | outcome_exemplar → procedure \| decision_point | approved instance |
 
-### 3.5 Vectors, versions, feedback
+### 3.5 Vectors, versions, feedback (§3.4 of the audit replaces this)
 
 ```sql
 CREATE TABLE rag_embeddings (

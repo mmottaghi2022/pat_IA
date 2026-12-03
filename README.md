@@ -769,6 +769,7 @@ Key design/milestone documents:
 | [`documents/PEOPLE_AND_PERMISSIONS.md`](documents/PEOPLE_AND_PERMISSIONS.md) | **Declaring people, roles and permissions**: a scopes/roles/person-grants model with an editable matrix, four guards (no lockout, no invention, no escalation, no silent change), an append-only declaration log, and a screen the browser check drives by clicking |
 | [`documents/AGENT_CAPABILITY_REPORT.md`](documents/AGENT_CAPABILITY_REPORT.md) | **What the agent can actually do**: the five-stage pipeline, measured procedure detection (7/12 correct), the intent/tool reachability gaps, and a vector-RAG verdict with numbers — not yet, with measurable triggers |
 | [`documents/MILESTONE_M12_JOINT_RAG.md`](documents/MILESTONE_M12_JOINT_RAG.md) | **The joint index (design)**: one graph over Xdoc types with their 2 242 mandatory fields, object tags, registry obligations and document text — with the vector layer as one ranking signal, coverage/gap assembly so Pat knows what is *missing*, and a self-updating loop fed only by signed outcomes under an eval gate |
+| [`documents/MILESTONE_M12_AUDIT.md`](documents/MILESTONE_M12_AUDIT.md) | **Independent audit of the joint-index design**: 11 ranked defects (six that would fail silently), the corrected PostgreSQL schema in `migrations/pg/proposed/` with **13 invariant tests passing on a throwaway cluster**, per-stage tenant-isolation plan, dev/held-out evaluation spec, ranking-calibration protocol, typed provenance, the PPR dependency map, and the ten decisions that need a human |
 
 ---
 
