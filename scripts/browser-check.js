@@ -147,12 +147,18 @@ async function main() {
       })()
     `);
     check("the reason field accepts text", typed);
+    const versionBefore = (await text(page)).match(/version (\d+)/)?.[1] ?? null;
     await clickText(page, "Set basis");
-    await waitFor(async () => has(await text(page), "current basis"), {
-      what: "the panel to confirm a basis",
-      timeoutMs: 20000,
-    });
-    await sleep(400); // let the reload of state settle
+    // Wait for the panel to say the EU basis is current, not for a fixed delay: a sleep is how a
+    // check becomes flaky on a slower machine (it failed once that way).
+    await waitFor(
+      async () => {
+        const current = await text(page);
+        const versionNow = current.match(/version (\d+)/)?.[1] ?? null;
+        return has(current, "current basis") && versionNow !== versionBefore && has(current, "European Union");
+      },
+      { what: "the panel to report the EU basis as current", timeoutMs: 20000 }
+    );
     panel = await text(page);
     check("the panel shows a basis is now current", has(panel, "current basis"), panel.slice(0, 600));
     check("the panel reports the EU basis's unresolvable obligations", has(panel, "cannot be resolved to a law") || has(panel, "unresolvable"), panel.slice(0, 900));
@@ -171,7 +177,10 @@ async function main() {
       })()
     `);
     await clickText(page, "Set basis");
-    await sleep(1200);
+    await waitFor(async () => has(await text(page), "current basis") && has(await text(page), "España"), {
+      what: "the panel to report the Spanish basis again",
+      timeoutMs: 20000,
+    });
     panel = await text(page);
     check("the basis can be set back from the UI", has(panel, "España"), panel.slice(0, 400));
     await page.screenshot(path.join(SHOTS, "jurisdiction-restored.png"));
