@@ -13,6 +13,7 @@ use std::fmt;
 use postgres::{Client, NoTls};
 
 pub mod idempotency;
+pub mod scoped;
 
 #[derive(Debug)]
 pub enum DbError {
@@ -22,6 +23,8 @@ pub enum DbError {
     /// Kept separate from `Query` because it is a business outcome, not a bug.
     Constraint(String),
     RolledBack,
+    /// A transaction that must not run: no scope, an invalid one, or a scope change mid-transaction.
+    Unscoped(String),
 }
 
 impl fmt::Display for DbError {
@@ -31,6 +34,7 @@ impl fmt::Display for DbError {
             DbError::Query(m) => write!(f, "database error: {m}"),
             DbError::Constraint(m) => write!(f, "refused by the database: {m}"),
             DbError::RolledBack => write!(f, "the operation was rolled back"),
+            DbError::Unscoped(m) => write!(f, "the query was refused before it ran: {m}"),
         }
     }
 }

@@ -24,12 +24,14 @@
 //! No lock is held across the other, and none is held across a network round trip. The first
 //! draft of this file held the database lock in `load` and re-took it in `activate`; the tests
 //! hung instead of printing an error, which is what a self-deadlock looks like in Rust. Every
-//! database access now goes through `with_db`, whose scope is one statement.
+//! database access now goes through `with_scope`, which both bounds the lock and declares the
+//! tenant inside the transaction — the two properties that make row-level security effective.
 
 use std::sync::{Arc, RwLock};
 
 use patia_audit::{event_hash, AuditEvent};
 use patia_domain::TenantId;
+use patia_persistence::scoped::Scope;
 use patia_persistence::{Database, DbError};
 
 use crate::config::{ConfigError, ConfigSnapshot, PlatformConfig};
@@ -103,13 +105,19 @@ impl PlatformRuntime {
         })
     }
 
-    /// Run one closure with exclusive use of the connection, releasing it on return.
+    /// Run one closure inside a transaction scoped to `tenant`, releasing the connection on return.
     ///
-    /// Every database access goes through here so that the lock scope is a single statement
-    /// and can never span another lock acquisition.
-    fn with_db<T>(&self, f: impl FnOnce(&mut Database) -> Result<T, RuntimeError>) -> Result<T, RuntimeError> {
+    /// Every tenant-scoped read and write goes through here: with `FORCE` row-level security and a
+    /// non-superuser role, a statement that has not declared its tenant reads zero rows (or is refused),
+    /// so an unscoped access is not "permissive by accident" but broken by design.
+    fn with_scope<T>(
+        &self,
+        tenant: TenantId,
+        f: impl FnOnce(&mut postgres::Transaction<'_>) -> std::result::Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
         let mut guard = self.database.write().map_err(|_| RuntimeError::Poisoned("database"))?;
-        f(&mut guard)
+        let result = guard.scoped(&Scope::tenant(tenant), |tx| f(tx).map_err(DbError::from))?;
+        Ok(result)
     }
 
     /// The active snapshot, as a pointer copy.
@@ -137,15 +145,15 @@ impl PlatformRuntime {
     /// The candidate is validated *after* reading it, because the database is authoritative
     /// about what was saved, not about whether it is coherent.
     pub fn load(&self, tenant: TenantId, actor: Option<String>) -> Result<Arc<ConfigSnapshot>, RuntimeError> {
-        let (version, config_json) = self.with_db(|db| {
-            let row = db
-                .client()
+        let (version, config_json) = self.with_scope(tenant, |tx| {
+            let row = tx
                 .query_opt(
                     "SELECT version, config::text FROM platform.platform_config_versions
                       WHERE tenant_id = $1 AND state = 'active'
                       ORDER BY version DESC LIMIT 1",
                     &[&tenant.as_uuid()],
-                )?;
+                )
+                .map_err(|e| RuntimeError::Database(DbError::from(e)))?;
             match row {
                 Some(r) => Ok((r.get::<_, i64>(0), r.get::<_, String>(1))),
                 None => Err(RuntimeError::NotConfigured),
@@ -171,13 +179,13 @@ impl PlatformRuntime {
             "config": snapshot.config(),
             "actor": actor,
         });
-        self.with_db(|db| {
-            let previous_hash = db
-                .client()
+        self.with_scope(tenant, |tx| {
+            let previous_hash = tx
                 .query_opt(
                     "SELECT hash FROM platform.audit_event WHERE tenant_id = $1 ORDER BY seq DESC LIMIT 1",
                     &[&tenant.as_uuid()],
-                )?
+                )
+                .map_err(|e| RuntimeError::Database(DbError::from(e)))?
                 .map(|r| r.get::<_, String>(0))
                 .unwrap_or_else(|| "GENESIS".to_string());
 
@@ -204,8 +212,7 @@ impl PlatformRuntime {
 
             let event_uuid = uuid::Uuid::parse_str(&event.event_id)
                 .map_err(|e| RuntimeError::Audit(format!("event id {} is not a uuid: {e}", event.event_id)))?;
-            db.client()
-                .execute(
+            tx.execute(
                     "INSERT INTO platform.audit_event
                        (event_id, tenant_id, organisation_id, actor_id, request_id, action, subject, payload, previous_hash, hash)
                      VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7,$8::jsonb,$9,$10)",
@@ -240,12 +247,14 @@ impl PlatformRuntime {
     /// It makes silent edits and deletions detectable, which is the property the brief asks
     /// for; key infrastructure would be a separate decision.
     pub fn verify_audit_chain(&self, tenant: TenantId) -> Result<usize, RuntimeError> {
-        self.with_db(|db| {
-            let rows = db.client().query(
-                "SELECT event_id, action, subject, payload, previous_hash, hash
-                   FROM platform.audit_event WHERE tenant_id = $1 ORDER BY seq ASC",
-                &[&tenant.as_uuid()],
-            )?;
+        self.with_scope(tenant, |tx| {
+            let rows = tx
+                .query(
+                    "SELECT event_id, action, subject, payload, previous_hash, hash
+                       FROM platform.audit_event WHERE tenant_id = $1 ORDER BY seq ASC",
+                    &[&tenant.as_uuid()],
+                )
+                .map_err(|e| RuntimeError::Database(DbError::from(e)))?;
             let mut expected_previous = "GENESIS".to_string();
             let mut verified = 0usize;
             for row in rows {

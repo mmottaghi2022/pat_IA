@@ -14,12 +14,26 @@ use patia_domain::TenantId;
 use patia_runtime::{ConfigSnapshot, PlatformConfig, PlatformRuntime};
 use postgres::{Client, NoTls};
 
-fn dsn() -> Option<String> {
+/// Fixtures connect as the administrative role; the runtime under test connects as the *restricted*
+/// application role. That split is the point: with `FORCE` row-level security, a runtime that does not
+/// declare its tenant is refused, so these tests only pass if `PlatformRuntime` scopes its transactions.
+fn dsn_admin() -> Option<String> {
     std::env::var("PAT_TEST_PG").ok()
 }
 
+/// The application role. Falls back to the admin DSN so a developer running the suite against a plain
+/// database still gets a result — but the isolation harness sets it, which is where the guarantee comes
+/// from.
+fn dsn_app() -> Option<String> {
+    std::env::var("PAT_TEST_PG_APP").ok().or_else(dsn_admin)
+}
+
+fn dsn() -> Option<String> {
+    dsn_admin()
+}
+
 fn client() -> Client {
-    Client::connect(&dsn().expect("PAT_TEST_PG"), NoTls).expect("connect")
+    Client::connect(&dsn_admin().expect("PAT_TEST_PG"), NoTls).expect("connect")
 }
 
 fn tenant() -> TenantId {
@@ -51,7 +65,7 @@ fn activates_the_newest_valid_configuration_and_audits_it() {
     v1.max_journal_lines = 100;
     insert_config(&mut c, tenant, 1, &v1, "active");
 
-    let runtime = PlatformRuntime::new(&dsn().unwrap()).expect("runtime");
+    let runtime = PlatformRuntime::new(&dsn_app().expect("PAT_TEST_PG_APP or PAT_TEST_PG")).expect("runtime");
     let snapshot = runtime.load(tenant, Some("test".into())).expect("load");
     assert_eq!(snapshot.version(), 1);
     assert_eq!(snapshot.config().max_journal_lines, 100);
@@ -77,7 +91,7 @@ fn an_invalid_configuration_never_becomes_a_snapshot() {
     broken.functional_currency = "XYZ".into();
     insert_config(&mut c, tenant, 1, &broken, "active");
 
-    let runtime = PlatformRuntime::new(&dsn().unwrap()).expect("runtime");
+    let runtime = PlatformRuntime::new(&dsn_app().expect("PAT_TEST_PG_APP or PAT_TEST_PG")).expect("runtime");
     let err = runtime.load(tenant, None).unwrap_err();
     assert!(err.to_string().contains("functional_currency"), "{err}");
     assert!(runtime.snapshot().is_err(), "nothing was activated");
@@ -118,7 +132,7 @@ fn a_tenant_with_no_active_configuration_is_refused_rather_than_defaulted() {
     let tenant = tenant();
     seed_tenant(&mut c, tenant);
 
-    let runtime = PlatformRuntime::new(&dsn().unwrap()).expect("runtime");
+    let runtime = PlatformRuntime::new(&dsn_app().expect("PAT_TEST_PG_APP or PAT_TEST_PG")).expect("runtime");
     let err = runtime.load(tenant, None).unwrap_err();
     assert!(err.to_string().contains("no configuration version"), "{err}");
 }
@@ -130,7 +144,7 @@ fn the_audit_table_refuses_edits() {
     let tenant = tenant();
     seed_tenant(&mut c, tenant);
     insert_config(&mut c, tenant, 1, &PlatformConfig::default(), "active");
-    let runtime = PlatformRuntime::new(&dsn().unwrap()).expect("runtime");
+    let runtime = PlatformRuntime::new(&dsn_app().expect("PAT_TEST_PG_APP or PAT_TEST_PG")).expect("runtime");
     runtime.load(tenant, None).expect("load");
 
     assert!(
@@ -150,7 +164,7 @@ fn the_audit_chain_verifies_and_a_second_activation_extends_it() {
     // Two active versions cannot coexist (partial unique index), so the first is superseded
     // before the second is activated — which is exactly what a real change looks like.
     insert_config(&mut c, tenant, 1, &PlatformConfig::default(), "active");
-    let runtime = PlatformRuntime::new(&dsn().unwrap()).expect("runtime");
+    let runtime = PlatformRuntime::new(&dsn_app().expect("PAT_TEST_PG_APP or PAT_TEST_PG")).expect("runtime");
     runtime.load(tenant, Some("first".into())).expect("load v1");
 
     c.execute("UPDATE platform.platform_config_versions SET state = 'superseded' WHERE tenant_id = $1 AND version = 1", &[&tenant.as_uuid()]).unwrap();

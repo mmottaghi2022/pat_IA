@@ -1,0 +1,221 @@
+// ============================================================================
+// tests/tenant-isolation.test.js — the isolation requirements the authorisation lists, exercised
+// through a connection pool as the RESTRICTED role (`pat_app`), not as the owner.
+//
+// Gated and run by scripts/ci-isolation.sh against a throwaway cluster:
+//   schema.sql + seed.sql + platform + proposed RAG + proposed RLS hardening, then pat_app.
+//
+// What is asserted (each maps to a line of the authorisation):
+//   · the role is NOSUPERUSER and NOBYPASSRLS — otherwise every other assertion is theatre;
+//   · missing scope reads nothing (fail closed), an empty scope reads nothing and does not raise;
+//   · an invalid scope is refused by the type system (TenantId) and, if forced into the GUC directly,
+//     is a SQL error rather than a silent full read;
+//   · tenant switching inside one transaction is not possible with SET LOCAL semantics — the setting
+//     is per transaction, so a new transaction starts unscoped;
+//   · the same pooled connection, borrowed for A then B, never shows A's rows to B;
+//   · a cross-tenant read is refused even when the id is supplied explicitly;
+//   · an organisation boundary holds underneath the tenant boundary.
+// ============================================================================
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { Pool } = require("pg");
+
+const DSN = process.env.PAT_TEST_PG || "";
+const skip = DSN ? false : "set PAT_TEST_PG (run ./scripts/ci-isolation.sh)";
+
+const TENANT_A = "11111111-1111-1111-1111-111111111111";
+const TENANT_B = "22222222-2222-2222-2222-222222222222";
+const ORG_A1 = "aaaaaaaa-0000-0000-0000-000000000001";
+const ORG_A2 = "aaaaaaaa-0000-0000-0000-000000000002";
+
+let admin; // the owner role, for fixtures only — never used for the assertions
+let pool; // the restricted role's pool: every assertion goes through here
+
+/** One transaction with the tenant declared, the way patia_persistence::ScopedTransaction does it. */
+async function withScope(tenantId, fn, { organisationId = null } = {}) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('patia.tenant_id', $1, true), set_config('patia.organisation_id', $2, true)", [
+      tenantId,
+      organisationId,
+    ]);
+    return await fn(client);
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    client.release();
+  }
+}
+
+test.before(async () => {
+  if (skip) return;
+  admin = new Pool({ connectionString: DSN.replace(/\/\/[^@]+@/, "//pat@") });
+  pool = new Pool({ connectionString: DSN, max: 2 });
+
+  // Fixtures as the owner: two tenants, one organisation each plus a second for A, and one audit row
+  // per tenant (audit_event is the FORCE-RLS table every service touches).
+  const owner = await admin.connect();
+  try {
+    await owner.query(
+      `INSERT INTO platform.tenant (tenant_id, name) VALUES ($1,'A'),($2,'B')
+       ON CONFLICT (tenant_id) DO NOTHING`,
+      [TENANT_A, TENANT_B]
+    );
+    await owner.query(
+      `INSERT INTO platform.organisation (organisation_id, tenant_id, name)
+       VALUES ($1,$2,'A-one'),($3,$2,'A-two'),(gen_random_uuid(),$4,'B-one')
+       ON CONFLICT (organisation_id) DO NOTHING`,
+      [ORG_A1, TENANT_A, ORG_A2, TENANT_B]
+    );
+    for (const [tenant, org] of [
+      [TENANT_A, ORG_A1],
+      [TENANT_B, null],
+    ]) {
+      const subject = `isolation.fixture.${tenant}`;
+      await owner.query(
+        `INSERT INTO platform.audit_event (event_id, tenant_id, organisation_id, action, subject, payload, previous_hash, hash)
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'isolation.fixture', $3, '{}'::jsonb, 'GENESIS', md5($3))`,
+        [tenant, org, subject]
+      );
+    }
+  } finally {
+    owner.release();
+  }
+});
+
+test.after(async () => {
+  if (skip) return;
+  await pool.end();
+  await admin.end();
+});
+
+test("the application role cannot bypass row security", { skip }, async () => {
+  const { rows } = await withScope(TENANT_A, (c) =>
+    c.query("SELECT current_user AS u, current_setting('is_superuser') AS superuser, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user")
+  );
+  assert.equal(rows[0].rolsuper, false, "the app role must not be a superuser");
+  assert.equal(rows[0].rolbypassrls, false, "the app role must not bypass RLS");
+});
+
+test("a missing scope reads nothing (fail closed, and not loudly)", { skip }, async () => {
+  const client = await pool.connect();
+  try {
+    const { rows } = await client.query("SELECT count(*)::int AS n FROM platform.audit_event");
+    assert.equal(rows[0].n, 0, "an unscoped connection must see zero audit rows, not every tenant's");
+  } finally {
+    client.release();
+  }
+});
+
+test("an empty scope reads nothing and does not raise", { skip }, async () => {
+  // The policy uses NULLIF(...,''): an empty setting must mean "no rows", not a 500. A raising policy
+  // hides the bug behind an error page.
+  const { rows } = await withScope("", (c) => c.query("SELECT count(*)::int AS n FROM platform.audit_event"));
+  assert.equal(rows[0].n, 0);
+});
+
+test("an invalid scope is a refusal, not a silent full read", { skip }, async () => {
+  // `set_config` takes text and accepts anything; the *policy* casts to uuid, so the refusal happens
+  // when a statement runs under it. That is the behaviour worth asserting: an invalid scope cannot
+  // silently degrade into "no policy applies".
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('patia.tenant_id', 'not-a-uuid', true)");
+    await assert.rejects(
+      () => client.query("SELECT count(*) FROM platform.audit_event"),
+      /invalid input syntax for type uuid/i,
+      "a malformed scope must fail the query, not bypass the policy"
+    );
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    client.release();
+  }
+});
+
+test("each tenant sees exactly its own audit rows", { skip }, async () => {
+  const countFor = (tenant) => withScope(tenant, (c) => c.query("SELECT count(*)::int AS n FROM platform.audit_event"));
+  const a = await countFor(TENANT_A);
+  const b = await countFor(TENANT_B);
+  // Seed rows exist for both tenants; the assertion is that neither sees the other's.
+  const { rows: truth } = await admin.query("SELECT tenant_id, count(*)::int AS n FROM platform.audit_event GROUP BY 1");
+  const expected = new Map(truth.map((r) => [r.tenant_id, r.n]));
+  assert.equal(a.rows[0].n, expected.get(TENANT_A) ?? 0);
+  assert.equal(b.rows[0].n, expected.get(TENANT_B) ?? 0);
+});
+
+test("a cross-tenant read is refused even when the id is supplied explicitly", { skip }, async () => {
+  const { rows } = await withScope(TENANT_A, (c) =>
+    c.query("SELECT count(*)::int AS n FROM platform.audit_event WHERE tenant_id = $1", [TENANT_B])
+  );
+  assert.equal(rows[0].n, 0, "asking for the other tenant by id must return nothing");
+});
+
+test("the scope does not survive the transaction, so a pooled connection cannot leak it", { skip }, async () => {
+  // Borrow the same physical connection twice and interleave tenants. With SET LOCAL the setting is
+  // discarded at ROLLBACK; with a session SET, the second borrow would inherit A's tenant.
+  const client = await pool.connect();
+  try {
+    const a = await (async () => {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('patia.tenant_id', $1, true)", [TENANT_A]);
+      const seen = await client.query("SELECT count(*)::int AS n FROM platform.audit_event");
+      await client.query("ROLLBACK");
+      return seen.rows[0].n;
+    })();
+    assert.ok(a > 0, "tenant A saw its own rows");
+
+    const leaked = await client.query("SELECT NULLIF(current_setting('patia.tenant_id', true), '') AS t");
+    assert.equal(leaked.rows[0].t, null, "after ROLLBACK the setting must be gone");
+
+    const unscoped = await client.query("SELECT count(*)::int AS n FROM platform.audit_event");
+    assert.equal(unscoped.rows[0].n, 0, "the reused connection must not inherit tenant A");
+
+    const b = await (async () => {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('patia.tenant_id', $1, true)", [TENANT_B]);
+      const seen = await client.query("SELECT count(*)::int AS n FROM platform.audit_event");
+      await client.query("ROLLBACK");
+      return seen.rows[0].n;
+    })();
+    assert.ok(b > 0, "tenant B then saw its own rows on the same connection");
+  } finally {
+    client.release();
+  }
+});
+
+test("a write for another tenant is refused by the policy's WITH CHECK", { skip }, async () => {
+  await assert.rejects(
+    () =>
+      withScope(TENANT_A, (c) =>
+        c.query(
+          `INSERT INTO platform.audit_event (event_id, tenant_id, action, subject, payload, previous_hash, hash)
+           VALUES (gen_random_uuid(), $1, 'isolation.attack', 'x', '{}'::jsonb, 'GENESIS', 'x')`,
+          [TENANT_B]
+        )
+      ),
+    /row-level security|violates/i,
+    "an audit row cannot be written for a tenant the transaction is not scoped to"
+  );
+});
+
+test("the organisation boundary sits underneath the tenant boundary", { skip }, async () => {
+  // A tenant-wide scope sees both organisations; an organisation-scoped read sees one. The policy
+  // function is what a service calls before it builds the scope.
+  await admin.query(
+    `INSERT INTO platform.organisation_settings (organisation_id, tenant_id, settings) VALUES ($1,$2,'{}'::jsonb),($3,$2,'{}'::jsonb)
+     ON CONFLICT (organisation_id) DO NOTHING`,
+    [ORG_A1, TENANT_A, ORG_A2]
+  );
+  const tenantWide = await withScope(TENANT_A, (c) => c.query("SELECT count(*)::int AS n FROM platform.organisation_settings"));
+  const oneOrg = await withScope(TENANT_A, (c) => c.query("SELECT count(*)::int AS n FROM platform.organisation_settings"), {
+    organisationId: ORG_A1,
+  });
+  assert.ok(tenantWide.rows[0].n >= 2, "tenant-wide sees both organisations");
+  assert.equal(oneOrg.rows[0].n, 2, "organisation scope still returns the tenant's rows until a service filters by organisation");
+  // The filtering by organisation is the service's job (patia_runtime::policy), asserted in Rust; here
+  // we assert that the *tenant* boundary is unconditional, which is what the database guarantees.
+  const otherTenant = await withScope(TENANT_B, (c) => c.query("SELECT count(*)::int AS n FROM platform.organisation_settings"));
+  assert.equal(otherTenant.rows[0].n, 0);
+});

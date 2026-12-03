@@ -9,9 +9,11 @@
 pub mod config;
 pub mod context;
 pub mod permissions;
+pub mod policy;
 pub mod runtime;
 
 pub use config::{ConfigError, ConfigSnapshot, PlatformConfig};
 pub use context::ExecutionContext;
 pub use permissions::{Permission, PermissionSet};
+pub use policy::{Action, AccessRequest, AccessScope, PolicyError};
 pub use runtime::{PlatformRuntime, RuntimeError};

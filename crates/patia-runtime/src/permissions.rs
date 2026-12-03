@@ -43,6 +43,15 @@ pub enum Permission {
     PlatformConfigure,
     /// Read the audit trail.
     AuditRead,
+    /// Retrieve from the knowledge index for one organisation.
+    RagRead,
+    /// Read the knowledge index across an entire tenant — for a firm's consolidated view, not for
+    /// every member of that tenant. See `policy::Action::RagReadTenantWide`.
+    TenantWideRead,
+    /// Build, promote or roll back index versions.
+    RagIndexAdmin,
+    /// Release a proposed index version to production (separate from building it).
+    RagPromote,
 }
 
 impl Permission {
@@ -55,6 +64,7 @@ impl Permission {
         Permission::DocumentRead, Permission::DocumentIngest, Permission::DocumentApprove,
         Permission::WorkflowAdvance, Permission::WorkflowAmend,
         Permission::PlatformConfigure, Permission::AuditRead,
+        Permission::RagRead, Permission::TenantWideRead, Permission::RagIndexAdmin, Permission::RagPromote,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -75,6 +85,10 @@ impl Permission {
             Permission::WorkflowAmend => "workflow:amend",
             Permission::PlatformConfigure => "platform:configure",
             Permission::AuditRead => "audit:read",
+            Permission::RagRead => "rag:read",
+            Permission::TenantWideRead => "rag:tenant-wide-read",
+            Permission::RagIndexAdmin => "rag:index-admin",
+            Permission::RagPromote => "rag:promote",
         }
     }
 }

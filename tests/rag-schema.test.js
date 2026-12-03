@@ -77,8 +77,9 @@ test.before(async () => {
   await root.connect();
   app = new Client({ connectionString: DSN });
   await app.connect();
-  // A NOSUPERUSER role is the precondition for RLS to mean anything; the CI script creates it.
-  await app.query("SET ROLE pat_rag_app");
+  // A NOSUPERUSER role is the precondition for RLS to mean anything; the CI scripts provision it
+  // (`pat_rag_app` standalone, `pat_app` when the isolation harness runs both suites).
+  await app.query(`SET ROLE ${process.env.PAT_TEST_APP_ROLE || "pat_rag_app"}`);
 });
 
 test.after(async () => {
