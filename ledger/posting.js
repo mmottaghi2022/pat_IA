@@ -83,6 +83,22 @@ async function resolveFollowup(client, { sourceOperationId, resolvedBy, resoluti
  * - always creates the followup if the caller's schema payload says one is required
  */
 async function handleStockMovement(client, op) {
+  // Debug_1 H13: a movement could name any warehouse, or none, while the batch it consumed
+  // carried no location at all — so an issue against warehouse A could consume warehouse B's
+  // stock. The column exists since wave 3a; this is the rule: a movement must say where it
+  // happened, and the warehouse must exist.
+  const required = op.movement_type === "transfer" ? ["from_warehouse_id", "warehouse_id"] : ["warehouse_id"];
+  for (const field of required) {
+    if (!op[field]) throw new Error(`A ${op.movement_type} movement requires ${field} (Debug_1 H13: stock is per location)`);
+  }
+  const whCheck = await client.query(
+    "SELECT warehouse_id FROM core.warehouses WHERE warehouse_id = ANY($1::uuid[]) AND is_active = true",
+    [[op.warehouse_id, op.from_warehouse_id].filter(Boolean)]
+  );
+  if (whCheck.rowCount !== new Set([op.warehouse_id, op.from_warehouse_id].filter(Boolean)).size) {
+    throw new Error(`Unknown or inactive warehouse on this movement (Debug_1 H13)`);
+  }
+
   const mappingRes = await client.query(
     `SELECT debit_account_id, credit_account_id FROM core.movement_account_mapping
      WHERE movement_type = $1 AND context = $2 AND status = 'approved'
@@ -104,9 +120,9 @@ async function handleStockMovement(client, op) {
     const unitCost = op.batch?.unit_cost ?? 0; // may be an estimate; pricing_status carried in tags
     totalCost = unitCost * op.quantity;
     const batchRes = await client.query(
-      `INSERT INTO core.batches (item_id, receipt_movement_id, unit_cost, quantity_received, quantity_remaining, received_date, expiry_date)
-       VALUES ($1,$2,$3,$4,$4,$5,$6) RETURNING batch_id`,
-      [op.item_id, movementId, unitCost, op.quantity, op.batch?.received_date || new Date(), op.batch?.expiry_date || null]
+      `INSERT INTO core.batches (item_id, receipt_movement_id, unit_cost, quantity_received, quantity_remaining, received_date, expiry_date, warehouse_id)
+       VALUES ($1,$2,$3,$4,$4,$5,$6,$7) RETURNING batch_id`,
+      [op.item_id, movementId, unitCost, op.quantity, op.batch?.received_date || new Date(), op.batch?.expiry_date || null, op.warehouse_id]
     );
     await client.query(
       `INSERT INTO core.movement_batch_consumption (movement_id, batch_id, quantity_consumed, unit_cost_used) VALUES ($1,$2,$3,$4)`,

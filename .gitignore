@@ -35,3 +35,8 @@ pats logo.pdf
 # Document harness runtime state (originals + artifacts + intake).
 # Never served: server.js denies /var/* before express.static.
 var/
+
+# Stray artefacts (Debug_1 N6): an earlier review pasted as RTF, and an extension-less
+# PNG that nothing references. Untracked, kept on disk.
+First Architectural Reading gpt.rtf
+static

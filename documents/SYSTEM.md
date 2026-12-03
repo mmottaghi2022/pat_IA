@@ -11,7 +11,7 @@
 
 1. [Scope and how this document is maintained](#1-scope-and-how-this-document-is-maintained)
 2. [Two-database architecture](#2-two-database-architecture)
-3. [Kernel: 56 tools, execution gate, authority](#3-kernel-56-tools-execution-gate-authority)
+3. [Kernel: 57 tools, execution gate, authority](#3-kernel-57-tools-execution-gate-authority)
 4. [Conversational AI and the intent/retrieval pipeline](#4-conversational-ai-and-the-intentretrieval-pipeline)
 5. [Document intelligence](#5-document-intelligence)
 6. [Document taxonomy: source documents, Xdocs, Adocs, Wrdocs, postings](#6-document-taxonomy-source-documents-xdocs-adocs-wrdocs-postings)
@@ -39,14 +39,14 @@ The reference state is:
 |---|---|
 | Milestone | **M11** — movement family, per-line assembly, register views |
 | SQLite schema version | **21** (`PRAGMA user_version`) |
-| Kernel tools | **56** |
+| Kernel tools | **57** |
 | Internal document types (Xdocs) | **95** |
 | Standards registry documents | **95** (78 covered, 13 partial, 0 missing, 4 n/a → **92.9 %**) |
 | SQLite tables | **54** logical (+5 FTS5 shadow tables = 59 in `sqlite_master`) |
 | PostgreSQL tables | **17** (8 functions, 8 triggers; requires the `pgcrypto` extension) |
 | Chart-of-accounts codes | **48** |
 | Declared source document types | **16** (+ `unknown`) |
-| Test suite | **32 files, 481 tests** (456 pass, 0 fail, 21 gated) |
+| Test suite | **33 files, 490 tests** (465 pass, 0 fail, 21 gated) |
 
 Maintenance rule: when a count or interface changes, it changes here in the same commit as
 the code. This document carries no roadmap claims — §13 separates implemented from
@@ -170,7 +170,7 @@ Two lessons are encoded in the tooling:
 
 ---
 
-## 3. Kernel: 56 tools, execution gate, authority
+## 3. Kernel: 57 tools, execution gate, authority
 
 No component — model, CLI or HTTP handler — touches a database directly. Every action is a
 `{tool, args}` call through one gate.
@@ -192,7 +192,7 @@ flowchart LR
 
 `kernel/registry.js` declares each tool with: `name`, `description`, `mode` (`read`/`write`),
 `scope` (`*`, `hil`, `accounting`, …), `category`, `required` arguments and JSON-schema
-`properties`. 56 tools:
+`properties`. 57 tools:
 
 | Category | Count |
 |---|---|
@@ -203,7 +203,7 @@ flowchart LR
 | decision | 4 |
 | secretary | 2 |
 | ledger | 2 |
-| party | 2 |
+| party | 3 |
 | task | 1 |
 | communication | 1 |
 
@@ -266,7 +266,7 @@ flowchart LR
 - An **operator account** therefore follows the same rule: `role = admin` carries no
   implicit scope, and the account's powers are exactly what `KERNEL_SCOPE_GRANTS` lists
   for that role (logged at boot, removable by dropping the variable). `start.sh` grants
-  it every scope the registry declares, so it reaches all 56 tools.
+  it every scope the registry declares, so it reaches all 57 tools.
 - The operator account is the one deliberate exception to "nobody approves their own
   proposal": it may, and the approval row records `self_approved = 1` with a note, so the
   exception is visible rather than implicit.
@@ -1019,7 +1019,7 @@ Operational checks: `GET /api/ingest/health` (storage, converter reachability, c
 |---|---|
 | PostgreSQL foundation, double-entry, immutability, hash chain, multi-currency | **Implemented** |
 | SQLite cognitive/workflow layer, migrations to 17 | **Implemented** |
-| Kernel: 56 tools, execute gate, authority/scope | **Implemented** |
+| Kernel: 57 tools, execute gate, authority/scope | **Implemented** |
 | Document intake → local conversion → extraction → validation → review → assembly | **Implemented** |
 | 95-type Xdoc catalogue, 95-document registry (92.9 %), e-invoices | **Implemented** (13 registry documents partial) |
 | Retention, sealing, audit export, House Secretary | **Implemented** |
@@ -1072,7 +1072,7 @@ boundaries are implemented; the model server is not.
 | `pat-ai.js` | OpenAI-compatible client + system prompt composition |
 | `pat-cli.js`, `pat-vendor-cli.js` | Staff and external-party copilot CLIs |
 | `schema.sql`, `seed.sql`, `seed-vw300-bom.sql` | PostgreSQL schema, chart of accounts and demo data |
-| `kernel/` | `registry.js` (56 tools), `execute.js` (gate), `authority.js` (role/scope) |
+| `kernel/` | `registry.js` (57 tools), `execute.js` (gate), `authority.js` (role/scope) |
 | `memory/` | `router.js` (intent), `retriever.js` (context packet), `bom-parser.js`, `schemas.js` |
 | `documents/` | Ingestion, Docling client, extraction, validation, Xdoc catalogue/assembly, registry, statements, registers, retention, audit export, house secretary, cost engine, production reports, e-invoices, warehouses |
 | `mail/` | SMTP + IMAP server, MIME parsing, intake/authority/validation |

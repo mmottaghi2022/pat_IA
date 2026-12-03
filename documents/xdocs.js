@@ -1848,11 +1848,26 @@ function checkFilingGate(typeCode, payload) {
  * themselves. The house secretary sets this at emission; a later mismatch means
  * the stored document no longer matches what was issued.
  */
+/**
+ * Canonical JSON: object keys sorted at EVERY level, arrays kept in order.
+ *
+ * Debug_1 N1: this used `JSON.stringify(rest, Object.keys(rest).sort())` — a replacer
+ * ARRAY, which filters keys at all levels to the top-level key names. Every nested object
+ * serialised as `{}`, so two invoices with entirely different line items produced the same
+ * hash. A hash that ignores what it hashes is worse than no hash: it looks like evidence.
+ */
+function canonicalJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(",")}}`;
+}
+
 function computeDocumentHash(payload) {
   const { document_hash, approved_by, ...rest } = payload || {};
   void document_hash;
   void approved_by;
-  return crypto.createHash("sha256").update(JSON.stringify(rest, Object.keys(rest).sort())).digest("hex");
+  return crypto.createHash("sha256").update(canonicalJson(rest)).digest("hex");
 }
 
 module.exports = {
@@ -1867,6 +1882,7 @@ module.exports = {
   getPeriodLock,
   checkFilingGate,
   computeDocumentHash,
+  canonicalJson,
   FAMILY_ENVELOPE,
   NON_SUPPLY_DOCUMENTS,
   SOURCE_BINDINGS,

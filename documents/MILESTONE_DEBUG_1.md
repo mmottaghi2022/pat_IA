@@ -1,6 +1,6 @@
 # Debug_1 — external code-review remediation register
 
-> **Status: OPEN — waves 1–3b, 4a and 4b landed.** All 42 findings were reproduced against the code
+> **Status: OPEN — waves 1–5 landed.** All 42 findings were reproduced against the code
 > on 2026-12-01. **Wave 1 (access control)** is implemented and verified against the running
 > server (§1.1). **Wave 2 (installability + a PostgreSQL harness)** is implemented and
 > verified on an empty database (§1.2). Waves 3–5 remain open, and wave 3 now has an
@@ -252,6 +252,36 @@ check is deliberately ordered *after* it.
 The document decision route also stopped taking `actor` from the request body (H2's rule
 applied to the one place it had been missed).
 
+### 1.7 Wave 5 result — the remaining findings, and two decisions left on the record
+
+| Finding | Was | Now |
+|---|---|---|
+| **H13** | the column existed; the *rule* did not | a movement must name an existing, active warehouse (a transfer must name both ends), and a receipt stamps the batch it creates with its location |
+| **N1** | `JSON.stringify(x, Object.keys(x).sort())` — a replacer **array**, which filters keys at every level, so nested objects serialised as `{}` and two invoices with different lines hashed identically | a canonical serializer (deep key sort, array order preserved); verified: different lines ⇒ different hash, key order irrelevant |
+| **N2** | `checkFilingGate` was called only from tests | `propose_document_action` consults it for the tax family and refuses with `FILING_GATE_BLOCKED` |
+| **N3** | intake used `statSync`, which follows a symlink — write access to the watched folder was enough to have the harness read an arbitrary file | `lstat` + `INTAKE_SYMLINK_REFUSED` |
+| **N4** | the prompt instructs Pat to record delivery terms in `vendor_terms`, and no tool could write that table | `set_vendor_terms` (write, procurement/accounting/operations/ceo), offered in the sourcing intent, with an EXW freight hint |
+| **N6** | a pasted review as RTF and an extension-less PNG were tracked | untracked, added to `.gitignore`, kept on disk |
+| **M6** | IMAP login was the fixed `pat`/`pat` | generated per boot (or `PAT_IMAP_USER`/`PAT_IMAP_PASSWORD`), reported once by the server |
+| **M7** | SMTP advertised a 25 MB limit and enforced nothing | the advertised limit is the enforced one; an oversized message is refused with `552 5.3.4` mid-stream |
+| **M10** | `.env` was never loaded, so `.env.example` was decoration, and a missing `~/.pi/agent/models.json` stopped the server from starting | a 30-line loader (`kernel/env.js`, real environment wins); the provider resolves from models.json **or** `PAT_MODEL_BASE_URL`/`PAT_MODEL_API_KEY` (or `OPENAI_*`/`OPENROUTER_API_KEY`), and the failure names what to set |
+| **M12** | the warehouse view silently showed sample data | labelled, like the ledger view already was |
+
+**Two findings are decisions rather than patches**, and they are recorded as such:
+
+- **M15 (`server.js`, 3,311 lines).** The posting core has been extracted (wave 3b) and the
+  kernel was already its own module, which is where the safety-critical logic lived. What
+  remains is the HTTP surface and the tool dispatch — large, but boring and hard to move
+  without inventing a framework. Decomposing it further is refactoring, not remediation, and
+  belongs with wave 3c: the Rust service will absorb the posting paths, and the routes can be
+  split along the seams that leaves. Doing it twice would be waste.
+- **M14 (master data in two stores).** There is no single-owner rule to enforce yet: SQLite
+  holds the document-side warehouse master because ingest must work without PostgreSQL, and
+  PostgreSQL holds `core.warehouses` because movements need a foreign key. Deciding the owner
+  is a data-architecture decision with migration consequences, not a defect fix. The current
+  position is recorded here: **the document side owns the code, PostgreSQL owns the id**, and
+  the two are reconciled when a movement names a warehouse.
+
 ## 2. What could and could not be tested
 
 | | |
@@ -475,7 +505,7 @@ Required before any posting code is called "traceable":
 | **2** | Install + tests | K5, H15 | **✅ done (2026-12-02)** — `setup.sh` fails on SQL errors and asserts the result; `scripts/ci-postgres.sh` reproduces an empty-database install on a throwaway cluster; `tests/pg-posting-contract.test.js` encodes the wave-3 backlog (7 failing invariants, 2 guards) |
 | **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | **3a ✅ done (2026-12-02)**: seven invariants are DDL, contract 9/9. **3b ✅ done (2026-12-02)**: `ledger/posting.js`, 11 handler tests against PostgreSQL. **3c open**: the Rust service, with criterion §6.5.3 (both implementations agree on a conformance corpus) unmet |
 | **4** | One posting path | H1–H6, M1–M5 | **4a ✅ done (2026-12-02)**: tools propose, a second person approves, the approval executes once (H1); decider from the session (H2); per-transition master-data approval (H3); document approval preconditions (H5); production/period controls fail closed (H6). **4b ✅ done (2026-12-02)**: H4, M1–M5 — provenance says who overrode a field, routing uses the tool filter's vocabulary, approved actions reach the posting path as proposals, legal hold is a flag, mail is processed only when finished |
-| **5** | Structure and truth | M6–M15, N1–N6 | `server.js` decomposed; every README claim backed by a test |
+| **5** | Structure and truth | M6–M15, N1–N6 | **✅ done (2026-12-02)** — M6, M7, M10, M12, N1–N4, N6 fixed and tested; **M14 and M15 are recorded decisions** (§1.7) rather than patches, on the grounds above |
 
 Waves 1–3 are the gate for real data. The review's recommendation to treat a previously
 network-exposed instance as a data-leak event is adopted into wave 1's exit criteria.

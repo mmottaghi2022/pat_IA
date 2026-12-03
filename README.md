@@ -212,7 +212,7 @@ document-chunk index).
 | Procurement → receipt → invoice → payment, inventory movements | Implemented | `server.js`, `operations-schema.md` |
 | Manufacturing cost of conversion (BOM/BOW/BOA/OH), absorption, variance | Implemented | `documents/workcost.js`, `production.js` |
 | Workflow engine with step snapshots, amendments, delegations, caps | Implemented | `server.js` (decision engine) |
-| Conversational copilot with 56 kernel tools, role-scoped | Implemented | `pat-ai.js`, `kernel/` |
+| Conversational copilot with 57 kernel tools, role-scoped | Implemented | `pat-ai.js`, `kernel/` |
 | Fully local LLM inference runtime | **Not implemented** | — |
 | Ed25519 signature engine | **Not implemented** (stubs only) | `server.js` |
 | Advanced enterprise risk analytics | **Not implemented** | — |
@@ -571,7 +571,7 @@ production report — those are human acts performed on their own surfaces.
 - **Any OpenAI-compatible endpoint can be configured** — including a self-hosted one —
   because the client only speaks the chat-completions + function-calling protocol. That
   compatibility is not the same thing as local inference; see §11.
-- **Tool calling**: 56 tools declared in `kernel/registry.js` with JSON schemas, required
+- **Tool calling**: 57 tools declared in `kernel/registry.js` with JSON schemas, required
   arguments, a `mode` (read/write) and a `scope` (`*`, `hil`, `accounting`, …). Tools are
   filtered by detected intent to keep the prompt small, and every call passes through
   `kernel/execute.js` for validation, role-scope enforcement and tracing.
@@ -745,7 +745,7 @@ pat_IA/
 ├── static                     A tracked 40×40 PNG with no extension, referenced nowhere (see Debug_1 N6)
 ├── ledger/                    Posting core (apply/postEvent/reverse/balance) + proposals
 │                              (propose → approve: posting stays a human act)
-├── tests/                     32 test files (node:test)
+├── tests/                     33 test files (node:test)
 ├── test_doc/                  Sample documents for the extraction/validation benches
 ├── documents/*.md             Design and milestone documentation (see below)
 └── var/                       Runtime storage for document originals + artifacts (not served)
@@ -813,7 +813,7 @@ KERNEL_SCOPE_GRANTS="admin:hil,admin:accounting,admin:finance,admin:warehouse,ad
 (`[kernel] authority mode=enforce grants=…`) so the elevation is visible in the log and
 removable by dropping the variable. `start.sh` grants it every scope the registry
 declares (`ceo, hil, accounting, finance, warehouse, production, procurement,
-operations, vendor`), which makes the operator account able to reach all 56 tools —
+operations, vendor`), which makes the operator account able to reach all 57 tools —
 reads and writes — while the *mechanism* stays an explicit grant rather than a wildcard.
 
 It may also approve a posting it proposed itself; that is recorded
@@ -868,7 +868,7 @@ and `.gitignore` excludes `.env*`, keys, `pat.db*` and runtime `var/`.
 **Executed during this audit** (`npm test`, `node --test tests/*.test.js`):
 
 ```
-tests 481   pass 456   fail 0   skipped 21
+tests 490   pass 465   fail 0   skipped 21
 ```
 
 The 21 skipped are the two PostgreSQL suites, which need a live database

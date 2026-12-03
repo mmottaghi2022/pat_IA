@@ -779,6 +779,21 @@ async function run(name, args = {}, persona = { name: "pat" }) {
             }
           }
 
+          // Debug_1 N2: `checkFilingGate` existed and was only ever called from tests, so a
+          // tax filing could be proposed against an unlocked period or a stale extract.
+          // The gate runs here, before the proposal exists.
+          const typeDef = xdocs.get(args.xdoc_type);
+          if (typeDef && typeDef.family === "tax") {
+            const gate = xdocs.checkFilingGate(args.xdoc_type, { ...overrides, ...(args.payload || {}) });
+            if (!gate.ok) {
+              return err("FILING_GATE_BLOCKED", `Cannot propose ${args.xdoc_type}: the filing gate refused it`, {
+                type: args.xdoc_type,
+                failures: gate.failures,
+                note: "A tax filing must be made against a locked period and the extract that period was locked with (TAX-2).",
+              });
+            }
+          }
+
           // A goods receipt becomes one movement PER LINE, so the tool has to be
           // able to record several proposals for one document. Everything else
           // returns a batch of exactly one.

@@ -447,7 +447,14 @@ function WarehouseModule() {
     return <div className="flex items-center justify-center h-32"><span className="text-sm font-mono" style={{ color: "#7A2E2E" }}>Error: {fetchError}</span></div>;
   }
   return (
-    <Section title="Warehouse" subtitle="Items, batches, and recent stock movements">
+    <Section
+      title="Warehouse"
+      subtitle={
+        itemRows && batchRows
+          ? "Items, batches, and recent stock movements"
+          : "Demo data — backend not reachable, showing sample values"
+      }
+    >
       <div className="grid grid-cols-2 gap-10">
         <div>
           <h3 className="text-sm mb-3" style={{ color: "#8A6D3B" }}>Items on hand</h3>

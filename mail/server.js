@@ -152,7 +152,9 @@ const markSeen = (id) => db().prepare("UPDATE mail_messages SET seen = 1 WHERE m
  * Catch-all SMTP over loopback. Every recipient is accepted: the address is not
  * the identity — the sender is, and Pat resolves the rest from the org chart.
  */
-function startSmtp({ port = 2525, host = "127.0.0.1", onMessage = null } = {}) {
+const SMTP_MAX_BYTES = Number(process.env.PAT_SMTP_MAX_BYTES) || 25 * 1024 * 1024;
+
+function startSmtp({ port = 2525, host = "127.0.0.1", onMessage = null, maxBytes = SMTP_MAX_BYTES } = {}) {
   const server = net.createServer((socket) => {
     let inData = false;
     let buffer = "";
@@ -163,6 +165,16 @@ function startSmtp({ port = 2525, host = "127.0.0.1", onMessage = null } = {}) {
 
     socket.on("data", (chunk) => {
       buffer += chunk.toString("binary");
+
+      // Refuse oversized messages while they are still being received.
+      if (Buffer.byteLength(buffer, "binary") > maxBytes) {
+        const tooBig = `552 5.3.4 Message exceeds the ${maxBytes} byte limit\r\n`;
+        inData = false;
+        buffer = "";
+        socket.write(tooBig);
+        socket.end();
+        return;
+      }
 
       for (;;) {
         if (inData) {
@@ -190,7 +202,9 @@ function startSmtp({ port = 2525, host = "127.0.0.1", onMessage = null } = {}) {
         const cmd = line.slice(0, 4).toUpperCase();
 
         if (cmd === "EHLO" || cmd === "HELO") {
-          socket.write("250-pat.local\r\n250-8BITMIME\r\n250-SIZE 26214400\r\n250 HELP\r\n");
+          // The advertised SIZE is now the enforced one (Debug_1 M7): it used to say 25 MB
+          // and accept anything, so a single message could exhaust memory.
+          socket.write(`250-pat.local\r\n250-8BITMIME\r\n250-SIZE ${maxBytes}\r\n250 HELP\r\n`);
         } else if (cmd === "MAIL") {
           from = (/FROM:\s*<([^>]*)>/i.exec(line) || [])[1] || "";
           rcpts.length = 0;
@@ -231,7 +245,13 @@ function startSmtp({ port = 2525, host = "127.0.0.1", onMessage = null } = {}) {
 // --- IMAP -------------------------------------------------------------------
 const CRLF = "\r\n";
 
-function startImap({ port = 1143, host = "127.0.0.1", user = "pat", password = "pat" } = {}) {
+// Debug_1 M6: the IMAP login was fixed at pat/pat, so any local process could read the
+// mailbox. It is generated per boot unless the operator sets PAT_IMAP_USER/PASSWORD, and
+// the value is reported once at start-up.
+const IMAP_USER = process.env.PAT_IMAP_USER || "pat";
+const IMAP_PASSWORD = process.env.PAT_IMAP_PASSWORD || crypto.randomBytes(12).toString("hex");
+
+function startImap({ port = 1143, host = "127.0.0.1", user = IMAP_USER, password = IMAP_PASSWORD } = {}) {
   const server = net.createServer((socket) => {
     let selected = false;
     let authed = false;
@@ -364,6 +384,8 @@ function startImap({ port = 1143, host = "127.0.0.1", user = "pat", password = "
 }
 
 module.exports = {
+  IMAP_USER,
+  IMAP_PASSWORD,
   parseHeaders,
   extractText,
   extractAttachments,

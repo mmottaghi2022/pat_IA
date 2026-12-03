@@ -383,6 +383,21 @@ const TOOLS = [
 
   // --- Parties / orders / documents --------------------------------------
   {
+    name: "set_vendor_terms",
+    description: "Record a vendor's delivery terms (incoterm), freight cost and notes, so landed cost is not silently the quoted price. The prompt instructs Pat to learn this; before this tool it had no way to store it (Debug_1 N4).",
+    mode: "write", scope: ["procurement", "accounting", "operations", "ceo"], category: "party",
+    required: ["vendor_name", "incoterm"],
+    properties: {
+      vendor_name: { type: "string", description: "Vendor company name" },
+      incoterm: { type: "string", enum: ["EXW", "FCA", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"], description: "Incoterms 2020 code" },
+      item_sku: { type: "string", description: "Optional: terms for one item rather than the vendor" },
+      freight_cost: { type: "string", description: "Known freight cost as a decimal string (money is never a float)" },
+      currency: { type: "string", description: "ISO 4217 code for freight_cost" },
+      notes: { type: "string", description: "What the vendor said about delivery" },
+      source: { type: "string", enum: ["learned", "manual", "quoted"], description: "Where the terms came from (default learned)" },
+    },
+  },
+  {
     name: "create_party",
     description: "Add a new vendor or customer to the pending queue for HIL review (SQLite pending_parties)",
     mode: "write", scope: ["procurement", "accounting", "operations", "ceo"], category: "party",
@@ -672,7 +687,7 @@ function getToolSchemas() {
 // Pat detects intent → MCP returns only these tools → prompt shrinks ~55%.
 const INTENT_TOOLS = {
   purchase_request: [
-    "send_message", "start_workflow", "advance_workflow", "decide",
+    "send_message", "start_workflow", "advance_workflow", "decide", "set_vendor_terms",
     "create_party", "record_invoice", "record_payment", "record_pi",
     "search_objects", "get_ledger", "lookup_bom", "create_item",
     "set_item_supplier", "check_stock", "get_followups", "create_party",

@@ -106,7 +106,7 @@ async function sendMail({ port, from, to = "pat@pat.local", subject, body }) {
 }
 
 /** Speak IMAP for real: capability, login, select, fetch, logout. */
-function imapSession({ port, user = "pat", password = "pat" }) {
+function imapSession({ port, user = mail.IMAP_USER, password = mail.IMAP_PASSWORD }) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ host: "127.0.0.1", port }, () => {});
     let out = "";
@@ -172,7 +172,7 @@ test("IMAP lets a mail client log in, select and read", async () => {
   assert.match(out, /a5 OK LOGOUT completed/);
 });
 
-test("IMAP refuses a wrong password", async () => {
+test("IMAP refuses the old fixed pat/pat credential", async () => {
   const out = await new Promise((resolve) => {
     const socket = net.createConnection({ host: "127.0.0.1", port: imap.port }, () => socket.write('a1 LOGIN "pat" "wrong"\r\n'));
     let buf = "";

@@ -8,13 +8,43 @@ const path = require("path");
 const fs = require("fs");
 const https = require("https");
 
+/**
+ * Resolve the model provider.
+ *
+ * Debug_1 M10: this threw at require-time if `~/.pi/agent/models.json` was absent, so the
+ * server could not start at all without a personal agent config — and `.env` was never
+ * read, so `OPENROUTER_API_KEY` from `.env.example` was decoration. The order is now:
+ *
+ *   1. models.json (provider `maxwel`) — the original mechanism, unchanged;
+ *   2. the environment: `PAT_MODEL_BASE_URL` + `PAT_MODEL_API_KEY` (+ `PAT_MODEL`), or
+ *      `OPENAI_BASE_URL` + `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` with the documented
+ *      default base URL;
+ *   3. a clear error naming what to set, instead of a stack trace about a missing file.
+ *
+ * Nothing here makes the model local: it names an endpoint. A remote endpoint stays remote.
+ */
 function loadProvider() {
-  const modelsPath = path.join(process.env.HOME, ".pi", "agent", "models.json");
-  const raw = fs.readFileSync(modelsPath, "utf-8");
-  const config = JSON.parse(raw);
-  const provider = config.providers.maxwel;
-  if (!provider) throw new Error("maxwel provider not found in pi config");
-  return provider;
+  const modelsPath = path.join(process.env.HOME || "", ".pi", "agent", "models.json");
+  try {
+    const config = JSON.parse(fs.readFileSync(modelsPath, "utf-8"));
+    const provider = config.providers && config.providers.maxwel;
+    if (provider && provider.baseUrl && provider.apiKey) return { ...provider, source: "models.json" };
+  } catch (_) {
+    // fall through to the environment
+  }
+
+  const baseUrl =
+    process.env.PAT_MODEL_BASE_URL ||
+    process.env.OPENAI_BASE_URL ||
+    (process.env.OPENROUTER_API_KEY ? "https://openrouter.ai/api/v1" : null);
+  const apiKey = process.env.PAT_MODEL_API_KEY || process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY || null;
+  if (baseUrl && apiKey) return { baseUrl, apiKey, source: "environment" };
+
+  throw new Error(
+    "No model provider configured. Either create ~/.pi/agent/models.json with providers.maxwel " +
+      "{baseUrl, apiKey}, or set PAT_MODEL_BASE_URL and PAT_MODEL_API_KEY (or OPENAI_*/OPENROUTER_API_KEY) " +
+      "in .env. The chat copilot needs an OpenAI-compatible endpoint; the rest of the system runs without one."
+  );
 }
 
 const provider = loadProvider();

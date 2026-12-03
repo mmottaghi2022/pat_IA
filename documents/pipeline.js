@@ -242,6 +242,12 @@ async function ingestFromIntake(filename, { uploadedBy = "watch" } = {}) {
   if (!abs.startsWith(path.resolve(cfg.intakeRoot) + path.sep)) throw new intake.IntakeError("BAD_FILENAME", "Path escapes the intake folder");
   if (!fs.existsSync(abs)) throw new intake.IntakeError("NOT_FOUND", `No file named "${safe}" in the intake folder`, 404);
 
+  // Debug_1 N3: statSync follows a symlink, so write access to the watched folder was
+  // enough to have the harness read (and store) an arbitrary file. lstat refuses the link.
+  const lstat = fs.lstatSync(abs);
+  if (lstat.isSymbolicLink()) {
+    throw new intake.IntakeError("INTAKE_SYMLINK_REFUSED", `"${safe}" is a symbolic link; intake accepts real files only`, 400);
+  }
   const stat = fs.statSync(abs);
   if (!stat.isFile()) throw new intake.IntakeError("NOT_A_FILE", "Intake entry is not a regular file");
   if (stat.size > cfg.maxBytes) throw new intake.IntakeError("FILE_TOO_LARGE", "File exceeds DOC_MAX_BYTES", 413);

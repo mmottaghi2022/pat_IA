@@ -7,6 +7,10 @@
 //      DATABASE_URL=postgres://localhost/core node server.js
 // ============================================================================
 
+// Debug_1 M10: `.env` was never loaded, so the documented file did nothing and every
+// setting had to be exported by hand. Loaded before anything reads process.env.
+require("./kernel/env").load();
+
 const express = require("express");
 const { Pool } = require("pg");
 const { buildSystemPrompt, chat } = require("./pat-ai");
@@ -2105,6 +2109,46 @@ async function executeTool(tool, persona) {
           args.valid_from || null, args.valid_to || null, args.reason || null, args.scope ? JSON.stringify(args.scope) : null
         );
         return { success: true, delegation: pat.prepare("SELECT * FROM delegations WHERE delegation_id = ?").get(id) };
+      }
+
+      case "set_vendor_terms": {
+        // Debug_1 N4: the prompt instructs Pat to record delivery terms in `vendor_terms`,
+        // and no tool could write that table — the instruction was unfulfillable.
+        const existing = pat
+          .prepare("SELECT term_id FROM vendor_terms WHERE lower(vendor_name) = lower(?) AND coalesce(item_sku,'') = coalesce(?,'')")
+          .get(args.vendor_name, args.item_sku || null);
+        const values = [
+          args.vendor_name,
+          args.item_sku || null,
+          String(args.incoterm).toUpperCase(),
+          args.freight_cost == null ? null : String(args.freight_cost),
+          args.currency || "USD",
+          args.source || "learned",
+          args.notes || null,
+        ];
+        if (existing) {
+          pat
+            .prepare(
+              `UPDATE vendor_terms SET incoterm = ?, freight_cost = ?, currency = ?, source = ?, notes = ?, updated_at = datetime('now')
+                WHERE term_id = ?`
+            )
+            .run(values[2], values[3], values[4], values[5], values[6], existing.term_id);
+        } else {
+          pat
+            .prepare(
+              `INSERT INTO vendor_terms (vendor_name, item_sku, incoterm, freight_cost, currency, source, notes)
+               VALUES (?,?,?,?,?,?,?)`
+            )
+            .run(...values);
+        }
+        return {
+          success: true,
+          vendor_name: args.vendor_name,
+          incoterm: String(args.incoterm).toUpperCase(),
+          freight_cost: args.freight_cost ?? null,
+          note: existing ? "terms updated" : "terms recorded",
+          hint: String(args.incoterm).toUpperCase() === "EXW" ? "EXW excludes freight — ask for the freight cost before quoting landed cost" : undefined,
+        };
       }
 
       case "create_party": {
