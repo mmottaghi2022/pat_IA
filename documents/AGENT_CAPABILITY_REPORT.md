@@ -287,6 +287,13 @@ queries we wrote ourselves.
 
 **Only then** — vectors, on a trigger from §3.3.
 
+> **Superseded in part:** `documents/MILESTONE_M12_JOINT_RAG.md` turns this sequencing into a design —
+> a joint index over records, text and signed outcomes, in which the vector layer is one ranking
+> signal rather than a separate system, and in which the learning mechanism that already exists
+> (approved amendments, resolved reviews, decision outcomes, validated reports) updates the index
+> under a conformance gate. P1 of that milestone delivers Xdoc navigation with **no** embedding model
+> at all, which is the part that was actually missing.
+
 ---
 
 ## 5. One paragraph, for a decision-maker

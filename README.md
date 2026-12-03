@@ -768,6 +768,7 @@ Key design/milestone documents:
 | [`documents/FX_BOUNDARY_IMPLEMENTATION.md`](documents/FX_BOUNDARY_IMPLEMENTATION.md) | **The FX boundary model, as built**: original currency is the record, the functional amount is produced once at a named boundary with the rate/type/source/pair stored beside it, the rate store is append-only, and T1–T8 are verified to the cent — with the chart split still a human decision |
 | [`documents/PEOPLE_AND_PERMISSIONS.md`](documents/PEOPLE_AND_PERMISSIONS.md) | **Declaring people, roles and permissions**: a scopes/roles/person-grants model with an editable matrix, four guards (no lockout, no invention, no escalation, no silent change), an append-only declaration log, and a screen the browser check drives by clicking |
 | [`documents/AGENT_CAPABILITY_REPORT.md`](documents/AGENT_CAPABILITY_REPORT.md) | **What the agent can actually do**: the five-stage pipeline, measured procedure detection (7/12 correct), the intent/tool reachability gaps, and a vector-RAG verdict with numbers — not yet, with measurable triggers |
+| [`documents/MILESTONE_M12_JOINT_RAG.md`](documents/MILESTONE_M12_JOINT_RAG.md) | **The joint index (design)**: one graph over Xdoc types with their 2 242 mandatory fields, object tags, registry obligations and document text — with the vector layer as one ranking signal, coverage/gap assembly so Pat knows what is *missing*, and a self-updating loop fed only by signed outcomes under an eval gate |
 
 ---
 
