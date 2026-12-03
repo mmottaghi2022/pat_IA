@@ -97,6 +97,21 @@ else
 fi
 export PAT_PIN="$PAT_DEV_PIN"
 
+# --- 1c. operator account scopes -----------------------------------------
+# An account named `admin` is not a superuser by construction: the kernel has no
+# wildcard role, by design (Debug_1 K3/"system is not a wildcard"). If such a person
+# exists, it gets its extra scopes through the ONE auditable elevation path —
+# KERNEL_SCOPE_GRANTS — which the kernel logs at boot. Set this to empty to remove it.
+if node -e '
+  const path = require("path");
+  const Database = require(path.join(process.cwd(), "node_modules", "better-sqlite3"));
+  const db = new Database(process.env.PAT_DB || path.join(process.cwd(), "pat.db"));
+  process.exit(db.prepare("SELECT 1 FROM persons WHERE lower(name) = ?").get("admin") ? 0 : 1);
+' 2>/dev/null; then
+  export KERNEL_SCOPE_GRANTS="${KERNEL_SCOPE_GRANTS:-admin:hil,admin:accounting,admin:finance,admin:warehouse,admin:production,admin:procurement,admin:operations}"
+  say_ok "operator account 'admin' present — scopes elevated via KERNEL_SCOPE_GRANTS"
+fi
+
 # --- 2. clear stale CLI processes (makes start idempotent) ------------------
 step "2/4  Clearing stale Pat CLI processes ($SCOPE)"
 stale="$(pat_cli_pids "$SCOPE")"

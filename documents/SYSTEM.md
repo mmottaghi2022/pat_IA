@@ -260,6 +260,9 @@ flowchart LR
   `would_block` in the trace, for observing real traffic before enforcement can break a flow.
 - `KERNEL_SCOPE_GRANTS="ceo:hil,finance:accounting"` is the only elevation path — explicit
   and auditable. There is no implicit admin role and `system` is not a wildcard.
+- An **operator account** therefore follows the same rule: `role = admin` carries no
+  implicit scope, and the account's powers are exactly what `KERNEL_SCOPE_GRANTS`
+  lists for that role (logged at boot, removable by dropping the variable).
 
 ### 3.5 Intent filtering
 

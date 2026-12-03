@@ -790,6 +790,25 @@ PAT_HOST=0.0.0.0 PAT_ALLOWED_ORIGINS=https://pat.example node server.js
 marks those logins as `dev-seed`. On a real deployment set per-person PINs with
 `scripts/set-credential.js` and never set `PAT_DEV_PIN`.
 
+### Operator account
+
+There is no built-in admin and no wildcard role: the kernel has none by design, so a
+single all-powerful account has to be created and its scopes granted **explicitly**.
+
+```bash
+node scripts/set-credential.js --name admin --pin '<pin>' --create --role admin
+# then start the backend with the scopes that role should hold:
+KERNEL_SCOPE_GRANTS="admin:hil,admin:accounting,admin:finance,admin:warehouse,admin:production,admin:procurement,admin:operations" \
+  node server.js
+```
+
+`role = admin` carries **no implicit scope**; everything it can do comes from
+`KERNEL_SCOPE_GRANTS`, which the kernel prints at boot
+(`[kernel] authority mode=enforce grants=…`) so the elevation is visible in the log and
+removable by dropping the variable. `start.sh` sets that grant automatically *if* a
+person named `admin` exists. Segregation is unaffected: accounting still cannot use
+HIL tools, and HIL still cannot post an invoice.
+
 ### Local document conversion
 
 ```bash

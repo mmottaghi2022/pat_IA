@@ -359,6 +359,13 @@ examine them and this milestone does not claim to.
 | `scripts/start.sh`, `scripts/pat-manifest.sh` | dev PIN provisioning; `pat_db_label` (no credentials printed) |
 | `tests/security-wave1.test.js` | 23 tests, one per property above |
 
+**Operator account.** An `admin` person (role `admin`) was created on demand with
+`scripts/set-credential.js --create --role admin`. The role has **no implicit scope**;
+its reach comes from `KERNEL_SCOPE_GRANTS`, printed at boot. This keeps the "no
+wildcard role" property that K3/N8 were about — the elevation is a named, logged,
+removable grant rather than a code path. Segregation verified: accounting is still
+refused HIL tools and HIL is still refused `record_invoice`.
+
 ## 12. Definition of done
 
 All 42 findings carry a verdict **and** a resolution (fixed with commit, redesigned with a

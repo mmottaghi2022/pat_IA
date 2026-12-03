@@ -70,16 +70,35 @@ function askHidden(question) {
   const name = arg("name") || process.env.PAT_NAME;
   let pin = arg("pin") || process.env.PAT_PIN || null;
   const revoke = flag("revoke");
+  const create = flag("create");
+  const role = arg("role") || null;
 
   if (!name) {
     console.error("usage: set-credential.js --name <person> (--pin <pin> | --revoke | --list)");
     process.exit(2);
   }
 
-  const person = db.prepare("SELECT name FROM persons WHERE lower(name) = lower(?)").get(name);
+  let person = db.prepare("SELECT name, role FROM persons WHERE lower(name) = lower(?)").get(name);
   if (!person) {
-    console.error(`no person named "${name}". Known: ` + db.prepare("SELECT name FROM persons ORDER BY name").all().map((r) => r.name).join(", "));
-    process.exit(1);
+    if (!create) {
+      console.error(`no person named "${name}". Known: ` + db.prepare("SELECT name FROM persons ORDER BY name").all().map((r) => r.name).join(", "));
+      console.error(`To create an operator account: --create --role <role>  (roles: ceo, finance, accounting, operations, warehouse, production, procurement, hil, vendor)`);
+      process.exit(1);
+    }
+    // `admin` is a role with NO implicit scopes: it only holds what KERNEL_SCOPE_GRANTS
+    // gives it. That keeps elevation explicit and auditable instead of a wildcard.
+    const ROLE_SET = ["ceo", "finance", "accounting", "operations", "warehouse", "production", "procurement", "hil", "vendor", "admin"];
+    if (!role || !ROLE_SET.includes(role)) {
+      console.error(`--create needs --role, one of: ${ROLE_SET.join(", ")}`);
+      process.exit(2);
+    }
+    db.prepare("INSERT INTO persons (person_id, name, role, key_algorithm, key_status) VALUES (?,?,?,'ed25519','active')").run(
+      "person-" + require("crypto").randomUUID(),
+      name,
+      role
+    );
+    person = { name, role };
+    console.log(`created person ${name} with role ${role}`);
   }
 
   if (revoke) {
