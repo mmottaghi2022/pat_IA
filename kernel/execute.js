@@ -9,6 +9,13 @@ const { getTool } = require("./registry");
 const authority = require("./authority");
 
 /** Validate required args against the tool's schema. Returns an error string or null. */
+/**
+ * Validate a tool call against the registry schema.
+ *
+ * Debug_1 K4: this used to check only that required arguments were *present*, so a
+ * string reached a SQL interval, a number arrived as "12abc", and an enum accepted
+ * anything. The registry already declares every type — it was simply not read.
+ */
 function validateArgs(tool, args) {
   const required = tool.required || [];
   const missing = required.filter(
@@ -17,7 +24,49 @@ function validateArgs(tool, args) {
   if (missing.length) {
     return `Missing required argument(s): ${missing.join(", ")}`;
   }
+
+  const props = tool.properties || {};
+  for (const [name, value] of Object.entries(args || {})) {
+    if (value === undefined || value === null) continue;
+    const spec = props[name];
+    if (!spec || !spec.type) continue; // undeclared extras are allowed, but untyped
+    const bad = typeMismatch(name, value, spec);
+    if (bad) return bad;
+  }
   return null;
+}
+
+/** @returns {string|null} a message when the value does not match its declared type */
+function typeMismatch(name, value, spec) {
+  switch (spec.type) {
+    case "integer": {
+      if (!Number.isInteger(value)) return `"${name}" must be an integer`;
+      if (spec.minimum !== undefined && value < spec.minimum) return `"${name}" must be ≥ ${spec.minimum}`;
+      if (spec.maximum !== undefined && value > spec.maximum) return `"${name}" must be ≤ ${spec.maximum}`;
+      return null;
+    }
+    case "number": {
+      if (typeof value !== "number" || !Number.isFinite(value)) return `"${name}" must be a number`;
+      if (spec.minimum !== undefined && value < spec.minimum) return `"${name}" must be ≥ ${spec.minimum}`;
+      if (spec.maximum !== undefined && value > spec.maximum) return `"${name}" must be ≤ ${spec.maximum}`;
+      return null;
+    }
+    case "boolean":
+      return typeof value === "boolean" ? null : `"${name}" must be true or false`;
+    case "array":
+      return Array.isArray(value) ? null : `"${name}" must be an array`;
+    case "object":
+      return value && typeof value === "object" && !Array.isArray(value) ? null : `"${name}" must be an object`;
+    case "string": {
+      if (typeof value !== "string") return `"${name}" must be a string`;
+      if (spec.enum && !spec.enum.includes(value)) {
+        return `"${name}" must be one of: ${spec.enum.join(", ")}`;
+      }
+      return null;
+    }
+    default:
+      return null;
+  }
 }
 
 /**
@@ -99,4 +148,4 @@ async function execute(toolCall, persona, implementation, trace) {
   return result;
 }
 
-module.exports = { execute, validateArgs, authority };
+module.exports = { execute, validateArgs, typeMismatch, authority };

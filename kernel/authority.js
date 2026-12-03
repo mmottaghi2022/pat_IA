@@ -29,6 +29,8 @@
 
 const { db } = require("../documents/config");
 
+// Retained for backwards compatibility with existing imports only. It is NOT used for
+// authorisation any more (Debug_1 K3): a title is request data.
 const TITLE_ROLES = {
   accountant: "accounting",
   hil: "hil",
@@ -73,40 +75,40 @@ function handle() {
   }
 }
 
-const cache = new Map(); // name(lowercase) -> { role, found }
+// Cache keyed on the resolved identity ONLY for people who exist in `persons`. The
+// previous cache was keyed on the name alone and was filled even for unknown names,
+// so a role minted from a title was reused later for the same name without one
+// (Debug_1 N7). Unknown callers are never cached.
+const cache = new Map(); // lowercase name -> { role, identified: true, source: "persons" }
 
 /**
  * Resolve the caller's identity and role.
- * The DB is the only source of truth; `persona.role` from a request is ignored.
+ *
+ * The DB is the only source of truth. Deliberate removals (Debug_1 K3):
+ *   · no title fallback — "Accountant" is a string in a request, not a credential;
+ *   · an unknown name is NOT identified, so every write tool refuses it;
+ *   · only DB-resolved identities are memoised, and a person's role change is picked
+ *     up by invalidate() (called after persons/credential changes).
  */
 function resolve(persona) {
   const name = persona && typeof persona.name === "string" ? persona.name.trim() : "";
   if (!name) return { name: null, role: null, identified: false, source: "none" };
 
   const key = name.toLowerCase();
-  if (cache.has(key)) return cache.get(key);
-
-  let actor = { name, role: null, identified: true, source: "unknown-person" };
+  if (cache.has(key)) return { ...cache.get(key), name };
 
   const pat = handle();
-  if (pat) {
-    try {
-      const row = pat.prepare("SELECT role FROM persons WHERE lower(name) = lower(?)").get(name);
-      if (row) {
-        actor = { name, role: String(row.role || "").toLowerCase() || null, identified: true, source: "persons" };
-      } else if (persona.title) {
-        const byTitle = TITLE_ROLES[String(persona.title).trim().toLowerCase()];
-        if (byTitle) actor = { name, role: byTitle, identified: true, source: "title" };
-      }
-    } catch (_) {
-      // persons table unavailable (fresh/bare DB): fall back to the title map.
-      if (persona.title) {
-        const byTitle = TITLE_ROLES[String(persona.title).trim().toLowerCase()];
-        if (byTitle) actor = { name, role: byTitle, identified: true, source: "title" };
-      }
-    }
-  }
+  if (!pat) return { name, role: null, identified: false, source: "no-person-master" };
 
+  let row = null;
+  try {
+    row = pat.prepare("SELECT name, role FROM persons WHERE lower(name) = lower(?)").get(name);
+  } catch (_) {
+    return { name, role: null, identified: false, source: "no-person-master" };
+  }
+  if (!row) return { name, role: null, identified: false, source: "unknown-person" };
+
+  const actor = { name: row.name, role: String(row.role || "").toLowerCase() || null, identified: true, source: "persons" };
   cache.set(key, actor);
   return actor;
 }
@@ -120,28 +122,42 @@ function invalidate() {
  * Decide whether `actor` may call `tool`.
  * @returns {{allowed:boolean, code?:string, message?:string, wouldBlock?:boolean}}
  */
+/**
+ * Decide whether `actor` may call `tool`.
+ *
+ * Debug_1 N8: `scope` was declared on 5 of 56 tools, so 25 of 30 write tools were
+ * open to any identified caller. Every write tool now declares a scope (a role name
+ * or a list of role names), and a write tool that declares none is DENIED rather
+ * than defaulting to "anyone" — a missing scope is a registry bug, not a permission.
+ */
 function check(tool, actor) {
-  const scope = tool.scope || "*";
+  const declared = tool.scope;
+  const scopes = Array.isArray(declared) ? declared : declared ? [declared] : [];
   const needsActor = tool.mode === "write";
   const decision = (allowed, code, message) => ({ allowed, code, message, wouldBlock: !allowed && mode === "log" });
 
+  if (needsActor && !scopes.length) {
+    return decision(false, "SCOPE_UNDECLARED", `"${tool.name}" is a write tool with no declared scope — the registry must be fixed`);
+  }
+  if (!scopes.length) scopes.push("*");
+
   if (!actor || !actor.identified) {
     if (needsActor) return decision(false, "ACTOR_REQUIRED", `"${tool.name}" is a write tool and requires an identified actor`);
-    if (scope === "*") return decision(true);
-    return decision(false, "ACTOR_REQUIRED", `"${tool.name}" requires an identified actor (scope ${scope})`);
+    if (scopes.includes("*")) return decision(true);
+    return decision(false, "ACTOR_REQUIRED", `"${tool.name}" requires an identified actor (scope ${scopes.join("/")})`);
   }
 
-  if (scope === "*") return decision(true);
+  if (scopes.includes("*")) return decision(true);
 
   const role = actor.role;
-  const granted = role && grants.has(role) && grants.get(role).has(scope);
+  const granted = role && [...grants.values()].some((set) => scopes.some((sc) => set.has(sc))) && grants.has(role) && scopes.some((sc) => grants.get(role).has(sc));
 
-  if (role === scope || granted) return decision(true);
+  if (scopes.includes(role) || granted) return decision(true);
 
   return decision(
     false,
     "FORBIDDEN_SCOPE",
-    `"${tool.name}" requires scope "${scope}"; ${actor.name} resolves to role ${role ? `"${role}"` : "(none)"}`
+    `"${tool.name}" requires scope ${scopes.map((x) => `"${x}"`).join(" or ")}; ${actor.name} resolves to role ${role ? `"${role}"` : "(none)"}`
   );
 }
 

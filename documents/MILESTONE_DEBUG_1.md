@@ -1,7 +1,8 @@
 # Debug_1 — external code-review remediation register
 
-> **Status: OPEN — verified, not fixed.** Every finding has been reproduced against the code
-> (2026-12-01). No application code has been changed; this commit changes documentation only.
+> **Status: OPEN — wave 1 landed.** All 42 findings were reproduced against the code on
+> 2026-12-01. **Wave 1 (access control) is now implemented and verified against the running
+> server** — see §5.0. Waves 2–5 remain open.
 
 | | |
 |---|---|
@@ -33,6 +34,37 @@ Separately: the review's *final verdict* — no real data, no network exposure, 
 state — is **adopted without qualification**. K2 is not a theoretical exposure. It was
 demonstrated: the 2.5 MB SQLite database was downloaded over HTTP without credentials, and the
 `/var` deny-rule was bypassed with percent-encoding to retrieve a converted document.
+
+### 1.1 Wave 1 result — verified against the running server
+
+The probes that demonstrated the exposures now fail. Same machine, same database:
+
+| Probe | Before (2026-12-01) | After wave 1 |
+|---|---|---|
+| `GET /pat.db` | **200**, 2,572,288 bytes of SQLite | **404** |
+| `GET /%76ar/documents/…/document.json` | **200**, 84,888 bytes | **404** |
+| `GET /README.md` (served by `express.static('.')`) | 200 | **404** (only `public/` is served) |
+| `GET /.env` | 404 (dotfile) | 404 |
+| `POST /api/operations` (no session) | 400 → route ran | **401 UNAUTHENTICATED** |
+| `POST /api/reset` (no session) | 200, wiped eight tables | **401** |
+| `POST /api/reset` (session, accounting role) | n/a | **403 FORBIDDEN_ROLE** |
+| `POST /api/pat/chat` (no session) | ran, caller chose the model | **401** |
+| MCP `confirm_object` with `persona:{name:"Zed2",title:"HIL"}` | **passed the `hil` scope** | **401** (no session) → and a title no longer mints a role |
+| Session body claiming another person | was honoured | **403 IDENTITY_MISMATCH** |
+| `POST /api/session` with an unknown name | n/a | 401, identical answer to a wrong PIN |
+
+Three defects were found **in the fix itself** while verifying it, which is why this
+section exists rather than a claim of success:
+
+1. The gate was first mounted *after* the route definitions, so `POST /api/operations`
+   still answered 400 (route ran) instead of 401. Express matches in registration
+   order; the gate now sits before the first route.
+2. `PAT_ALLOW_REMOTE` was mapped to "any non-loopback client may use the ingest API"
+   (M8) — separated.
+3. The demo reset route raised `FOREIGN KEY constraint failed` the first time it was
+   actually exercised: it deleted parents before children, and `vendor_supplies`
+   referenced `objects`. Fixed with deferred FK checks; the route now also requires
+   HIL/CEO and records a `demo_reset` auth event.
 
 ## 2. What could and could not be tested
 
@@ -80,10 +112,10 @@ Four decision classes. The class determines who owns the work and when it can la
 
 | ID | Verdict | Decision | Wave |
 |---|---|---|---|
-| **K1** No auth on 59 app routes; binds all interfaces; reset + model choice caller-controlled | **Confirmed** (inspection) | **FIX** — bind `127.0.0.1` by default, auth middleware before every route, drop reset from normal operation, server-side model allow-list | 1 |
-| **K2** `pat.db` and evidence downloadable over HTTP; `/var` deny bypassable | **Confirmed — demonstrated** (evidence 1–3) | **FIX** — serve only a `public/` root; resolve and compare the decoded path; keep runtime data outside the served tree | 1 |
-| **K3** Identity/role from the request; title fallback mints roles | **Confirmed — worse** (evidence 5–9): a fabricated name + `title:"HIL"` satisfies the `hil` scope, so all 30 write tools are reachable, not 25 | **REDESIGN** — identity only from an authenticated session; delete the title fallback; unknown caller = rejected | 1 |
-| **K4** SQL injection via `create_followup` | **Confirmed** (interpolation at `server.js:2194`; `validateArgs` checks presence only) | **FIX** — bind the value as a parameter; add type/range/enum validation to the gate | 1 |
+| **K1** No auth on 59 app routes; binds all interfaces; reset + model choice caller-controlled | **Confirmed** → **FIXED (wave 1)** | Session gate on `/api` mounted before the first route; loopback bind by default (a network bind with `PAT_AUTH=0` refuses to start); model pinned by `PAT_MODEL`; reset requires HIL/CEO and is audited | 1 ✅ |
+| **K2** `pat.db` and evidence downloadable over HTTP; `/var` deny bypassable | **Confirmed — demonstrated** → **FIXED (wave 1)** | Only `public/` is served; runtime data is outside it, so the encoded-path trick has nothing to reach | 1 ✅ |
+| **K3** Identity/role from the request; title fallback mints roles | **Confirmed — worse** (evidence 5–9) → **FIXED (wave 1)** | Identity only from a session (PIN → scrypt → HMAC token); title fallback deleted; unknown caller fails closed; a body persona that differs from the session is refused | 1 ✅ |
+| **K4** SQL injection via `create_followup` | **Confirmed** → **FIXED (wave 1)** | Value bound as `$7::int`; `validateArgs` now enforces declared types, enums and ranges on every argument; the sibling `createFollowup` was parameterised too | 1 ✅ |
 | **K5** Fresh install fails on four independent defects | **Confirmed** (evidence 12–13) | **FIX** — but the contra-asset rule is a **REDESIGN**: `asset`+`credit` is correct accounting, so the "one hard rule" trigger is wrong, not the seed | 2 |
 | **K6** `weighted_average` never decrements stock and never checks sufficiency | **Confirmed** (FIFO branch updates `quantity_remaining`; weighted-average branch does not) | **REBUILD** — part of the posting core (§6) | 3 |
 
@@ -123,12 +155,12 @@ Four decision classes. The class determines who owns the work and when it can la
 | **M5** Mail marked processed before processing finishes | **Confirmed** (`processed = 1` before dispatch) | FIX | 4 |
 | **M6** Mail sender forgeable; IMAP `pat`/`pat` | **Confirmed** (loopback-only, so impact is local) | FIX — random credentials at start, document the trust boundary | 5 |
 | **M7** SMTP advertises 25 MB, enforces nothing | **Confirmed** (EHLO advertises `SIZE`; no DATA cap) | FIX | 5 |
-| **M8** `PAT_ALLOW_REMOTE=1` also opens `/api/ingest` | **Confirmed** (auth middleware short-circuits on `allowRemote`) | FIX — separate the two switches | 1 |
-| **M9** Local-converter check accepts any dotless host; redirects not checked | **Confirmed** (`[a-z0-9-]+` in `PRIVATE_HOSTS`; no `redirect: "manual"`) | FIX | 1 |
+| **M8** `PAT_ALLOW_REMOTE=1` also opens `/api/ingest` | **Confirmed** → **FIXED (wave 1)** | A remote converter no longer implies an open API: the ingest check accepts loopback or a bearer token only | 1 ✅ |
+| **M9** Local-converter check accepts any dotless host; redirects not checked | **Confirmed** → **FIXED (wave 1)** | Dotless hosts removed from the allowlist; both converter request paths refuse a 3xx (`CONVERTER_REDIRECT_REFUSED`) | 1 ✅ |
 | **M10** `models.json` required at load; `.env` never loaded; `OPENROUTER_API_KEY` unused | **Confirmed** (no `dotenv`, no reference) | FIX — explicit provider config with a clear failure | 5 |
 | **M11** CDN scripts without SRI | **Confirmed** (4 scripts, 0 `integrity`) | FIX — vendor the assets | 5 |
 | **M12** Hard-coded API base; sample data shown unlabelled | **Confirmed with correction**: the **Ledger** module *does* label demo data; **Warehouse** silently falls back to the `ITEMS`/`BATCHES`/`MOVEMENTS` constants with a static subtitle | FIX | 5 |
-| **M13** Start script prints `DATABASE_URL` | **Confirmed** — `scripts/start.sh:55` prints `$(pat_db_url)`, which returns `DATABASE_URL`, credentials included. (Our first grep missed it because the call site is indirect; the review's line reference was exact) | FIX | 1 |
+| **M13** Start script prints `DATABASE_URL` | **Confirmed** — `scripts/start.sh:55` printed `$(pat_db_url)`, credentials included (our first grep missed it: the call site is indirect; the review's line reference was exact) | **FIXED (wave 1)** — `pat_db_label` prints host/database only | 1 ✅ |
 | **M14** Master data in both stores, no shared transaction | **Confirmed** | REDESIGN — one owner per domain | 5 |
 | **M15** `server.js` 3,671 lines mixing schema, posting, routes, tools | **Confirmed** | REDESIGN — follows from §6 | 5 |
 | **N1** `computeDocumentHash` omits nested field content | **Confirmed — demonstrated** (evidence 10: different invoice lines, identical hash) | FIX | 5 |
@@ -142,8 +174,8 @@ Four decision classes. The class determines who owns the work and when it can la
 
 | ID + finding | Verdict | Decision | Wave |
 |---|---|---|---|
-| **N7** Role cache poisoning — `authority.resolve()` memoises by lowercase name only, ignoring the title used, so a role minted by `title:"HIL"` is reused for that name later (evidence 9) | **Confirmed — demonstrated** | FIX — cache only DB-resolved identities, or key on the full input | 1 |
-| **N8** Scope coverage is thin, not absent — only 5 of 56 tools declare a scope and 25 of 30 write tools declare none, so enforcement protects 5 tools, and K3 reaches even those | **Confirmed** | REDESIGN with K3 — every write tool declares a scope; default deny | 1 |
+| **N7** Role cache poisoning — `authority.resolve()` memoises by lowercase name only, ignoring the title used, so a role minted by `title:"HIL"` is reused for that name later (evidence 9) | **Confirmed — demonstrated** | **FIXED (wave 1)** — only DB-resolved identities are cached, and unknown callers never are | 1 ✅ |
+| **N8** Scope coverage is thin, not absent — only 5 of 56 tools declare a scope and 25 of 30 write tools declare none, so enforcement protects 5 tools, and K3 reaches even those | **Confirmed** | **FIXED (wave 1)** — all 30 write tools declare a scope (lists where several roles legitimately act); a write tool with no scope is denied (`SCOPE_UNDECLARED`) | 1 ✅ |
 | **D1** `README.md` and `documents/SYSTEM.md` described the `/var` deny rule as effective and `static/` as an asset directory. Both corrected: the deny rule is bypassable (K2) and `static` is a stray PNG | **Confirmed — fixed** | FIX (done) | — |
 
 ## 6. Decision D-CORE-1: the accounting core — extract first, then Rust
@@ -253,7 +285,7 @@ Required before any posting code is called "traceable":
 | Wave | Content | Findings | Exit criterion |
 |---|---|---|---|
 | **0** | Verify | all 42 | **done** — this document |
-| **1** | Access control | K1–K4, K3/N7/N8, M8, M9, M13 | loopback bind; auth before every route; `public/` only; no caller-supplied identity; injection closed; no credentials printed |
+| **1** | Access control | K1–K4, N7, N8, M8, M9, M13 | **✅ done (2026-12-02)** — loopback bind; session gate before every route; `public/` only; identity from the session; injection closed; no credentials printed; 23 tests in `tests/security-wave1.test.js` |
 | **2** | Install + tests | K5, H15 | `setup.sh` green on an empty DB in CI; posting/stock/reversal/denial tests run against PostgreSQL |
 | **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | §6.5 criteria 1–3 |
 | **4** | One posting path | H1–H6, M1–M5 | only proposals from tools/routes; approval binds the displayed values; one writer |
@@ -307,6 +339,25 @@ examine them and this milestone does not claim to.
 4. **N6 repository hygiene** — one tracked RTF review and one stray PNG; untrack or keep?
 5. **Reconciliation** — was this instance ever reachable beyond loopback? That decides whether
    wave 1's exit includes treating `pat.db` contents as exposed.
+
+## 11.1 What wave 1 changed (files)
+
+| File | Change |
+|---|---|
+| `migrations/018_sessions.sql` | `persons.credential_hash`, `sessions`, `auth_events` |
+| `kernel/session.js` | scrypt PIN, HMAC session tokens, login lockout, revocation, audit |
+| `kernel/auth.js` | `/api` gate: token, same-site `Origin`, JSON-only bodies, identity mismatch |
+| `kernel/authority.js` | title fallback removed, unknown = not identified, cache fix, array scopes, `SCOPE_UNDECLARED` |
+| `kernel/execute.js` | `validateArgs` enforces types, enums and ranges |
+| `kernel/registry.js` | every write tool scoped; money arguments declared as decimal strings |
+| `server.js` | gate before the first route; session routes; identity from `req.actor`; model pinned; reset role-gated + FK-safe; `create_followup` bound |
+| `documents/routes.js` | `PAT_ALLOW_REMOTE` no longer opens the API |
+| `documents/docling.js` | dotless hosts refused; redirects refused on both call paths |
+| `public/` (moved) | `index.html`, `main-platform.jsx`, `ledger-dashboard.jsx` + login gate; token on every request; same-origin API base |
+| `pat-cli.js`, `pat-vendor-cli.js` | sign in at start-up, bearer token on every call |
+| `scripts/set-credential.js` | new: set / revoke a PIN, list credentials |
+| `scripts/start.sh`, `scripts/pat-manifest.sh` | dev PIN provisioning; `pat_db_label` (no credentials printed) |
+| `tests/security-wave1.test.js` | 23 tests, one per property above |
 
 ## 12. Definition of done
 

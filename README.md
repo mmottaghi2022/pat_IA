@@ -249,10 +249,9 @@ flowchart LR
 - Deterministic intake checks: allowed extension, magic-byte signature, declared MIME,
   size ceiling, filename sanity, page count.
 - Originals and derived artifacts are stored under a configured root (`var/documents` by
-  default). A literal-path deny rule runs before the static handler — but it matches the
-  *encoded* path, so `/%76ar/…` reaches the files anyway, and `pat.db` is served openly by the
-  same handler. Both are verified exposures (Debug_1 **K2**) and are fixed in wave 1 of
-  [Debug_1](documents/MILESTONE_DEBUG_1.md).
+  default), outside the served static root (`public/`), so they are not reachable over
+  HTTP at all. Before Debug_1 wave 1 this rule was bypassable with `/%76ar/…` and `pat.db`
+  was served outright (K2); both are now 404.
 - Every state change is appended to `document_audit`; the audit chain can be verified
   (`GET /api/ingest/audit/verify`).
 - Interrupted work is recoverable: `resumeQueued()` re-queues documents stuck mid-flight,
@@ -600,7 +599,7 @@ guarantee.
 |---|---|
 | Document conversion is local by default | Docling Serve on loopback; `assertLocal()` refuses non-private hosts (`REMOTE_CONVERTER_BLOCKED`) |
 | Opt-in required to leave the machine | `PAT_ALLOW_REMOTE=1` is the only path to a remote converter, and its error text states the consequence |
-| Intended: raw evidence not served over HTTP | `/var` and `/storage` are denied by a literal-path rule before the static handler — **bypassable**, see Debug_1 K2 |
+| Raw evidence not served over HTTP | Only `public/` is served; `pat.db`, `var/` and `.env` are not reachable (was bypassable before Debug_1 wave 1 — see K2) |
 | Currencies, amounts, identities stay in the operator's own databases | PostgreSQL + local SQLite; no third-party storage integration exists |
 | Document content is treated as untrusted data | Prompt rules and validation treat extracted text as content, not instructions |
 | Prompts and traces are inspectable | `pat_traces` records every iteration, tool call and result |
@@ -642,6 +641,9 @@ the architecture; it does not ship the model.
 | Approval controls | Decision points, delegations with validity windows, cumulative caps, append-only approval register | Authority is a data structure, not a prompt |
 | Human oversight | Blocking HIL gates; no tool that approves a document | A person is always in the posting path |
 | Role-scoped tool calls | Kernel `execute()` + authority module; denials traced | A caller cannot escalate by asking nicely |
+| Session authentication | PIN → scrypt → HMAC session token → `/api` gate ahead of every route | Identity is proven, not asserted |
+| Every write tool declares a scope | A write tool with no scope is denied, not defaulted to "anyone" | Authorization is data, not convention |
+| Loopback by default | A non-loopback bind with auth disabled refuses to start | Not exposed to the LAN by accident |
 
 ### What is *not* implemented — stated plainly
 
@@ -770,8 +772,23 @@ Key design/milestone documents:
 
 ```bash
 bash setup.sh        # installs/creates the database, applies schema.sql + seed.sql, npm install
-node server.js       # :4000; applies SQLite migrations and starts the local mail server
+node server.js       # 127.0.0.1:4000; migrations + mail server
+
+# Give yourself a credential — every /api route needs a session (Debug_1 K1/K3):
+node scripts/set-credential.js --name "Priya Nair"      # prompts for a PIN (min 4)
+./scripts/start.sh   # provisions a DEV PIN for the whole roster and starts the panes
 ```
+
+A network bind is refused unless authentication is enabled:
+
+```bash
+PAT_HOST=0.0.0.0 node server.js               # refused: PAT_AUTH must not be 0
+PAT_HOST=0.0.0.0 PAT_ALLOWED_ORIGINS=https://pat.example node server.js
+```
+
+`start.sh` uses `PAT_DEV_PIN` (default `patdev`) for anyone without a credential, and
+marks those logins as `dev-seed`. On a real deployment set per-person PINs with
+`scripts/set-credential.js` and never set `PAT_DEV_PIN`.
 
 ### Local document conversion
 

@@ -58,8 +58,11 @@ function requireAuth(req, res, next) {
     }
     return next();
   }
-  const ip = req.socket.remoteAddress || "";
-  if (LOOPBACK.has(ip) || cfg.allowRemote === true) return next();
+  // Debug_1 M8: `PAT_ALLOW_REMOTE=1` used to unlock BOTH the remote converter and
+  // this API for non-loopback clients — two very different decisions from one switch.
+  // A remote converter no longer implies an open API.
+  const ip = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+  if (LOOPBACK.has(ip)) return next();
   return res.status(401).json({
     error: "Document endpoints require PAT_API_TOKEN for non-local clients",
     code: "UNAUTHORIZED",

@@ -369,6 +369,13 @@ if (!pat.prepare("SELECT 1 FROM skills WHERE name = ?").get("New Object Approval
     ["lee-park", "Lee Park", "production"],
     ["ink", "Ink", "hil"],
     ["pip", "Pip", "procurement"],
+    // External parties are people too, with their own role. A vendor can hold a
+    // session and reply to messages; nothing else, because every write tool that
+    // carries a scope excludes the `vendor` role (Debug_1 N8).
+    ["vendor-acme-metals", "Acme Metals", "vendor"],
+    ["vendor-bosch-inc", "Bosch Inc", "vendor"],
+    ["vendor-continental", "Continental Tires GmbH", "vendor"],
+    ["vendor-northwind", "Northwind Co", "vendor"],
   ];
   const insertPerson = pat.prepare("INSERT OR IGNORE INTO persons (person_id, name, role, public_key, key_algorithm, key_status) VALUES (?, ?, ?, ?, 'ed25519', 'active')");
   for (const [id, name, role] of SEED_PERSONS) {
@@ -472,6 +479,74 @@ for (const [name, description, steps] of [
 
 const app = express();
 app.use(express.json());
+
+// ============================================================================
+// SESSION AUTHENTICATION (Debug_1 K1/K3)
+//
+// This must be mounted before the FIRST route definition: Express matches in
+// registration order, so a gate added further down leaves everything above it open.
+// (That mistake was made and caught here: with the gate mounted after the routes,
+// POST /api/operations still answered 400 instead of 401.)
+//
+// Scope of the gate: /api only. Static dashboard assets stay readable so the login
+// page can load; no data lives outside /api, and the static root is public/.
+// ============================================================================
+const sessionAuth = require("./kernel/session");
+const authGate = require("./kernel/auth");
+
+app.post("/api/session", (req, res) => {
+  try {
+    const { name, pin } = req.body || {};
+    const result = sessionAuth.login({
+      name,
+      pin,
+      sourceIp: authGate.clientIp(req),
+      userAgent: String(req.get("user-agent") || "").slice(0, 200),
+    });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(err.status || 401).json({ error: err.message, code: err.code || "LOGIN_FAILED" });
+  }
+});
+
+app.get("/api/session", (req, res) => {
+  const verdict = sessionAuth.parseToken(req.get("authorization"));
+  if (!verdict.ok) return res.status(401).json({ error: verdict.reason, code: verdict.code });
+  res.json({
+    success: true,
+    person: { name: verdict.session.person_name, role: verdict.session.role },
+    expires_at: verdict.session.expires_at,
+    origin: verdict.session.origin,
+  });
+});
+
+app.delete("/api/session", (req, res) => {
+  const verdict = sessionAuth.parseToken(req.get("authorization"));
+  if (!verdict.ok) return res.status(401).json({ error: verdict.reason, code: verdict.code });
+  sessionAuth.logout(verdict.session.session_id, {
+    personName: verdict.session.person_name,
+    sourceIp: authGate.clientIp(req),
+  });
+  res.json({ success: true, revoked: true });
+});
+
+// Audit surfaces: sessions and auth events are evidence, like everything else.
+app.get("/api/session/sessions", (req, res) => {
+  res.json({ sessions: sessionAuth.listSessions({ personName: req.query.person || null }) });
+});
+app.get("/api/session/events", (req, res) => {
+  res.json({ events: sessionAuth.listAuthEvents({ limit: Number(req.query.limit) || 50 }) });
+});
+
+const authMiddleware = authGate.createAuthMiddleware({
+  requireToken: process.env.PAT_AUTH !== "0",
+  allowLoopbackAnonymous: process.env.PAT_ALLOW_ANON === "1",
+});
+app.use("/api", authMiddleware);
+console.log(
+  "[auth] session gate on /api " + (process.env.PAT_AUTH === "0" ? "DISABLED (PAT_AUTH=0)" : "enforced") +
+    (process.env.PAT_ALLOW_ANON === "1" ? " · anonymous loopback allowed" : "")
+);
 
 // ----------------------------------------------------------------------------
 // Small helper: run a function inside a transaction, commit/rollback for you.
@@ -920,12 +995,16 @@ async function postJournalEntry(client, { eventType, sourceRef, description, cre
 
 /** Creates a followup row — called whenever an operation's `followup.required` is true. */
 async function createFollowup(client, { sourceOperationId, sourceOperationType, taskType, description, assignedRole, dueInDays, tags }) {
-  const dueExpr = dueInDays != null ? `(now() + interval '${Number(dueInDays)} days')::date` : "NULL";
+  // Bound, not interpolated: `Number()` kept this one safe from injection but not from
+  // `NaN`, which produced invalid SQL. One pattern for both call sites (Debug_1 K4).
+  const dueDays = dueInDays == null ? null : Number(dueInDays);
+  if (dueDays != null && !Number.isFinite(dueDays)) throw new Error("dueInDays must be a finite number");
+  const dueExpr = dueDays == null ? "NULL" : "((now() + ($7::int * interval '1 day'))::date)";
   return client.query(
     `INSERT INTO core.followups (source_operation_id, source_operation_type, task_type, description, assigned_role, due_date, tags)
      VALUES ($1,$2,$3,$4,$5,${dueExpr}, $6)
      RETURNING followup_id`,
-    [sourceOperationId, sourceOperationType, taskType, description, assignedRole, tags || {}]
+    [sourceOperationId, sourceOperationType, taskType, description, assignedRole, tags || {}, dueDays ?? 0]
   );
 }
 
@@ -2191,7 +2270,15 @@ async function executeTool(tool, persona) {
       }
 
       case "create_followup": {
-        const due = args.due_in_days != null ? `(now() + interval '${args.due_in_days} days')::date` : null;
+        // Debug_1 K4: this value was interpolated into the SQL text
+        // (`interval '${args.due_in_days} days'`) and the gate only checked that the
+        // argument was present. It is now a bound parameter, and validateArgs()
+        // enforces the declared types, so a string can no longer reach the query.
+        const dueDays = args.due_in_days == null ? null : Number(args.due_in_days);
+        if (dueDays != null && (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 3650)) {
+          return { success: false, error: "due_in_days must be an integer between 0 and 3650" };
+        }
+        const due = dueDays == null ? "NULL" : `(now() + ($7::int * interval '1 day'))::date`;
         const tags = args.linked_workflow_id ? { linked_workflow_id: args.linked_workflow_id } : {};
         // Normalize the assigned role to a canonical persona name ('pip'→'Pip', 'accounting'→'Priya Nair').
         let assignedRole = args.assigned_role;
@@ -2207,7 +2294,7 @@ async function executeTool(tool, persona) {
         const r = await pool.query(
           `INSERT INTO core.followups (source_operation_id, source_operation_type, task_type, description, assigned_role, due_date, tags)
            VALUES ($1,$2,$3,$4,$5,${due || "NULL"}, $6) RETURNING followup_id`,
-          [crypto.randomUUID(), "ai_chat", args.task_type, args.description || null, assignedRole, tags]
+          [crypto.randomUUID(), "ai_chat", args.task_type, args.description || null, assignedRole, tags, dueDays ?? 0]
         );
         return { success: true, followup_id: r.rows[0].followup_id, assigned_to: assignedRole, linked_workflow_id: args.linked_workflow_id || null };
       }
@@ -2927,7 +3014,10 @@ app.post("/api/mcp", async (req, res) => {
         const args = params?.arguments || {};
         const tool = getTool(toolName);
         if (!tool) return res.json({ error: { code: "UNKNOWN_TOOL", message: `Unknown tool: ${toolName}` } });
-        const caller = req.body.persona || { name: "system", title: "MCP", dept: "system" };
+        // Identity is the session. The previous `req.body.persona || {name:"system"}`
+        // was Debug_1 K3: any anonymous caller could name a person (or a title) and
+        // inherit that role.
+        const caller = { name: req.actor.name, title: req.actor.role || "Staff", dept: req.actor.role || "Unassigned" };
         const result = await execute({ name: toolName, args }, caller, executeTool, (t) =>
           traceStep({ ...t, conversationId: null, persona: caller, iteration: null, phase: t.blocked ? "blocked" : "act" })
         );
@@ -3052,17 +3142,53 @@ app.post("/api/mcp", async (req, res) => {
 // ============================================================================
 // RESET — clear all conversations, messages, workflows, and restart panes
 // ============================================================================
-app.post("/api/reset", async (_req, res) => {
+/**
+ * Role gate for a route that is not a tool call. Same rule as the kernel: the role
+ * comes from the session, never from the request.
+ */
+function requireRole(...roles) {
+  return (req, res, next) => {
+    const role = req.actor && req.actor.role;
+    if (role && roles.includes(role)) return next();
+    return res.status(403).json({
+      error: `this action requires role ${roles.join(" or ")}`,
+      code: "FORBIDDEN_ROLE",
+      actor: req.actor ? req.actor.name : null,
+      role: role || null,
+    });
+  };
+}
+
+// Demo reset. Debug_1 K1: this was open to anyone who could reach the port, and it
+// deletes workflow state. It now requires HIL or CEO, the deletion order is fixed
+// (children before parents — the previous order raised a FK error), and every use is
+// recorded as an auth event.
+app.post("/api/reset", requireRole("hil", "ceo"), async (req, res) => {
   try {
-    // 1. Clear all conversation/workflow/pending state
-    pat.prepare("DELETE FROM conversations").run();
-    pat.prepare("DELETE FROM messages").run();
-    pat.prepare("DELETE FROM workflow_instances").run();
-    pat.prepare("DELETE FROM workflow_amendments").run();
-    pat.prepare("DELETE FROM pending_parties").run();
-    pat.prepare("DELETE FROM objects").run();
-    pat.prepare("DELETE FROM object_specs").run();
-    pat.prepare("DELETE FROM object_relations").run();
+    // 1. Clear all conversation/workflow/pending state, children first.
+    const deleted = {};
+    // Deferred foreign keys: the wipe removes parents and children together, so the
+    // order does not matter and the constraints are checked once, at commit.
+    pat.pragma("defer_foreign_keys = ON");
+    const wipe = (sql, table) => {
+      deleted[table] = pat.prepare(sql).run().changes;
+    };
+    wipe("DELETE FROM document_actions", "document_actions");
+    wipe("DELETE FROM messages", "messages");
+    wipe("DELETE FROM workflow_amendments", "workflow_amendments");
+    wipe("DELETE FROM workflow_instances", "workflow_instances");
+    wipe("DELETE FROM conversations", "conversations");
+    wipe("DELETE FROM pending_parties", "pending_parties");
+    wipe("DELETE FROM vendor_supplies", "vendor_supplies"); // child of objects
+    wipe("DELETE FROM object_specs", "object_specs");
+    wipe("DELETE FROM object_relations", "object_relations");
+    wipe("DELETE FROM objects", "objects");
+    sessionAuth.logAuthEvent({
+      personName: req.actor.name,
+      event: "demo_reset",
+      reason: JSON.stringify(deleted),
+      sourceIp: authGate.clientIp(req),
+    });
 
     // 2. Restart panes via herdr (non-blocking — fire and forget)
     const { exec } = require("child_process");
@@ -3158,7 +3284,16 @@ function buildConversationSummary(envelope, userMessage, toolResults, persona, e
 }
 
 app.post("/api/pat/chat", async (req, res) => {
-  const { persona, message, conversation_id, model } = req.body;
+  const { message, conversation_id } = req.body;
+  // The model is server configuration, not a caller choice: a client-supplied model
+  // let anyone spend the operator's API budget on arbitrary models (Debug_1 K1).
+  const model = process.env.PAT_MODEL || null;
+  if (req.body.model && process.env.PAT_MODEL && req.body.model !== process.env.PAT_MODEL) {
+    console.warn(`[chat] ignoring caller-supplied model ${req.body.model} (PAT_MODEL is set)`);
+  }
+  // Identity is the session (Debug_1 K3). The body's `persona` is ignored — the auth
+  // gate has already rejected a body that claims a different person.
+  const persona = { name: req.actor.name, title: req.actor.role || "Staff", dept: req.actor.role || "Unassigned" };
   if (!persona || !message) return res.status(400).json({ error: "persona and message required" });
 
   try {
@@ -3586,6 +3721,8 @@ app.get("/api/pat/pending-parties", (req, res) => {
 // ============================================================================
 documents.setup({ pat, pool, migrate: true, watch: true });
 
+
+
 // Kernel authority: role comes from `persons`, never from the request body.
 // KERNEL_SCOPE_MODE=log records would-block denials without breaking a flow.
 const authorityState = authority.configure({
@@ -3604,11 +3741,39 @@ app.use((req, res, next) => {
   next();
 });
 
-// Serve frontend files (index.html, jsx) for the CDN prototype
-app.use(express.static('.'));
+// Serve ONLY the dashboard assets. Runtime data (pat.db, var/, .env) is outside this
+// root, so it is not reachable even by a percent-encoded path: Debug_1 K2 showed the
+// previous `express.static('.')` serving the SQLite database and bypassing the /var
+// deny rule with /%76ar/….
+app.use(express.static(path.join(__dirname, "public"), { dotfiles: "deny", index: "index.html", redirect: false }));
+
+// Anything not under public/ is not a static file. Explicit, so a new route cannot
+// accidentally resurrect directory serving.
+app.get(/^\/(?!api\/).*/, (req, res, next) => {
+  if (req.path === "/") return res.sendFile(path.join(__dirname, "public", "index.html"));
+  return next();
+});
 
 const PORT = process.env.PORT || 4000;
-const server = app.listen(PORT, () => console.log(`Pat backend listening on :${PORT}`));
+const HOST = process.env.PAT_HOST || "127.0.0.1";
+
+// A network bind without a credential is refused at startup rather than logged as a
+// warning: Debug_1 K1 was exactly this, silently.
+const hostIsLoopback = /^(127\.|::1$|localhost$)/.test(HOST);
+if (!hostIsLoopback && process.env.PAT_AUTH === "0") {
+  console.error(
+    `[auth] refusing to bind ${HOST} with authentication disabled. ` +
+      "Set PAT_AUTH=1 (default) or bind 127.0.0.1."
+  );
+  process.exit(1);
+}
+if (!hostIsLoopback && authGate.allowedOrigins().every((o) => /localhost|127\.0\.0\.1|\[::1\]/.test(o))) {
+  console.warn(`[auth] binding ${HOST}: set PAT_ALLOWED_ORIGINS so the dashboard's origin is allowed.`);
+}
+
+const server = app.listen(PORT, HOST, () =>
+  console.log(`Pat backend listening on ${HOST}:${PORT}${hostIsLoopback ? " (loopback only)" : ""}`)
+);
 
 // Local mail server: catch-all SMTP + IMAP on loopback, started with the app so a
 // workstation can email its report and Pat is already listening. PAT_MAIL=0

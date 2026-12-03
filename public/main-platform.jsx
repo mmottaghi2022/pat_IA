@@ -9,14 +9,34 @@
 // etc.) are now used only as a fallback when the backend isn't reachable —
 // each module fetches live data on mount and normalizes it into the same
 // shape, so the JSX never has to know which source it came from.
-const API_BASE = "http://localhost:4000/api";
+// Same-origin by default: the dashboard is served by the API, and Debug_1 K2/M12
+// flagged the hard-coded absolute base (it broke behind any other host and pinned the
+// page to one port).
+const API_BASE = `${window.location.origin}/api`;
+
+/** Attach the session token and surface a lapsed session as an event, not a blank tab. */
+function authHeaders(extra = {}) {
+  const token = window.patSession && window.patSession.token;
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
+function handleUnauthorized(res) {
+  if (res.status === 401) {
+    window.dispatchEvent(new Event("pat:unauthorized"));
+    const err = new Error("session expired");
+    err.code = "UNAUTHORIZED";
+    throw err;
+  }
+}
 
 async function apiGet(path, fallback) {
   try {
-    const r = await fetch(`${API_BASE}${path}`);
+    const r = await fetch(`${API_BASE}${path}`, { headers: authHeaders() });
+    handleUnauthorized(r);
     if (!r.ok) throw new Error("bad response");
     return await r.json();
-  } catch {
+  } catch (err) {
+    if (err && err.code === "UNAUTHORIZED") throw err;
     return fallback;
   }
 }
@@ -24,9 +44,10 @@ async function apiGet(path, fallback) {
 async function apiPost(path, body) {
   const r = await fetch(`${API_BASE}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),
   });
+  handleUnauthorized(r);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Request failed");
   return r.json();
 }

@@ -10,7 +10,7 @@ const { createInterface } = readline;
 
 // --- Config ----------------------------------------------------------------
 
-const API = "http://localhost:4000";
+const API = process.env.PAT_URL || `http://127.0.0.1:${process.env.PORT || 4000}`;
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -33,10 +33,38 @@ const DEPT = args.dept || "Unassigned";
 
 // --- Helpers ---------------------------------------------------------------
 
+// Session token, obtained once at start-up (Debug_1 K1/K3). Without a credential the
+// pane cannot act as its persona at all — which is the point: the name on the pane is
+// no longer the proof of who is typing.
+let SESSION_TOKEN = null;
+
+async function signIn() {
+  const pin = process.env.PAT_PIN || args.pin || null;
+  if (!pin) {
+    throw new Error(
+      `no PIN for ${NAME}. Start the pane with PAT_PIN set, or run: node scripts/set-credential.js --name "${NAME}"`
+    );
+  }
+  const res = await fetch(`${API}/api/session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: NAME, pin }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`sign-in failed: ${body.error || res.status}`);
+  SESSION_TOKEN = body.token;
+  return body.person;
+}
+
 async function api(method, path, body) {
-  const opts = { method, headers: { "Content-Type": "application/json" } };
+  const headers = { "Content-Type": "application/json" };
+  if (SESSION_TOKEN) headers.Authorization = `Bearer ${SESSION_TOKEN}`;
+  const opts = { method, headers };
   if (body) opts.body = JSON.stringify(body);
   const res = await fetch(`${API}${path}`, opts);
+  if (res.status === 401) {
+    throw new Error("session expired — restart the pane to sign in again");
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || `HTTP ${res.status}`);
@@ -381,6 +409,14 @@ async function main() {
   console.log(`  ║     Pat Copilot — ${NAME.padEnd(20)} ║`);
   console.log(`  ║     ${(TITLE + " · " + DEPT).padEnd(37)}║`);
   console.log(`  ╚══════════════════════════════════════════╝`);
+  // Sign in before anything else: identity is a session, not the pane title.
+  try {
+    const who = await signIn();
+    console.log(`  signed in as ${who.name} (${who.role || "no role"})\n`);
+  } catch (err) {
+    console.error(`\n  ✗ ${err.message}\n`);
+    process.exit(1);
+  }
   console.log(`  Type help for commands\n`);
 
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: `\x1b[36m[${NAME}]\x1b[0m > ` });

@@ -212,14 +212,48 @@ about the schema); argument validation against the declared schema; implementati
 trace emission. A refusal is traced with `blocked: true` — denials are evidence, not silence.
 Tracing failures are swallowed so they can never alter a tool result.
 
-### 3.3 Authority and scope
+### 3.3 Authentication: the session is the identity
+
+Debug_1 wave 1 replaced "the caller names a person" with a session (`kernel/session.js`,
+`kernel/auth.js`):
+
+```mermaid
+flowchart LR
+  A["POST /api/session<br/>{name, pin}"] --> B["scrypt verify<br/>persons.credential_hash"]
+  B -->|ok| C["session row + HMAC token<br/>12h, revocable"]
+  B -->|fail| X["401 · logged, 5 tries → lockout"]
+  C --> D["Authorization: Bearer …"]
+  D --> E{"/api gate"}
+  E -->|valid| F["req.actor = session person"]
+  E -->|none/invalid| X
+  F --> G["kernel: role from persons"]
+  F --> H["body persona must match, else 403"]
+```
+
+- The gate is mounted **before the first route** (Express matches in registration
+  order — a gate added later leaves everything above it open; that mistake was made
+  and caught in this milestone).
+- Static assets stay readable so the login page loads; the static root is `public/`, so
+  `pat.db`, `var/` and `.env` are not files it can serve.
+- State-changing requests must be JSON (uploads are the only exception, and only on
+  `/api/ingest`), and a foreign `Origin` is refused — that closes the "a website makes
+  the browser drive the local API" path.
+- Credentials: `scripts/set-credential.js`; sessions are revoked when a credential
+  changes; failed logins and refusals land in `auth_events`.
+
+### 3.4 Authority and scope
 
 `kernel/authority.js`:
 
-- Role is resolved **server-side from `persons`**. A caller that sends
-  `{name: "Ink", role: "accounting"}` is ignored.
-- `scope '*'` — any caller (anonymous allowed for reads); `scope 'hil'` — role must be
-  `hil`; `scope 'accounting'` — role must be `accounting`; likewise for other named scopes.
+- Role is resolved **server-side from `persons`**, using the name the *session* carries.
+  A caller that sends `{name: "Ink", role: "accounting"}` is ignored, and a body whose
+  persona differs from the session is refused (`IDENTITY_MISMATCH`).
+- A **title is not a credential**: `title: "HIL"` no longer mints the `hil` role, and an
+  unknown name is not "identified" (Debug_1 K3).
+- A scope is a role name or a **list** of role names; a role must match one of them.
+- **Every write tool declares a scope** (Debug_1 N8). A write tool with no scope is
+  denied (`SCOPE_UNDECLARED`) rather than treated as "anyone".
+- Reads are `scope '*'` and need only an authenticated caller.
 - `mode 'write'` requires an identified actor, always.
 - Unresolvable identity **fails closed** for scoped tools.
 - `KERNEL_SCOPE_MODE=enforce` (default) blocks denied calls; `log` lets them run but records
@@ -227,7 +261,7 @@ Tracing failures are swallowed so they can never alter a tool result.
 - `KERNEL_SCOPE_GRANTS="ceo:hil,finance:accounting"` is the only elevation path — explicit
   and auditable. There is no implicit admin role and `system` is not a wildcard.
 
-### 3.4 Intent filtering
+### 3.5 Intent filtering
 
 `INTENT_TOOLS` maps a detected intent to a subset, so the model receives a small schema set
 instead of all 56. Current mapping sizes: `purchase_request` 18, `bom_ingestion` 9,

@@ -22,7 +22,28 @@ class DoclingError extends Error {
   }
 }
 
-const PRIVATE_HOSTS = /^(localhost|127(\.\d{1,3}){3}|\[::1\]|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|[a-z0-9-]+)$/i;
+// Loopback and RFC1918 only. The previous pattern also accepted any single-label
+// hostname (`[a-z0-9-]+`), which is NOT local: it resolves through the machine's
+// search domains and could point anywhere (Debug_1 M9).
+const PRIVATE_HOSTS = /^(localhost|127(\.\d{1,3}){3}|\[::1\]|::1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})$/i;
+
+/**
+ * A local converter must not be able to redirect the upload somewhere else: `fetch`
+ * follows redirects by default, so a hostile or misconfigured service could 302 the
+ * document to any host after assertLocal() had approved the URL (Debug_1 M9).
+ * Both request paths go through this so the guard cannot be forgotten at one of them.
+ */
+function localFetch(url, init = {}) {
+  return fetch(url, { ...init, redirect: "manual" }).then((res) => {
+    if (res.status >= 300 && res.status < 400) {
+      throw new DoclingError(
+        "CONVERTER_REDIRECT_REFUSED",
+        `local converter answered with a redirect (${res.status} → ${res.headers.get("location") || "?"}); refusing to follow it`
+      );
+    }
+    return res;
+  });
+}
 
 function assertLocal(url) {
   let u;
@@ -97,7 +118,7 @@ async function probe({ force = false } = {}) {
   const timer = setTimeout(() => controller.abort(), 8000);
   let doc;
   try {
-    const res = await fetch(`${base}/openapi.json`, { signal: controller.signal, headers: authHeaders({}) });
+    const res = await localFetch(`${base}/openapi.json`, { signal: controller.signal, headers: authHeaders({}) });
     if (!res.ok) throw new DoclingError("PROBE_FAILED", `Docling /openapi.json returned HTTP ${res.status}`);
     doc = await res.json();
   } catch (err) {
@@ -241,7 +262,7 @@ async function requestJson(url, init, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
+    const res = await localFetch(url, { ...init, signal: controller.signal });
     const text = await res.text();
     let body = null;
     try {
@@ -381,4 +402,4 @@ function finish(payload, info, built, started) {
   };
 }
 
-module.exports = { probe, convert, assertLocal, buildOptions, normalizeConversion, DoclingError, _resetProbe: () => (cachedProbe = null) };
+module.exports = { probe, convert, assertLocal, localFetch, buildOptions, normalizeConversion, DoclingError, _resetProbe: () => (cachedProbe = null) };

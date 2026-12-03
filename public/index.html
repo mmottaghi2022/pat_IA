@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/png" href="/pats-icon.png" sizes="250x250">
+  <title>Pat ERP — prototype</title>
+  <!-- Tailwind CDN: scans rendered DOM for class names and generates CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: match the design tokens -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz@8..60&family=Inter:wght@400;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; background: #E8E6DC; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- React + ReactDOM (loaded before Babel so globals are available) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+
+  <!-- Babel standalone: transpiles JSX to JS in the browser -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!--
+    Shim: provides React hooks as globals and a require() fallback.
+    The JSX files import from "react" but there's no module resolution
+    in the browser — so we destructure from the React global here.
+    "var" is used (not "const") because Babel scripts that destructure
+    from their own require() calls would collide with a "const".
+  -->
+  <script>
+    var { useState, useEffect, useMemo } = React;
+    window.require = function(name) {
+      if (name === "react" || name === "react/jsx-runtime" || name === "react/jsx-dev-runtime") return window.React;
+      throw new Error("Cannot require module: " + name);
+    };
+  </script>
+
+  <!--
+    SESSION GATE (Debug_1 K1/K3). Every /api route now requires a bearer session, so
+    the dashboard cannot load data until the operator signs in with their PIN. The
+    token lives in sessionStorage (cleared when the tab closes) and is attached by the
+    apiGet/apiPost helpers in main-platform.jsx.
+  -->
+  <script>
+    window.patSession = {
+      token: sessionStorage.getItem("patToken") || null,
+      person: (() => { try { return JSON.parse(sessionStorage.getItem("patPerson") || "null"); } catch (_) { return null; } })(),
+      save(token, person) {
+        this.token = token; this.person = person;
+        sessionStorage.setItem("patToken", token);
+        sessionStorage.setItem("patPerson", JSON.stringify(person || {}));
+      },
+      clear() {
+        this.token = null; this.person = null;
+        sessionStorage.removeItem("patToken"); sessionStorage.removeItem("patPerson");
+      },
+    };
+  </script>
+
+  <!-- JSX components loaded via Babel standalone -->
+  <script type="text/babel" src="ledger-dashboard.jsx"></script>
+  <script type="text/babel" src="main-platform.jsx"></script>
+
+  <script type="text/babel">
+    /**
+     * Sign-in surface. Rendered instead of the dashboard until a session exists.
+     * Kept deliberately plain: identity is a PIN check, not a UI feature.
+     */
+    function PatLogin({ onSignedIn }) {
+      const [name, setName] = React.useState("");
+      const [pin, setPin] = React.useState("");
+      const [error, setError] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+
+      const submit = async (e) => {
+        e.preventDefault();
+        setBusy(true); setError(null);
+        try {
+          const res = await fetch("/api/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name, pin }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+          window.patSession.save(body.token, body.person);
+          onSignedIn();
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const input = { border: "1px solid #C9C6B8", backgroundColor: "#F2F0E7", padding: "6px 8px", width: "100%" };
+      return React.createElement(
+        "div",
+        { style: { maxWidth: 360, margin: "18vh auto", fontFamily: "ui-sans-serif, system-ui" } },
+        React.createElement("h1", { style: { fontSize: 18, marginBottom: 4, color: "#1C2B2E" } }, "Pat — sign in"),
+        React.createElement("p", { style: { fontSize: 12, color: "#5C6660", marginBottom: 16 } },
+          "Every API route requires a session. Your PIN was set with scripts/set-credential.js."),
+        React.createElement(
+          "form",
+          { onSubmit: submit, style: { display: "grid", gap: 10 } },
+          React.createElement("label", { style: { fontSize: 12, color: "#5C6660" } }, "Person"),
+          React.createElement("input", { value: name, onChange: (e) => setName(e.target.value), style: input, autoFocus: true }),
+          React.createElement("label", { style: { fontSize: 12, color: "#5C6660" } }, "PIN"),
+          React.createElement("input", { type: "password", value: pin, onChange: (e) => setPin(e.target.value), style: input }),
+          React.createElement("button", {
+            type: "submit", disabled: busy,
+            style: { backgroundColor: "#1C2B2E", color: "#F2F0E7", padding: "8px 12px", marginTop: 6 },
+          }, busy ? "Signing in…" : "Sign in"),
+          error ? React.createElement("p", { style: { color: "#7A2E2E", fontSize: 12 } }, error) : null
+        )
+      );
+    }
+
+    function mount() {
+      const root = ReactDOM.createRoot(document.getElementById("root"));
+      const render = () => {
+        if (!window.patSession.token) return root.render(React.createElement(PatLogin, { onSignedIn: render }));
+        root.render(React.createElement(window.MainPlatform, {
+          onSignOut: () => { window.patSession.clear(); render(); },
+        }));
+      };
+      render();
+      // A 401 from any request means the session lapsed: drop the token and re-gate.
+      window.addEventListener("pat:unauthorized", () => { window.patSession.clear(); render(); });
+    }
+
+    mount();
+  </script>
+</body>
+</html>

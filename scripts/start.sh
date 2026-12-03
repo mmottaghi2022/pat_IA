@@ -52,7 +52,9 @@ else
 fi
 
 # --- 1. Postgres ------------------------------------------------------------
-step "1/4  Postgres ($(pat_db_url))"
+# Debug_1 M13: this printed DATABASE_URL verbatim, including any password, into the
+# terminal and into any captured log. Show the host/database only.
+step "1/4  Postgres ($(pat_db_label))"
 if [ "$SKIP_DB" = 1 ]; then
   say_warn "skipped by --skip-db-check — data routes will 500 until Postgres is up"
 elif pat_db_check; then
@@ -63,6 +65,37 @@ else
   printf '      Careful: the cluster on :5433 belongs to E_os_v13, not Pat.\n'
   exit 1
 fi
+
+# --- 1b. development credentials ------------------------------------------
+# Sessions are required (Debug_1 K1/K3), so every pane needs a PIN to sign in. The
+# script provisions a DEV credential for each roster person that has none — explicitly,
+# not implicitly: the origin is recorded as `dev-seed`, and PAT_PIN is exported only
+# into the panes this script starts. On a real deployment, run scripts/set-credential.js
+# per person instead and never set PAT_DEV_PIN.
+PAT_DEV_PIN="${PAT_DEV_PIN:-patdev}"
+step "1b/4 Provisioning development credentials (pin length ${#PAT_DEV_PIN})"
+missing_creds=0
+while IFS= read -r pname; do
+  [ -n "$pname" ] || continue
+  has="$(node -e '
+    const path = require("path");
+    const Database = require(path.join(process.cwd(), "node_modules", "better-sqlite3"));
+    const db = new Database(process.env.PAT_DB || path.join(process.cwd(), "pat.db"));
+    const row = db.prepare("SELECT credential_hash FROM persons WHERE lower(name) = lower(?)").get(process.argv[1]);
+    process.stdout.write(row && row.credential_hash ? "yes" : "no");
+  ' "$pname" 2>/dev/null)" || has="no"
+  if [ "$has" != "yes" ]; then
+    PAT_PIN="$PAT_DEV_PIN" node scripts/set-credential.js --name "$pname" --dev >/dev/null 2>&1 &&
+      missing_creds=$((missing_creds + 1)) ||
+      say_err "could not provision a credential for $pname"
+  fi
+done < <(pat_roster all | sed -E 's/.*--name "([^"]+)".*/\1/')
+if [ "$missing_creds" -gt 0 ]; then
+  say_ok "provisioned $missing_creds development credential(s) — set real PINs with scripts/set-credential.js"
+else
+  say_ok "every roster person already has a credential"
+fi
+export PAT_PIN="$PAT_DEV_PIN"
 
 # --- 2. clear stale CLI processes (makes start idempotent) ------------------
 step "2/4  Clearing stale Pat CLI processes ($SCOPE)"

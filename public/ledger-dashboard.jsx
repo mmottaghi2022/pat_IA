@@ -12,10 +12,16 @@
   Type: Source Serif 4 (headings) / Inter (UI) / IBM Plex Mono (all figures, tabular-nums)
 */
 
-const API_BASE = "http://localhost:4000/api";
+// Same-origin, and every call carries the session token (Debug_1 K1/K2/M12).
+const API_BASE = `${window.location.origin}/api`;
 
 async function apiGet(path) {
-  const r = await fetch(`${API_BASE}${path}`);
+  const token = window.patSession && window.patSession.token;
+  const r = await fetch(`${API_BASE}${path}`, token ? { headers: { Authorization: `Bearer ${token}` } } : {});
+  if (r.status === 401) {
+    window.dispatchEvent(new Event("pat:unauthorized"));
+    throw new Error("session expired");
+  }
   if (!r.ok) throw new Error(`API error: ${r.status}`);
   return r.json();
 }

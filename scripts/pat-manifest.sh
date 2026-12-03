@@ -96,6 +96,17 @@ pat_port_pids() {
 # --- Backend probes ----------------------------------------------------------
 pat_db_url() { printf '%s' "${DATABASE_URL:-postgres://localhost/core}"; }
 
+# pat_db_label -> host/database only; never the user or password (Debug_1 M13).
+pat_db_label() {
+  node -e '
+    const u = process.env.DATABASE_URL || "postgres://localhost/core";
+    try {
+      const p = new URL(u);
+      process.stdout.write(p.hostname + "/" + (p.pathname || "/").replace(/^\//, "") + (p.port ? ":" + p.port : ""));
+    } catch (_) { process.stdout.write("(configured)"); }
+  '
+}
+
 # pat_db_check -> 0 if the core Postgres is reachable and answering
 pat_db_check() {
   node -e '

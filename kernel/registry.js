@@ -10,7 +10,7 @@ const TOOLS = [
   {
     name: "create_object",
     description: "Create a new product, part, material, or assembly in the system",
-    mode: "write", scope: "*", category: "object",
+    mode: "write", scope: ["procurement", "warehouse", "production", "operations", "ceo"], category: "object",
     required: ["name", "object_type"],
     properties: {
       name: { type: "string", description: "Name of the object" },
@@ -22,7 +22,7 @@ const TOOLS = [
   {
     name: "add_spec",
     description: "Add a technical specification attribute to an existing object",
-    mode: "write", scope: "*", category: "object",
+    mode: "write", scope: ["procurement", "warehouse", "production", "operations", "ceo"], category: "object",
     required: ["object_id", "attribute", "value"],
     properties: {
       object_id: { type: "string", description: "The object ID (UUID)" },
@@ -34,7 +34,7 @@ const TOOLS = [
   {
     name: "create_relation",
     description: "Link two objects together (BOM edge: product contains part)",
-    mode: "write", scope: "*", category: "object",
+    mode: "write", scope: ["procurement", "production", "operations", "ceo"], category: "object",
     required: ["parent_object_id", "child_object_id", "relation_type"],
     properties: {
       parent_object_id: { type: "string", description: "The parent/container object ID" },
@@ -49,7 +49,7 @@ const TOOLS = [
   {
     name: "ingest_document",
     description: "Queue a business document for local conversion. Takes a bare filename already placed in the watched intake folder — never a filesystem path. Returns a document_id.",
-    mode: "write", scope: "*", category: "document",
+    mode: "write", scope: ["accounting", "finance", "warehouse", "procurement", "production", "operations", "ceo"], category: "document",
     required: ["intake_file"],
     properties: {
       intake_file: { type: "string", description: "Bare filename from the intake folder, e.g. 'invoice-1001.pdf'" },
@@ -106,7 +106,7 @@ const TOOLS = [
   {
     name: "validate_financial_document",
     description: "Run deterministic finance checks (subtotal+tax=total, line-item arithmetic, duplicate invoice, vendor match, dates, currency, bank reconciliation). Failures open review items and never auto-correct data.",
-    mode: "write", scope: "*", category: "document",
+    mode: "write", scope: ["accounting", "finance"], category: "document",
     required: ["document_id"],
     properties: {
       document_id: { type: "string", description: "Document UUID" },
@@ -209,7 +209,7 @@ const TOOLS = [
   {
     name: "record_production_report",
     description: "Turn a workstation's production report into a measured booking: units produced/scrapped and machine/labour minutes against a work order. The field input for cost of conversion.",
-    mode: "write", scope: "*", category: "document",
+    mode: "write", scope: ["production", "operations"], category: "document",
     required: [],
     properties: {
       text: { type: "string", description: "The report body (Workstation:, Date:, Produced:, Machine minutes:, Labour minutes:, …)" },
@@ -236,7 +236,7 @@ const TOOLS = [
   {
     name: "export_audit_file",
     description: "Build the hashed, machine-readable audit export for a period (documents, artifacts, the audit chain, catalog and registry coverage) and verify it. This is the artefact an authority or auditor receives: its SHA-256 is recorded, so what was handed over cannot be disputed later.",
-    mode: "write", scope: "*", category: "document",
+    mode: "write", scope: ["accounting", "finance"], category: "document",
     required: ["period_start", "period_end"],
     properties: {
       period_start: { type: "string", description: "YYYY-MM-DD" },
@@ -255,7 +255,7 @@ const TOOLS = [
   {
     name: "close_period",
     description: "Close and lock an accounting period against a checklist: refuses while items are open, refuses a waiver without a named approver, and locks the period (with the trial-balance hash) so a later VAT return can only be filed against the books as they were at close.",
-    mode: "write", scope: "*", category: "document",
+    mode: "write", scope: ["accounting"], category: "document",
     required: ["period_key", "checklist", "trial_balance_hash"],
     properties: {
       period_key: { type: "string", description: "YYYY-MM" },
@@ -268,7 +268,7 @@ const TOOLS = [
   {
     name: "propose_document_action",
     description: "Propose a downstream action (record_invoice, record_payment, create_purchase_order, send_supplier_message) for a VALIDATED document. When xdoc_type is given the payload is ASSEMBLED from the document's own extraction and resolved line items — you cannot supply the amounts, the counterparty or the reverse-charge position yourself; corrections go in `overrides` and are recorded as corrections. Records a proposal only — never writes to the ledger, creates a PO, or messages a supplier.",
-    mode: "write", scope: "*", category: "document",
+    mode: "write", scope: ["accounting", "finance"], category: "document",
     required: ["document_id", "action_type"],
     properties: {
       document_id: { type: "string", description: "Document UUID (must be validated)" },
@@ -286,7 +286,7 @@ const TOOLS = [
   {
     name: "send_message",
     description: "Send a message to ANYONE's inbox — internal staff, vendors, customers, anyone. Use this to communicate purchase orders, RFQs, or any notice to external parties.",
-    mode: "write", scope: "*", category: "communication",
+    mode: "write", scope: ["ceo", "finance", "accounting", "operations", "warehouse", "production", "procurement", "hil", "vendor"], category: "communication",
     required: ["to_role", "body"],
     properties: {
       to_role: { type: "string", description: "Who to send to (full name, company name, or role — e.g. 'Bosch Inc', 'Acme Metals', 'Jane Lee')" },
@@ -299,7 +299,7 @@ const TOOLS = [
   {
     name: "execute_sourcing_plan",
     description: "ONE-PANE GATE: read the workflow's pre-matched sourcing plan (components + suppliers), send RFQs to every matched vendor in a single action, and advance the workflow. Use when the responsible person confirms the pre-filled plan on their pane — no manual vendor matching needed.",
-    mode: "write", scope: "*", category: "workflow",
+    mode: "write", scope: ["procurement", "operations", "ceo"], category: "workflow",
     required: ["workflow_id"],
     properties: {
       workflow_id: { type: "string", description: "Workflow instance ID whose context holds the pre-matched components" },
@@ -309,13 +309,13 @@ const TOOLS = [
   {
     name: "create_followup",
     description: "Create a task/followup assigned to someone",
-    mode: "write", scope: "*", category: "task",
+    mode: "write", scope: ["ceo", "finance", "accounting", "operations", "warehouse", "production", "procurement", "hil"], category: "task",
     required: ["task_type", "assigned_role"],
     properties: {
       task_type: { type: "string", description: "Type of task, e.g. get_quotation, review_spec, match_invoice" },
       assigned_role: { type: "string", description: "Who this task is assigned to" },
       description: { type: "string", description: "Details about the task" },
-      due_in_days: { type: "number", description: "Due in this many days" },
+      due_in_days: { type: "integer", minimum: 0, maximum: 3650, description: "Due in this many days (integer, 0–3650)" },
       linked_workflow_id: { type: "string", description: "Workflow instance ID to link this task to (optional)" },
     },
   },
@@ -324,7 +324,7 @@ const TOOLS = [
   {
     name: "start_workflow",
     description: "Start a workflow from a known skill/procedure",
-    mode: "write", scope: "*", category: "workflow",
+    mode: "write", scope: ["ceo", "procurement", "operations", "warehouse", "production", "accounting", "finance"], category: "workflow",
     required: ["skill_id", "context"],
     properties: {
       skill_id: { type: "string", description: "The skill ID (UUID) or skill name to start from" },
@@ -335,7 +335,7 @@ const TOOLS = [
   {
     name: "advance_workflow",
     description: "Advance a workflow to the next step and reassign to the next role",
-    mode: "write", scope: "*", category: "workflow",
+    mode: "write", scope: ["ceo", "procurement", "operations", "warehouse", "production", "accounting", "finance", "hil"], category: "workflow",
     required: ["workflow_id"],
     properties: {
       workflow_id: { type: "string", description: "The workflow instance ID to advance" },
@@ -344,7 +344,7 @@ const TOOLS = [
   {
     name: "amend_workflow",
     description: "Propose a change to a running workflow's route (insert/remove/reorder/change a step). Applies immediately to the instance so work keeps moving, and records an amendment for HIL (Ink) to approve retroactively (which promotes it to the skill as a new version).",
-    mode: "write", scope: "*", category: "workflow",
+    mode: "write", scope: ["ceo", "procurement", "operations", "warehouse", "production", "accounting", "finance", "hil"], category: "workflow",
     required: ["workflow_id", "type", "position"],
     properties: {
       workflow_id: { type: "string", description: "The workflow instance ID to amend" },
@@ -366,7 +366,7 @@ const TOOLS = [
   {
     name: "approve_amendment",
     description: "Approve or reject a workflow amendment. Approving promotes the amended route to the skill as a new version.",
-    mode: "write", scope: "hil", category: "workflow",
+    mode: "write", scope: ["hil"], category: "workflow",
     required: ["amendment_id", "decision"],
     properties: {
       amendment_id: { type: "string", description: "The amendment ID to review" },
@@ -376,7 +376,7 @@ const TOOLS = [
   {
     name: "hil_approve_all",
     description: "Bulk HIL approval — approve every proposed amendment (promotes to skill) and hil_approve every pending object + party, in one pass. Use when Ink says 'all confirmed' or 'approve everything'.",
-    mode: "write", scope: "hil", category: "workflow",
+    mode: "write", scope: ["hil"], category: "workflow",
     required: [],
     properties: {},
   },
@@ -385,7 +385,7 @@ const TOOLS = [
   {
     name: "create_party",
     description: "Add a new vendor or customer to the pending queue for HIL review (SQLite pending_parties)",
-    mode: "write", scope: "*", category: "party",
+    mode: "write", scope: ["procurement", "accounting", "operations", "ceo"], category: "party",
     required: ["name", "party_type"],
     properties: {
       name: { type: "string", description: "Company name" },
@@ -403,7 +403,7 @@ const TOOLS = [
     // second way to raise an order that skips validation. Disabled explicitly.
     enabled: false,
     description: "Create a purchase order or sales order document in the system",
-    mode: "write", scope: "*", category: "document",
+    mode: "write", scope: ["ceo", "procurement"], category: "document",
     required: ["direction", "item_name", "quantity", "vendor_name"],
     properties: {
       direction: { type: "string", enum: ["purchase","sales"], description: "purchase (buying) or sales (selling)" },
@@ -417,12 +417,12 @@ const TOOLS = [
   {
     name: "record_invoice",
     description: "Record a vendor or customer invoice and post it to the ledger. Use when a vendor sends an invoice (payable) or you issue a sales invoice (receivable).",
-    mode: "write", scope: "accounting", category: "ledger",
+    mode: "write", scope: ["accounting"], category: "ledger",
     required: ["direction", "party_name", "total_amount"],
     properties: {
       direction: { type: "string", enum: ["payable","receivable"], description: "payable = vendor invoice we owe; receivable = sales invoice a customer owes us" },
       party_name: { type: "string", description: "Vendor (payable) or customer (receivable) name" },
-      total_amount: { type: "number", description: "Invoice total in USD" },
+      total_amount: { type: "string", description: "Invoice total as a decimal string, e.g. \"1250.00\" (money is never a float)" },
       source_ref: { type: "string", description: "Invoice number or email reference" },
       linked_order_id: { type: "string", description: "Related order document ID (optional)" },
       linked_movement_ids: { type: "array", items: { type: "string" }, description: "Receipt movement IDs this invoice matches against, for 3-way match variance (optional)" },
@@ -432,12 +432,12 @@ const TOOLS = [
   {
     name: "record_payment",
     description: "Record an outgoing (to vendor) or incoming (from customer) payment and post it to the ledger.",
-    mode: "write", scope: "accounting", category: "ledger",
+    mode: "write", scope: ["accounting"], category: "ledger",
     required: ["direction", "party_name", "amount"],
     properties: {
       direction: { type: "string", enum: ["outgoing","incoming"], description: "outgoing = we pay a vendor; incoming = a customer pays us" },
       party_name: { type: "string", description: "Vendor or customer name" },
-      amount: { type: "number", description: "Payment amount in USD" },
+      amount: { type: "string", description: "Payment amount as a decimal string, e.g. \"1250.00\" (money is never a float)" },
       method: { type: "string", enum: ["wire","ach","check","card","cash"], description: "Payment method" },
       cash_account_code: { type: "string", description: "Cash/bank account code, e.g. 1000, 1002 (default 1000 Operating Cash)" },
       linked_invoice_ids: { type: "array", items: { type: "string" }, description: "Invoice document IDs this payment settles (optional)" },
@@ -446,7 +446,7 @@ const TOOLS = [
   {
     name: "record_pi",
     description: "Record a vendor's Proforma Invoice as a NON-posting document — traceable in the Documents tab but it does NOT touch the ledger (the real invoice posts later).",
-    mode: "write", scope: "*", category: "document",
+    mode: "write", scope: ["accounting", "finance"], category: "document",
     required: ["party_name", "item_name", "quantity", "unit_price"],
     properties: {
       party_name: { type: "string", description: "Vendor name (e.g. Bosch Inc)" },
@@ -539,7 +539,7 @@ const TOOLS = [
   {
     name: "confirm_object",
     description: "Confirm a pending object or party. HIL (Ink) sets it to 'hil_approved'. Accounting (Priya) sets to 'accounting_approved' which also promotes to PostgreSQL.",
-    mode: "write", scope: "hil", category: "decision",
+    mode: "write", scope: ["hil"], category: "decision",
     required: ["item_id", "status"],
     properties: {
       item_id: { type: "string", description: "The object_id or pending_id to confirm" },
@@ -550,7 +550,7 @@ const TOOLS = [
   {
     name: "decide",
     description: "Record a decision at an approval gate. Evaluates thresholds/delegation/limits, then appends to the immutable approvals register.",
-    mode: "write", scope: "*", category: "decision",
+    mode: "write", scope: ["ceo", "accounting", "finance", "hil"], category: "decision",
     required: ["decision_point_id", "context"],
     properties: {
       decision_point_id: { type: "string", description: "The decision point ID (e.g. dp-purchase-commit)" },
@@ -562,7 +562,7 @@ const TOOLS = [
   {
     name: "delegate",
     description: "Create a temporary approval delegation (e.g. day-off transfer) with a validity window and scope",
-    mode: "write", scope: "*", category: "decision",
+    mode: "write", scope: ["ceo"], category: "decision",
     required: ["from_person", "to_person"],
     properties: {
       from_person: { type: "string", description: "Who delegates (role or person id)" },
@@ -577,7 +577,7 @@ const TOOLS = [
   {
     name: "record_outcome",
     description: "Record what happened AFTER a decision (proceeded, postponed, rejected, or modified) so the retriever can surface precedents for repeat decisions",
-    mode: "write", scope: "*", category: "decision",
+    mode: "write", scope: ["ceo", "accounting", "finance", "hil"], category: "decision",
     required: ["result"],
     properties: {
       approval_id: { type: "string", description: "The approval_id this outcome is linked to (optional)" },
@@ -593,7 +593,7 @@ const TOOLS = [
   {
     name: "create_item",
     description: "Create a production item in core.items (raw/wip/finished/service). Dedupes by SKU.",
-    mode: "write", scope: "*", category: "object",
+    mode: "write", scope: ["procurement", "warehouse", "production", "operations", "ceo"], category: "object",
     required: ["sku", "description", "item_type"],
     properties: {
       sku: { type: "string", description: "Stock keeping unit" },
@@ -609,7 +609,7 @@ const TOOLS = [
   {
     name: "create_bom",
     description: "Create a production BOM (core.boms) for an output item. Dedupes by active BOM.",
-    mode: "write", scope: "*", category: "object",
+    mode: "write", scope: ["production", "operations", "ceo"], category: "object",
     required: ["output_sku"],
     properties: {
       output_sku: { type: "string", description: "SKU of the output (finished/wip) item" },
@@ -618,7 +618,7 @@ const TOOLS = [
   {
     name: "add_bom_line",
     description: "Add a component line to a production BOM (core.bom_lines). Upserts by (bom_id, component).",
-    mode: "write", scope: "*", category: "object",
+    mode: "write", scope: ["production", "operations", "ceo"], category: "object",
     required: ["bom_id", "component_sku", "quantity_per"],
     properties: {
       bom_id: { type: "string", description: "The bom_id returned by create_bom" },
@@ -630,7 +630,7 @@ const TOOLS = [
   {
     name: "set_item_supplier",
     description: "Set or update the default supplier for a production item. Learns supplier associations for future procurement.",
-    mode: "write", scope: "*", category: "object",
+    mode: "write", scope: ["procurement", "operations", "ceo"], category: "object",
     required: ["sku", "supplier_name"],
     properties: {
       sku: { type: "string", description: "SKU of the item" },

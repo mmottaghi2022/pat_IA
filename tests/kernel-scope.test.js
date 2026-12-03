@@ -61,7 +61,9 @@ async function call(toolName, persona, args = {}) {
 // Required args per tool, so these tests exercise authority rather than validation.
 function defaultArgs(name) {
   const map = {
-    record_invoice: { direction: "incoming", party_name: "Acme Metals", total_amount: "10.00" },
+    // `direction` is an enum in the registry, and the gate enforces it now (Debug_1 K4):
+    // record_invoice accepts payable|receivable, record_payment outgoing|incoming.
+    record_invoice: { direction: "payable", party_name: "Acme Metals", total_amount: "10.00" },
     record_payment: { direction: "outgoing", party_name: "Acme Metals", amount: "10.00" },
     confirm_object: { item_id: "i1", status: "hil_approved" },
     hil_approve_all: {},
@@ -125,9 +127,11 @@ test("CEO is not an implicit superuser (no silent elevation)", async () => {
 });
 
 test("an unknown person cannot use a scoped tool", async () => {
+  // Stricter than before (Debug_1 K3): an unknown name is not "identified", so the
+  // refusal happens at the actor check rather than at the scope comparison.
   const { result } = await call("record_invoice", { name: "Random Vendor", title: "Sales" });
   assert.equal(result.success, false);
-  assert.equal(result.code, "FORBIDDEN_SCOPE");
+  assert.equal(result.code, "ACTOR_REQUIRED");
   assert.equal(result.role, null);
 });
 
@@ -152,9 +156,11 @@ test("anonymous writes are refused, anonymous reads are not", async () => {
 });
 
 test("the system/MCP identity is not a wildcard", async () => {
+  // "system" is not a person in `persons`, and a title is no longer a credential
+  // (Debug_1 K3), so it fails closed at the actor check.
   const { result } = await call("record_invoice", { name: "system", title: "MCP", dept: "system" });
   assert.equal(result.success, false);
-  assert.equal(result.code, "FORBIDDEN_SCOPE");
+  assert.equal(result.code, "ACTOR_REQUIRED");
 });
 
 // --- evidence --------------------------------------------------------------
@@ -162,7 +168,7 @@ test("a denial is written to the trace as its own phase", async () => {
   const { traces } = await call("record_invoice", ink);
   assert.equal(traces.length, 1);
   assert.equal(traces[0].blocked, true);
-  assert.equal(traces[0].scope, "accounting");
+  assert.deepEqual(traces[0].scope, ["accounting"], "the trace records the declared scope");
   assert.match(traces[0].content, /denied record_invoice/);
   assert.equal(traces[0].toolResult.code, "FORBIDDEN_SCOPE");
 });
@@ -171,7 +177,7 @@ test("a denial is written to the trace as its own phase", async () => {
 test("log mode runs the call but records would_block", async () => {
   authority.configure({ pat, mode: "log" });
   try {
-    const { result, traces, ran } = await call("record_invoice", ink);
+    const { result, traces, ran } = await call("record_invoice", ink, { direction: "payable" });
     assert.equal(result.success, true, "log mode must not block");
     assert.equal(ran, true);
     assert.equal(traces[0].blocked, true);
@@ -198,7 +204,11 @@ test("explicit grants work and are the only way to elevate", async () => {
 // --- registry coverage -----------------------------------------------------
 test("every scoped tool in the registry is covered by these tests", () => {
   const { TOOLS } = require("../kernel/registry");
-  const scoped = TOOLS.filter((t) => t.scope !== "*").map((t) => t.name).sort();
-  const covered = ["approve_amendment", "confirm_object", "hil_approve_all", "record_invoice", "record_payment"];
-  assert.deepEqual(scoped, covered, "scoped tool set changed — update the authority tests");
+  // The invariant changed with Debug_1 N8: every WRITE tool must declare a scope, and
+  // a write tool without one is denied (not defaulted to "anyone").
+  const unscopedWrites = TOOLS.filter((t) => t.mode === "write" && (!t.scope || t.scope === "*"));
+  assert.deepEqual(unscopedWrites.map((t) => t.name), [], "a write tool must declare a scope");
+  // The five originally-scoped tools are still the ones this file names explicitly.
+  const scoped = TOOLS.filter((t) => t.scope && t.scope !== "*" && ["record_invoice", "record_payment", "hil_approve_all", "confirm_object", "approve_amendment"].includes(t.name));
+  assert.equal(scoped.length, 5);
 });
