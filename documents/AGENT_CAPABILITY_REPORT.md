@@ -108,7 +108,52 @@ What is missing is not a workflow engine. It is the join between *a request* and
 
 ---
 
-## 2. The structural gap, stated plainly
+## 2. Does procedure detection need a vector index? An experiment
+
+The question "isn't the vector DB exactly the RAG system that helps the agent detect?" deserves a
+test rather than an opinion, because "detection" here means *matching a request to a procedure* —
+which is a retrieval problem, whether or not vectors are involved.
+
+Three matchers, the same 12 labelled cases, the same database (§1.3):
+
+| matcher | correct | what it got wrong |
+|---|---|---|
+| today's retriever — first row sharing a token | **8/12** | "start the stock count procedure" → Purchase; two *no-procedure* messages matched Purchase; "approve a new supplier" → nothing |
+| scored token overlap + stop-words (no model) | **7/12** | "before it, buy steel" → nothing (procedure text says *source*, not *buy*); "sales order" → Purchase; "new supplier" → nothing |
+| + a 12-line synonym map (`buy→purchase`, `sell→sales`, `supplier→vendor/party`, …) | **8/12** | "sales order" → Purchase; "new supplier" → nothing; "purchase workflow" → nothing |
+
+What this establishes, and it is not what §2 originally implied:
+
+1. **Detection is a matching problem whose dominant failure is vocabulary, not logic.** "buy" vs
+   *source*, "sell" vs *sales order*, "approve a new supplier" vs *New Object Approval*: the words
+   people use share nothing with the words the procedure is written in. That is the canonical case
+   for a semantic index — so **a vector index is the right *scalable* mechanism for detection**, not
+   only for document search.
+2. **But lexical hacks and embeddings are both limited by the same thing: the text.** The procedure
+   corpus is 4 rows whose content is a name, a one-line description, and 3–9 `role: action` steps.
+   Nothing describes *when the procedure applies*, and nothing records how people actually phrase it.
+   Embedding four thin rows is a small experiment, not an architecture; the substrate has to exist
+   first.
+3. **A vector index cannot fix reachability.** Even a perfect ranker leaves the model without
+   `start_workflow` in the `general` intent (§1.2). Detection and delivery are two failures, and the
+   delivery one is cheaper and comes first.
+
+Revised position: **the earlier claim "detection is not a retrieval problem" was too strong.**
+Detection *is* retrieval; the current implementation replaces retrieval with first-row-wins, and the
+missing substrate is procedure text. Vectors become the right index for that substrate as the number
+of procedures grows past a curated synonym list — which is one more trigger for §3.3, ahead of the
+document-corpus one because procedures are where the measured failures are.
+
+**Disagreement worth stating plainly:** a vector database *is not* a RAG system. RAG is the
+architecture — index, retrieve, rank, threshold, assemble into the prompt, cite — and the vector
+store is one component of it. Nor does a vector DB "detect": it ranks evidence. Detection needs a
+decision layer on top (minimum score, explicit *no procedure applies*, then routing to the tools that
+procedure needs). Dropping a vector store into this system without that layer would replace a wrong
+match with a confident wrong match.
+
+---
+
+## 2b. The structural gap, stated plainly
 
 > The agent can run a procedure it is told about. It cannot reliably tell which procedure a
 > message is about, and in the intent where most such messages land it is not given the tools to
@@ -182,6 +227,7 @@ Build the vector ranker when **any** of these becomes true, in this order of lik
 | Paraphrase recall@5 on a **real** query set | < 0.90 with ≥ 100 queries harvested from traces | `eval-retrieval.js`, extended with `pat_traces.tool_args` + user messages |
 | Literal recall@5 regression | < 0.95 | same harness, run in CI |
 | Corpus size | > ~500 chunks (≈ 250 documents) | `documents.search.stats()` |
+| **Procedure count** grows past what a curated synonym list covers (≈15–20 procedures, or new domains: leases, HR, tax) | probe drops below 11/12 | the 12-case probe in §2, extended |
 | **Cross-language** — Persian queries over Dutch/EU documents | any query with no shared script | the locked `documents/iran/` layer; this is the one case where embeddings are structurally required, not an optimisation |
 | Multi-document synthesis ("compare the lease with the supply contract") | any | a new golden set; chunk-and-rank cannot answer it, and neither can embeddings alone — that is summarisation, a different feature |
 
@@ -218,12 +264,16 @@ wrong one.
 *Acceptance:* the 12-message probe goes from 7/12 to ≥ 11/12, asserted as a test with the labelled
 expectations.
 
-**P1 — move procedure knowledge from prose into the database (2–3 days).**
+**P1 — make procedures retrievable knowledge, then let measurement choose the matcher (2–3 days).**
 Per step: the tool it uses, the evidence it must produce, and the refusal conditions; decision
 points already support rules and delegation. The prompt then *describes* the mechanism and cites the
 skill, rather than restating nine procedures in prose that drifts from the tools.
+Each procedure gains: when it applies, its steps with the tool and the evidence each step produces,
+its refusal conditions, and two or three examples of how people ask for it.
 *Acceptance:* `start_workflow` refuses a step whose declared tool is not offered in the current
-intent, so a mismatch is a startup/test failure rather than a silent dead end.
+intent, so a mismatch is a startup/test failure rather than a silent dead end; and the 12-case probe
+is re-run against three matchers (first-row, scored lexical, embedding) with the winner chosen by
+measurement, not by preference.
 
 **P1 — grow the retrieval eval from real traffic.**
 `pat_traces` holds 70 distinct search queries the model actually issued. Add a golden file harvested
@@ -248,9 +298,10 @@ the guards are real. Its procedure *detection* does not: three intents are unrea
 "what is the procedure?" messages land — is missing 18 of the 26 tools the prompt names, and skill
 matching picks the first table row that shares a token, so "start the stock count procedure" selects
 *Purchase*. Document retrieval is at 100 % recall@5 / MRR 1.0 on literal queries and 90 % (exactly at
-the gate) on paraphrases, over a 28-chunk corpus. **Vector RAG is not the next move**: fix the intent
-and tool delivery, score the skill match, and move procedure content into the database — then take
-the vector decision on ≥ 100 real queries, which today sit in `pat_traces` waiting to be labelled.
+the gate) on paraphrases, over a 28-chunk corpus. **Vector RAG is not the next move, but it is closer than the document numbers suggest**: detection
+*is* retrieval and its failures are vocabulary failures, so a semantic index is the right mechanism
+for it once procedures are written as retrievable text — which is the step before the index, and the
+step that also makes lexical matching better.
 The one future case that will *require* embeddings rather than benefit from them is the Persian layer:
 a script with no shared tokens and a locked namespace.
 
