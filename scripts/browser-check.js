@@ -185,6 +185,83 @@ async function main() {
     check("the basis can be set back from the UI", has(panel, "España"), panel.slice(0, 400));
     await page.screenshot(path.join(SHOTS, "jurisdiction-restored.png"));
 
+    // --- 4b. the People & Permissions screen: identity, declaration, log ----
+    check("the shell shows who is signed in and what they may do", /permission/i.test(panel) || /admin/.test(shellText), (panel || "").slice(0, 200));
+    await clickText(page, "People & Permissions");
+    await waitFor(async () => has(await text(page), "Who exists, which role they hold"), {
+      what: "the People screen to mount",
+      timeoutMs: 20000,
+    });
+    let peopleText = await text(page);
+    check("the People screen lists the people already declared", has(peopleText, "Priya Nair") || has(peopleText, "admin"), peopleText.slice(0, 300));
+    check("it shows roles as declared objects, not free text", /roles and their permissions/i.test(peopleText), peopleText.slice(0, 500));
+    check("it shows the append-only declaration log", /declaration log/i.test(peopleText), peopleText.slice(-400));
+
+    // Declare a person through the form: name, role, PIN.
+    const stamp = Date.now().toString(36).replace(/[0-9]/g, (d) => "abcdefghij"[Number(d)]);
+    const personName = `Browser Check ${stamp}`;
+    const filled = await page.evaluate(`
+      (() => {
+        const inputs = [...document.querySelectorAll("input")];
+        const set = (el, value) => {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          setter.call(el, value);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        const name = inputs.find((i) => i.placeholder === "Full name");
+        const pin = inputs.find((i) => i.placeholder && i.placeholder.startsWith("PIN"));
+        const email = inputs.find((i) => i.placeholder && i.placeholder.startsWith("Address"));
+        if (!name || !pin) return false;
+        set(name, ${JSON.stringify(personName)});
+        set(pin, "7391");
+        if (email) set(email, "check@pat.local");
+        return true;
+      })()
+    `);
+    check("the declare form accepts a name and a PIN", filled);
+    await clickText(page, "Declare person");
+    const declaredRow = async () =>
+      page.evaluate(`
+        (() => {
+          const row = [...document.querySelectorAll("tr")].find((r) => r.textContent.includes(${JSON.stringify(personName)}));
+          if (!row) return null;
+          return { text: row.textContent };
+        })()
+      `);
+    await waitFor(declaredRow, { what: `a table row for ${personName}`, timeoutMs: 20000 });
+    const raw = await declaredRow();
+    const row = raw ? { text: String(raw.text).replace(/\s+/g, " ").trim().slice(0, 200) } : null;
+    check(`the declared person appears in a table row: ${row.text}`, Boolean(row));
+    check(
+      "the row carries the role and the permissions the role gives",
+      /accounting/i.test(row.text),
+      row.text
+    );
+    const pageError = await page.evaluate(`
+      (() => {
+        const banner = [...document.querySelectorAll("div")].find((d) => d.textContent.startsWith("is not a") || d.textContent.startsWith("unknown") || d.textContent.startsWith("declaring"));
+        return banner ? banner.textContent.slice(0, 160) : null;
+      })()
+    `);
+    check("the declaration produced no error notice", !pageError, pageError);
+    check("the declaration is written to the log", has(peopleText, "person.declared"), peopleText.slice(-500));
+    await page.screenshot(path.join(SHOTS, "people.png"));
+
+    // Clean up: deactivate the person we just declared, through the UI.
+    const deactivated = await page.evaluate(`
+      (() => {
+        const rows = [...document.querySelectorAll("tr")];
+        const row = rows.find((r) => r.textContent.includes(${JSON.stringify(personName)}));
+        if (!row) return false;
+        const button = [...row.querySelectorAll("button")].find((b) => b.textContent.trim() === "deactivate");
+        if (!button) return false;
+        button.click();
+        return true;
+      })()
+    `);
+    check("a declared person can be deactivated from the row", deactivated);
+    await waitFor(async () => has(await text(page), "reactivate"), { what: "the row to show the person deactivated", timeoutMs: 20000 });
+
     // --- 5. a second panel still renders (the shell did not break) --------
     await clickText(page, "Ledger");
     await waitFor(async () => has(await text(page), "Ledger"), { what: "the Ledger panel", timeoutMs: 15000 });

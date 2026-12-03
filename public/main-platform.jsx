@@ -228,6 +228,7 @@ function NavIcon({ id }) {
     followups: "M5 4h14v16H5zM8 9h8M8 13h5",
     pat: "M4 5h16v11H8l-4 4z",
     jurisdiction: "M12 3l8 4v5c0 4-3.4 7.4-8 9-4.6-1.6-8-5-8-9V7z",
+    people: "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-3.9 3.1-7 7-7s7 3.1 7 7M17 11a3 3 0 100-6M22 21c0-2.8-1.6-5.2-4-6.3",
     orgchart: "M12 3v5M6 8h12M6 8v4h5M18 8v4h-5M6 12v3h4M18 12v3h-4M8 15h2v3H8zM14 15h2v3h-2z",
     parties: "M8 11a3 3 0 100-6 3 3 0 000 6zM16 11a3 3 0 100-6 3 3 0 000 6zM3 19c0-3 2.5-5 5-5s5 2 5 5M13 19c0-2.5 2-4.5 4.5-4.5S22 16.5 22 19",
     workflows: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4",
@@ -2619,9 +2620,331 @@ function SecretaryModule() {
   );
 }
 
+
+// ============================================================================
+// People & Permissions — who exists, what they are, what they may do.
+//
+// The platform enforced permissions from the first security wave, but they were declared in
+// `persons.role` (a seed script) and KERNEL_SCOPE_GRANTS (an env var): a role could not be declared
+// in the product and a permission could not be granted without editing .env and restarting.
+//
+// This screen is that missing layer. Three ideas, and the order on screen follows the model:
+//
+//   1. the people — declared here, with a role, an optional PIN and optional extra permissions;
+//   2. the roles — each holding a set of permissions, editable as a matrix;
+//   3. the log — every declaration, by whom, and why, append-only.
+//
+// What it refuses to do is as important: the last person holding `admin` cannot be deactivated,
+// downgraded or stripped, because that would leave a platform nobody can administer.
+// ============================================================================
+function PeopleModule({ me }) {
+  const [state, setState] = useState(null);
+  const [audit, setAudit] = useState([]);
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ name: "", role: "accounting", email: "", pin: "", scopes: [] });
+  const [editing, setEditing] = useState(null); // { person, scopes: [], reason: "" }
+
+  const load = () => {
+    apiGet("/people", null)
+      .then((data) => {
+        if (!data) {
+          setError("the people list needs the admin permission");
+          return;
+        }
+        setState(data);
+      })
+      .catch((err) => setError(err.message));
+    apiGet("/people/audit?limit=12", null)
+      .then((data) => setAudit(data?.entries || []))
+      .catch(() => {});
+  };
+  useEffect(load, []);
+
+  const call = async (method, path, body) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await fetch(`${API_BASE}${path}`, {
+        method,
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      handleUnauthorized(r);
+      const payload = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(payload.error || `HTTP ${r.status}`);
+      setNotice(payload.note || "Saved.");
+      load();
+      return payload;
+    } catch (err) {
+      setError(err.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error && !state) {
+    return <Section title="People & Permissions" subtitle="Declaring people, roles and permissions"><div className="text-sm" style={{ color: "#7A2E2E" }}>{error}</div></Section>;
+  }
+  if (!state) {
+    return <div className="flex items-center justify-center h-32"><span className="text-sm font-mono" style={{ color: "#5C6660" }}>Loading people…</span></div>;
+  }
+
+  const scopeByCode = new Map((state.scopes || []).map((scope) => [scope.scope, scope]));
+  const declare = async () => {
+    const created = await call("POST", "/people", { ...form, reason: "declared in the People screen" });
+    if (created) setForm({ name: "", role: "accounting", email: "", pin: "", scopes: [] });
+  };
+  const saveScopes = async () => {
+    const updated = await call("PUT", `/people/${editing.person.person_id}/scopes`, { scopes: editing.scopes, reason: editing.reason });
+    if (updated) setEditing(null);
+  };
+
+  const cell = { border: "1px solid #C9C6B8", backgroundColor: "#fff", padding: "5px 8px", fontSize: 12 };
+  const sectionLabel = { color: "#5C6660", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em" };
+
+  return (
+    <Section
+      title="People & Permissions"
+      subtitle="Who exists, which role they hold, and exactly which permissions that gives them. Declared here — not in a seed script or an environment variable."
+    >
+      {error && <div className="mb-4 px-3 py-2 text-xs" style={{ border: "1px solid #7A2E2E", backgroundColor: "#F3E6E4", color: "#7A2E2E" }}>{error}</div>}
+      {notice && <div className="mb-4 px-3 py-2 text-xs" style={{ border: "1px solid #3F6B45", backgroundColor: "#EAF1E9", color: "#2F5434" }}>{notice}</div>}
+
+      <div className="grid grid-cols-3 gap-8">
+        <div className="col-span-2">
+          <div className="mb-2" style={sectionLabel}>People</div>
+          <table className="w-full text-xs">
+            <thead>
+              <tr style={{ borderBottom: "1px solid #C9C6B8" }}>
+                <th className="text-left py-2 font-normal" style={{ color: "#5C6660" }}>Name</th>
+                <th className="text-left py-2 font-normal" style={{ color: "#5C6660" }}>Role</th>
+                <th className="text-left py-2 font-normal" style={{ color: "#5C6660" }}>Permissions</th>
+                <th className="text-left py-2 font-normal" style={{ color: "#5C6660" }}>Signs in</th>
+                <th className="text-right py-2 font-normal" style={{ color: "#5C6660" }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.people.map((person) => (
+                <tr key={person.person_id} style={{ borderBottom: "1px solid #DBD8CB", opacity: person.active ? 1 : 0.5 }}>
+                  <td className="py-2" style={{ color: "#1C2B2E" }}>
+                    {person.name}
+                    {me && me.name === person.name ? <span className="ml-2 text-xs" style={{ color: "#8A6D3B" }}>(you)</span> : null}
+                    <div className="text-xs font-mono" style={{ color: "#8A8F89" }}>{person.email || "no address"}</div>
+                  </td>
+                  <td className="py-2">
+                    <select
+                      value={person.role}
+                      disabled={busy || !person.active}
+                      onChange={(e) => call("PATCH", `/people/${person.person_id}`, { role: e.target.value, reason: "role changed in the People screen" })}
+                      style={{ ...cell, padding: "2px 4px" }}
+                    >
+                      {state.roles.map((role) => (
+                        <option key={role.role} value={role.role}>{role.label}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="py-2 font-mono" style={{ color: "#5C6660" }}>
+                    {person.scopes.join(" · ") || "—"}
+                    {person.scopeSources.person.length > 0 && (
+                      <div style={{ color: "#8A6D3B" }}>+ extra: {person.scopeSources.person.join(", ")}</div>
+                    )}
+                    {person.scopeSources.deployment.length > 0 && (
+                      <div style={{ color: "#8A8F89" }}>+ deployment: {person.scopeSources.deployment.join(", ")}</div>
+                    )}
+                  </td>
+                  <td className="py-2 text-xs" style={{ color: person.hasCredential ? "#3F6B45" : "#8A8F89" }}>
+                    {person.hasCredential ? "yes" : "no PIN"}
+                    {person.activeSessions > 0 ? ` · ${person.activeSessions} session(s)` : ""}
+                  </td>
+                  <td className="py-2 text-right whitespace-nowrap">
+                    <button className="text-xs mr-2" style={{ color: "#1C2B2E" }} onClick={() => setEditing({ person, scopes: person.scopeSources.person, reason: "" })}>permissions</button>
+                    <button
+                      className="text-xs mr-2"
+                      style={{ color: "#1C2B2E" }}
+                      onClick={() => {
+                        const pin = window.prompt(`New PIN for ${person.name} (at least 4 characters)`);
+                        if (pin) call("POST", `/people/${person.person_id}/pin`, { pin });
+                      }}
+                    >
+                      PIN
+                    </button>
+                    <button
+                      className="text-xs"
+                      style={{ color: person.active ? "#7A2E2E" : "#3F6B45" }}
+                      onClick={() => call("PATCH", `/people/${person.person_id}`, { active: !person.active, reason: "changed in the People screen" })}
+                    >
+                      {person.active ? "deactivate" : "reactivate"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {editing && (
+            <div className="mt-6 p-4" style={{ border: "1px solid #C9C6B8", backgroundColor: "#fff" }}>
+              <div className="text-sm mb-3" style={{ color: "#1C2B2E" }}>
+                Extra permissions for <span className="font-semibold">{editing.person.name}</span>
+                <span className="text-xs ml-2" style={{ color: "#5C6660" }}>on top of the role "{editing.person.roleLabel}"</span>
+              </div>
+              <div className="flex flex-wrap gap-3 mb-3">
+                {state.scopes.map((scope) => {
+                  const fromRole = editing.person.scopeSources.role.includes(scope.scope);
+                  const checked = editing.scopes.includes(scope.scope);
+                  return (
+                    <label key={scope.scope} className="text-xs flex items-center gap-1" style={{ color: fromRole ? "#8A8F89" : "#1C2B2E" }}>
+                      <input
+                        type="checkbox"
+                        checked={checked || fromRole}
+                        disabled={fromRole}
+                        onChange={(e) =>
+                          setEditing({
+                            ...editing,
+                            scopes: e.target.checked ? [...editing.scopes, scope.scope] : editing.scopes.filter((s) => s !== scope.scope),
+                          })
+                        }
+                      />
+                      {scope.label}
+                      {fromRole ? " (role)" : ""}
+                    </label>
+                  );
+                })}
+              </div>
+              <input
+                value={editing.reason}
+                onChange={(e) => setEditing({ ...editing, reason: e.target.value })}
+                placeholder="Why? (required — the log is the record of why somebody has the power)"
+                className="w-full mb-3"
+                style={cell}
+              />
+              <button
+                className="px-3 py-1 text-xs"
+                style={{ backgroundColor: editing.reason.trim() ? "#1C2B2E" : "#C9C6B8", color: "#fff" }}
+                disabled={busy || !editing.reason.trim()}
+                onClick={saveScopes}
+              >
+                Save permissions
+              </button>
+              <button className="ml-3 text-xs" style={{ color: "#5C6660" }} onClick={() => setEditing(null)}>cancel</button>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div className="mb-2" style={sectionLabel}>Declare a person</div>
+          <div className="grid gap-2 mb-3">
+            <input style={cell} placeholder="Full name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <input style={cell} placeholder="Address (optional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            <select style={cell} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+              {state.roles.map((role) => (<option key={role.role} value={role.role}>{role.label}</option>))}
+            </select>
+            <input style={cell} placeholder="PIN (optional, at least 4 characters)" value={form.pin} onChange={(e) => setForm({ ...form, pin: e.target.value })} />
+            <div className="text-xs" style={{ color: "#5C6660" }}>Extra permissions</div>
+            <div className="flex flex-wrap gap-2">
+              {state.scopes.map((scope) => (
+                <label key={scope.scope} className="text-xs flex items-center gap-1" style={{ color: "#1C2B2E" }}>
+                  <input
+                    type="checkbox"
+                    checked={form.scopes.includes(scope.scope)}
+                    onChange={(e) =>
+                      setForm({ ...form, scopes: e.target.checked ? [...form.scopes, scope.scope] : form.scopes.filter((s) => s !== scope.scope) })
+                    }
+                  />
+                  {scope.label}
+                </label>
+              ))}
+            </div>
+            <button
+              className="px-3 py-2 text-xs"
+              style={{ backgroundColor: form.name.trim() ? "#1C2B2E" : "#C9C6B8", color: "#fff" }}
+              disabled={busy || !form.name.trim()}
+              onClick={declare}
+            >
+              {busy ? "Saving…" : "Declare person"}
+            </button>
+          </div>
+
+          <div className="mt-6 mb-2" style={sectionLabel}>Roles and their permissions</div>
+          <div className="grid gap-2">
+            {state.roles.map((role) => (
+              <div key={role.role} className="text-xs" style={{ borderBottom: "1px solid #DBD8CB", paddingBottom: 6 }}>
+                <div className="flex items-baseline justify-between">
+                  <span style={{ color: "#1C2B2E" }}>{role.label}</span>
+                  <span className="font-mono" style={{ color: "#8A8F89" }}>{role.role} · {role.holders} holder(s)</span>
+                </div>
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {role.scopes.map((scope) => (
+                    <button
+                      key={scope}
+                      title="click to revoke"
+                      className="px-1 font-mono"
+                      style={{ border: "1px solid #C9C6B8", color: "#5C6660", fontSize: 10 }}
+                      onClick={() => call("PUT", `/security/roles/${role.role}/scopes`, { scope, granted: false, reason: "revoked in the People screen" })}
+                    >
+                      {scope}
+                    </button>
+                  ))}
+                  <select
+                    className="font-mono"
+                    style={{ border: "1px dashed #C9C6B8", color: "#5C6660", fontSize: 10 }}
+                    value=""
+                    onChange={(e) => e.target.value && call("PUT", `/security/roles/${role.role}/scopes`, { scope: e.target.value, granted: true, reason: "granted in the People screen" })}
+                  >
+                    <option value="">+ grant…</option>
+                    {state.scopes.filter((scope) => !role.scopes.includes(scope.scope)).map((scope) => (
+                      <option key={scope.scope} value={scope.scope}>{scope.scope}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-6 mb-2" style={sectionLabel}>Declaration log</div>
+          <table className="w-full text-xs font-mono">
+            <tbody>
+              {audit.map((entry) => (
+                <tr key={entry.audit_id} style={{ borderBottom: "1px solid #DBD8CB" }}>
+                  <td className="py-1" style={{ color: "#8A8F89" }}>{String(entry.at).slice(5, 16)}</td>
+                  <td className="py-1" style={{ color: "#1C2B2E" }}>{entry.action}</td>
+                  <td className="py-1" style={{ color: "#5C6660" }}>{entry.subject}</td>
+                  <td className="py-1" style={{ color: "#8A8F89" }}>{entry.actor}</td>
+                </tr>
+              ))}
+              {audit.length === 0 && <tr><td className="py-2" style={{ color: "#8A8F89" }}>nothing declared yet</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 function MainPlatform() {
   const [module, setModule] = useState("ledger");
+  // Who is signed in, and what they may do. Read from the session at mount and refreshed when a
+  // permission change could have happened (a role the shell itself can change).
+  const [me, setMe] = useState(null);
   const [overdueCount, setOverdueCount] = useState(FOLLOWUPS.filter((f) => f.overdue).length);
+
+  useEffect(() => {
+    apiGet("/session", null)
+      .then((data) => {
+        if (!data?.person) return;
+        setMe({
+          name: data.person.name,
+          role: data.person.role,
+          scopes: data.permissions?.scopes || [],
+          declared: data.permissions?.sources?.declared || [],
+          deployment: data.permissions?.sources?.deployment || [],
+        });
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     apiGet("/followups?status=open", null).then((rows) => {
@@ -2643,6 +2966,7 @@ function MainPlatform() {
     { id: "mail", label: "Mail" },
     { id: "xdocs", label: "Xdocs & Registry" },
     { id: "jurisdiction", label: "Jurisdiction" },
+    { id: "people", label: "People & Permissions" },
     { id: "bom", label: "BOM" },
     { id: "pending", label: "Pending" },
     { id: "orgchart", label: "Org Chart" },
@@ -2663,6 +2987,23 @@ function MainPlatform() {
           <span className="text-xl" style={{ fontFamily: "'Source Serif 4', serif", color: "#1C2B2E" }}>Pat</span>
           <span className="text-sm" style={{ color: "#5C6660" }}>ERP core — prototype</span>
         </div>
+        {me && (
+          <div className="flex items-center gap-3 text-xs">
+            <div className="text-right">
+              <div style={{ color: "#1C2B2E" }}>{me.name}</div>
+              <div className="font-mono" style={{ color: "#5C6660" }}>
+                {me.role} · {me.scopes.length} permission{me.scopes.length === 1 ? "" : "s"}
+              </div>
+            </div>
+            <div
+              className="px-2 py-1 font-mono"
+              title={me.scopes.join(", ") || "no permissions declared"}
+              style={{ border: "1px solid #C9C6B8", color: "#5C6660" }}
+            >
+              {me.scopes.slice(0, 4).join(" · ")}{me.scopes.length > 4 ? ` +${me.scopes.length - 4}` : ""}
+            </div>
+          </div>
+        )}
         {openFollowups > 0 && (
           <div className="px-3 py-1 border rounded-sm text-sm font-mono" style={{ color: "#7A2E2E", borderColor: "#7A2E2E", backgroundColor: "#F3E6E4" }}>
             {openFollowups} overdue followup{openFollowups > 1 ? "s" : ""}
@@ -2685,7 +3026,7 @@ function MainPlatform() {
 
       <div className="flex flex-1">
         <div className="flex flex-col py-6" style={{ borderRight: "1px solid #C9C6B8", minWidth: "180px" }}>
-          {modules.map((m) => (
+          {modules.filter((m) => m.id !== "people" || (me && me.scopes.includes("admin"))).map((m) => (
             <button
               key={m.id}
               onClick={() => setModule(m.id)}
@@ -2715,6 +3056,7 @@ function MainPlatform() {
           {module === "secretary" && <SecretaryModule />}
           {module === "xdocs" && <XdocsModule />}
           {module === "jurisdiction" && <JurisdictionModule />}
+          {module === "people" && <PeopleModule me={me} />}
           {module === "bom" && <BomModule />}
           {module === "pending" && <PendingModule />}
           {module === "orgchart" && <OrgChartModule />}

@@ -382,6 +382,58 @@ const TOOLS = [
   },
 
 
+  // --- People, roles and permissions --------------------------------------
+  {
+    name: "list_people",
+    description:
+      "List the people declared in this platform: role, effective permissions, whether a credential exists, when they last signed in. Reads the declaration layer, not a directory service.",
+    mode: "read", scope: ["admin"], category: "settings",
+    required: [],
+    properties: {
+      include_inactive: { type: "boolean", description: "Include deactivated people (default true)" },
+    },
+  },
+  {
+    name: "declare_person",
+    description:
+      "Declare a person: name, role, address, an optional PIN and optional extra permissions. A person without a PIN exists but cannot sign in. Roles and permissions are declared in the product, so this is how a colleague is added.",
+    mode: "write", scope: ["admin"], category: "settings",
+    required: ["name", "role"],
+    properties: {
+      name: { type: "string", description: "The person's full name (unique)" },
+      role: { type: "string", description: "A declared role code, e.g. accounting, hil, admin" },
+      email: { type: "string", description: "Optional address; the mail intake resolves senders by it" },
+      pin: { type: "string", description: "Optional sign-in PIN (at least 4 characters). Never echoed back" },
+      scopes: { type: "array", description: "Extra permissions for this person only, beyond the role" },
+      reason: { type: "string", description: "Why this person is being declared with these permissions" },
+    },
+  },
+  {
+    name: "set_person_role",
+    description:
+      "Move a person to a different declared role. Their sessions are revoked, because a role change is a change of authority. Refused if it would leave nobody able to administer the platform.",
+    mode: "write", scope: ["admin"], category: "settings",
+    required: ["person", "role"],
+    properties: {
+      person: { type: "string", description: "The person's name" },
+      role: { type: "string", description: "The declared role code to move them to" },
+      reason: { type: "string", description: "Why the role is changing" },
+    },
+  },
+  {
+    name: "grant_person_permission",
+    description:
+      "Grant or revoke one extra permission for one person, with a reason. This is the named, logged, removable grant — it does not invent a role. Refused if it would leave no administrator.",
+    mode: "write", scope: ["admin"], category: "settings",
+    required: ["person", "scope", "granted", "reason"],
+    properties: {
+      person: { type: "string", description: "The person's name" },
+      scope: { type: "string", description: "A declared permission code, e.g. hil, accounting, admin" },
+      granted: { type: "boolean", description: "true to grant, false to revoke" },
+      reason: { type: "string", description: "Why — recorded in the append-only declaration log" },
+    },
+  },
+
   // --- Jurisdiction: which body of law this organisation works on ---------
   {
     name: "describe_jurisdiction",
@@ -764,7 +816,12 @@ const INTENT_TOOLS = {
   // obligations the platform reports. Offered here so the model can answer "on which basis are
   // we working?" and, for a governance-scoped user, propose a change — a write the intent
   // filter must not hide, or the tool is unreachable by design.
-  settings: ["describe_jurisdiction", "set_jurisdiction_basis", "get_accounting_registry"],
+  // Declaring people and permissions is a governance act; the intent keeps them reachable so the
+  // model can report who exists and file the change, and the kernel's "admin" scope decides.
+  settings: [
+    "describe_jurisdiction", "set_jurisdiction_basis", "get_accounting_registry",
+    "list_people", "declare_person", "set_person_role", "grant_person_permission",
+  ],
   general: [
     "send_message", "get_followups", "search_objects", "get_ledger",
     "lookup_skill", "check_stock", "create_item",

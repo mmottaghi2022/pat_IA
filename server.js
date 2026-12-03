@@ -503,6 +503,7 @@ app.use(express.json());
 // ============================================================================
 const sessionAuth = require("./kernel/session");
 const authGate = require("./kernel/auth");
+const people = require("./security/people");
 
 app.post("/api/session", (req, res) => {
   try {
@@ -513,18 +514,44 @@ app.post("/api/session", (req, res) => {
       sourceIp: authGate.clientIp(req),
       userAgent: String(req.get("user-agent") || "").slice(0, 200),
     });
-    res.json({ success: true, ...result });
+    // The permissions travel with the session: the shell has to show a person what they may do,
+    // and asking a second endpoint on every page load would be a second source of the same answer.
+    const actor = authority.resolve({ name: result.person?.name });
+    res.json({ success: true, ...result, permissions: permissionsFor(actor) });
   } catch (err) {
     res.status(err.status || 401).json({ error: err.message, code: err.code || "LOGIN_FAILED" });
   }
 });
 
+/** Effective permissions for an actor: declared in the product, plus deployment grants. */
+function permissionsFor(actor) {
+  const declared = [...authority.declaredScopes(actor)].sort();
+  const deployment = [
+    ...new Set(
+      authority
+        .deploymentGrants()
+        .map((pair) => pair.split(":").map((s) => (s || "").trim().toLowerCase()))
+        .filter(([role, scope]) => role && scope && role === String(actor.role || "").toLowerCase())
+        .map(([, scope]) => scope)
+    ),
+  ].sort();
+  // A deployment grant that restates a declared one is not a second grant: the two sources are
+  // reported without overlap, so the screen cannot imply somebody has a permission twice.
+  const deploymentOnly = deployment.filter((scope) => !declared.includes(scope));
+  return {
+    scopes: [...new Set([...declared, ...deploymentOnly])].sort(),
+    sources: { declared, deployment: deploymentOnly },
+  };
+}
+
 app.get("/api/session", (req, res) => {
   const verdict = sessionAuth.parseToken(req.get("authorization"));
   if (!verdict.ok) return res.status(401).json({ error: verdict.reason, code: verdict.code });
+  const actor = authority.resolve({ name: verdict.session.person_name });
   res.json({
     success: true,
     person: { name: verdict.session.person_name, role: verdict.session.role },
+    permissions: permissionsFor(actor),
     expires_at: verdict.session.expires_at,
     origin: verdict.session.origin,
   });
@@ -1012,6 +1039,99 @@ app.get("/api/pat/proposals/:id", (req, res) => {
   const proposal = proposals.get(req.params.id);
   if (!proposal) return res.status(404).json({ error: "proposal not found", code: "NOT_FOUND" });
   res.json(proposal);
+});
+
+// ============================================================================
+// People, roles and permissions.
+//
+// Reads and writes here are the declaration layer the product was missing: a role could only be
+// set by a seed script and a permission only by editing .env. Both are now rows, and every write
+// needs the "admin" scope — so the only path to a permission is a person who already holds the
+// power to grant it.
+// ============================================================================
+app.get("/api/security/vocabulary", (req, res) => {
+  res.json({ success: true, scopes: people.scopes({ pat }), roles: people.roles({ pat }) });
+});
+
+app.get("/api/people", requireScope("admin"), (req, res) => {
+  res.json({
+    success: true,
+    people: people.people({ pat, includeInactive: req.query?.include_inactive !== "0" }),
+    scopes: people.scopes({ pat }),
+    roles: people.roles({ pat }),
+  });
+});
+
+app.get("/api/people/audit", requireScope("admin"), (req, res) => {
+  res.json({ success: true, entries: people.auditLog({ pat, limit: req.query?.limit }) });
+});
+
+app.post("/api/people", requireScope("admin"), (req, res) => {
+  try {
+    const { name, role, email, pin, scopes, reason } = req.body || {};
+    const result = people.declare({ pat, name, role, email, pin, scopes, actor: req.actor?.name, reason });
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(err.name === "PeopleError" ? 400 : 500).json({ error: err.message, code: err.code || "PEOPLE_ERROR" });
+  }
+});
+
+app.patch("/api/people/:id", requireScope("admin"), (req, res) => {
+  try {
+    const { role, active, reason } = req.body || {};
+    if (role !== undefined) {
+      const result = people.setRole({ pat, personId: req.params.id, role, actor: req.actor?.name, reason });
+      return res.json(result);
+    }
+    if (active === false) {
+      return res.json(people.deactivate({ pat, personId: req.params.id, actor: req.actor?.name, reason }));
+    }
+    if (active === true) {
+      return res.json(people.reactivate({ pat, personId: req.params.id, actor: req.actor?.name }));
+    }
+    res.status(400).json({ error: "send { role } or { active }", code: "NOTHING_TO_CHANGE" });
+  } catch (err) {
+    res.status(err.name === "PeopleError" ? 400 : 500).json({ error: err.message, code: err.code || "PEOPLE_ERROR" });
+  }
+});
+
+app.put("/api/people/:id/scopes", requireScope("admin"), (req, res) => {
+  try {
+    const { scopes, reason } = req.body || {};
+    res.json(people.setScopes({ pat, personId: req.params.id, scopes, actor: req.actor?.name, reason }));
+  } catch (err) {
+    res.status(err.name === "PeopleError" ? 400 : 500).json({ error: err.message, code: err.code || "PEOPLE_ERROR" });
+  }
+});
+
+app.post("/api/people/:id/pin", requireScope("admin"), (req, res) => {
+  try {
+    const { pin } = req.body || {};
+    res.json(people.setPin({ pat, personId: req.params.id, pin, actor: req.actor?.name }));
+  } catch (err) {
+    res.status(err.name === "PeopleError" || err.code === "WEAK_CREDENTIAL" ? 400 : 500).json({ error: err.message, code: err.code || "PEOPLE_ERROR" });
+  }
+});
+
+app.post("/api/security/roles", requireScope("admin"), (req, res) => {
+  try {
+    const { role, label, description, scopes } = req.body || {};
+    res.status(201).json(people.declareRole({ pat, role, label, description, scopes, actor: req.actor?.name }));
+  } catch (err) {
+    res.status(err.name === "PeopleError" ? 400 : 500).json({ error: err.message, code: err.code || "PEOPLE_ERROR" });
+  }
+});
+
+app.put("/api/security/roles/:role/scopes", requireScope("admin"), (req, res) => {
+  try {
+    const { scope, granted, reason } = req.body || {};
+    const result = granted
+      ? people.grantToRole({ pat, role: req.params.role, scope, actor: req.actor?.name, reason })
+      : people.revokeFromRole({ pat, role: req.params.role, scope, actor: req.actor?.name, reason });
+    res.json(result);
+  } catch (err) {
+    res.status(err.name === "PeopleError" ? 400 : 500).json({ error: err.message, code: err.code || "PEOPLE_ERROR" });
+  }
 });
 
 // --- jurisdiction basis (settings) -----------------------------------------
@@ -2193,6 +2313,47 @@ async function executeTool(tool, persona) {
           args.valid_from || null, args.valid_to || null, args.reason || null, args.scope ? JSON.stringify(args.scope) : null
         );
         return { success: true, delegation: pat.prepare("SELECT * FROM delegations WHERE delegation_id = ?").get(id) };
+      }
+
+      case "list_people": {
+        return {
+          success: true,
+          people: people.people({ pat, includeInactive: args.include_inactive !== false }),
+          roles: people.roles({ pat }),
+          scopes: people.scopes({ pat }),
+        };
+      }
+
+      case "declare_person": {
+        const result = people.declare({
+          pat,
+          name: args.name,
+          role: args.role,
+          email: args.email || null,
+          pin: args.pin || null,
+          scopes: args.scopes || [],
+          actor: persona.name,
+          reason: args.reason || null,
+        });
+        // The PIN is never echoed: the answer says whether one was set, not what it is.
+        return { success: true, ...result, recordedBy: persona.name };
+      }
+
+      case "set_person_role": {
+        const target = people.findPerson(pat, { name: args.person });
+        if (!target) return { success: false, error: { code: "PERSON_UNKNOWN", message: `no person named ${args.person}` } };
+        return people.setRole({ pat, personId: target.person_id, role: args.role, actor: persona.name, reason: args.reason || null });
+      }
+
+      case "grant_person_permission": {
+        const target = people.findPerson(pat, { name: args.person });
+        if (!target) return { success: false, error: { code: "PERSON_UNKNOWN", message: `no person named ${args.person}` } };
+        const current = people.effectiveScopes(pat, target).fromPerson;
+        const next = args.granted
+          ? [...new Set([...current, String(args.scope).toLowerCase()])]
+          : current.filter((scope) => scope !== String(args.scope).toLowerCase());
+        const result = people.setScopes({ pat, personId: target.person_id, scopes: next, actor: persona.name, reason: args.reason });
+        return { success: true, ...result, granted: Boolean(args.granted), scope: String(args.scope).toLowerCase() };
       }
 
       case "describe_jurisdiction": {

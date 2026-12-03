@@ -99,17 +99,21 @@ export PAT_PIN="$PAT_DEV_PIN"
 
 # --- 1c. operator account scopes -----------------------------------------
 # An account named `admin` is not a superuser by construction: the kernel has no
-# wildcard role, by design (Debug_1 K3/"system is not a wildcard"). If such a person
-# exists, it gets its extra scopes through the ONE auditable elevation path —
-# KERNEL_SCOPE_GRANTS — which the kernel logs at boot. Set this to empty to remove it.
+# wildcard role, by design (Debug_1 K3/"system is not a wildcard"). Since migration
+# 024 the operator's permissions are DECLARED in the database (role_scopes), so the
+# People & Permissions screen can show them, change them and audit them — the kernel
+# logs them at boot and the screen reports them as "role" grants.
+#
+# KERNEL_SCOPE_GRANTS is no longer set here: it stays supported as a deployment
+# bootstrap for a database that predates 024, and the screen reports those grants
+# separately so they are never mistaken for a declaration made in the product.
 if node -e '
   const path = require("path");
   const Database = require(path.join(process.cwd(), "node_modules", "better-sqlite3"));
   const db = new Database(process.env.PAT_DB || path.join(process.cwd(), "pat.db"));
   process.exit(db.prepare("SELECT 1 FROM persons WHERE lower(name) = ?").get("admin") ? 0 : 1);
 ' 2>/dev/null; then
-  export KERNEL_SCOPE_GRANTS="${KERNEL_SCOPE_GRANTS:-admin:ceo,admin:hil,admin:accounting,admin:finance,admin:warehouse,admin:production,admin:procurement,admin:operations,admin:vendor}"
-  say_ok "operator account 'admin' present — scopes elevated via KERNEL_SCOPE_GRANTS"
+  say_ok "operator account 'admin' present — permissions declared in the product (People & Permissions)"
 fi
 
 # --- 2. clear stale CLI processes (makes start idempotent) ------------------

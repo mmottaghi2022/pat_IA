@@ -114,9 +114,13 @@ test("schema.sql and migrations/pg/003_fx_rates.sql carry the same FX DDL", () =
 
 test("there is no SQLite migration for the FX store", () => {
   // The rate store and the entry columns are Postgres-only; the SQLite side changes through the
-  // catalog data, which seed() re-installs. A migration/024 would be a second source of truth.
-  const migrations = fs.readdirSync(path.join(ROOT, "migrations")).filter((f) => /^024_/.test(f));
-  assert.deepEqual(migrations, []);
+  // catalog data, which seed() re-installs. A SQLite table would be a second source of truth.
+  // (Checked by content, not by filename: a later migration is allowed to exist for something else.)
+  const offenders = fs
+    .readdirSync(path.join(ROOT, "migrations"))
+    .filter((f) => f.endsWith(".sql") || f.endsWith(".js"))
+    .filter((f) => /fx_rates|amount_func|fx_boundary/.test(read(path.join("migrations", f))));
+  assert.deepEqual(offenders, [], `these migrations put the FX store in SQLite: ${offenders.join(", ")}`);
 });
 
 // --- WP3: the four validator codes exist and are reachable ----------------

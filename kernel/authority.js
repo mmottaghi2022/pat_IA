@@ -80,6 +80,7 @@ function handle() {
 // so a role minted from a title was reused later for the same name without one
 // (Debug_1 N7). Unknown callers are never cached.
 const cache = new Map(); // lowercase name -> { role, identified: true, source: "persons" }
+const scopeCache = new Map(); // "<name>:<role>" -> Set<scope> declared in the database
 
 /**
  * Resolve the caller's identity and role.
@@ -102,20 +103,22 @@ function resolve(persona) {
 
   let row = null;
   try {
-    row = pat.prepare("SELECT name, role FROM persons WHERE lower(name) = lower(?)").get(name);
+    row = pat.prepare("SELECT name, role, is_active FROM persons WHERE lower(name) = lower(?)").get(name);
   } catch (_) {
     return { name, role: null, identified: false, source: "no-person-master" };
   }
   if (!row) return { name, role: null, identified: false, source: "unknown-person" };
+  if (row.is_active === 0) return { name, role: null, identified: false, source: "deactivated-person" };
 
   const actor = { name: row.name, role: String(row.role || "").toLowerCase() || null, identified: true, source: "persons" };
   cache.set(key, actor);
   return actor;
 }
 
-/** Drop memoized roles (call after persons change). */
+/** Drop memoised roles and declared scopes (call after any person, role or permission change). */
 function invalidate() {
   cache.clear();
+  scopeCache.clear();
 }
 
 /**
@@ -152,13 +155,59 @@ function check(tool, actor) {
   const role = actor.role;
   const granted = role && [...grants.values()].some((set) => scopes.some((sc) => set.has(sc))) && grants.has(role) && scopes.some((sc) => grants.get(role).has(sc));
 
-  if (scopes.includes(role) || granted) return decision(true);
+  // Declared permissions (migrations/024): the role's scopes and any extra grant to the person,
+  // both stored in the database and editable in the product. The environment grants above stay
+  // additive — they bootstrap an operator before anybody can sign in to declare one — and the
+  // settings screen shows the two sources separately so neither is mistaken for the other.
+  const declaredForActor = declaredScopes(actor);
+
+  if (scopes.includes(role) || granted || scopes.some((scope) => declaredForActor.has(scope))) return decision(true);
 
   return decision(
     false,
     "FORBIDDEN_SCOPE",
     `"${tool.name}" requires scope ${scopes.map((x) => `"${x}"`).join(" or ")}; ${actor.name} resolves to role ${role ? `"${role}"` : "(none)"}`
   );
+}
+
+/**
+ * The scopes a person holds, read from `role_scopes` and `person_scopes`.
+ *
+ * Memoised per (person_id, role) and cleared by `invalidate()`, which every declaration path calls
+ * — a permission change must take effect on the next check, not on the next restart.
+ */
+function declaredScopes(actor) {
+  const pat = handle();
+  if (!pat || !actor || !actor.name) return new Set();
+  const cacheKey = `scopes:${String(actor.name).toLowerCase()}:${actor.role || ""}`;
+  if (scopeCache.has(cacheKey)) return scopeCache.get(cacheKey);
+  let out = new Set();
+  try {
+    const person = pat.prepare("SELECT person_id, role, is_active FROM persons WHERE lower(name) = lower(?)").get(actor.name);
+    if (!person || person.is_active === 0) return out;
+    for (const row of pat.prepare("SELECT scope FROM role_scopes WHERE role = ?").all(person.role ?? "")) out.add(row.scope);
+    for (const row of pat.prepare("SELECT scope FROM person_scopes WHERE person_id = ?").all(person.person_id)) out.add(row.scope);
+  } catch (_) {
+    // A database that predates migration 024 has no declaration tables: the env grants and the
+    // role-name rule still apply, so the platform degrades to its previous behaviour rather than
+    // failing closed on every scoped tool.
+    return out;
+  }
+  scopeCache.set(cacheKey, out);
+  return out;
+}
+
+/**
+ * The deployment grants as `role:scope` strings — the same list `check` uses.
+ *
+ * One source, because two readers had drifted: the kernel parsed the environment once at boot
+ * while the people module re-read it per call, so a screen could report a grant the checker did
+ * not have (or the reverse).
+ */
+function deploymentGrants() {
+  const out = [];
+  for (const [role, scopes] of grants) for (const scope of scopes) out.push(`${role}:${scope}`);
+  return out;
 }
 
 function describeGrants() {
@@ -171,4 +220,17 @@ function describe() {
   return { mode, grants: describeGrants(), cachedActors: cache.size };
 }
 
-module.exports = { configure, resolve, check, invalidate, describe, TITLE_ROLES, _reset: () => cache.clear() };
+module.exports = {
+  configure,
+  resolve,
+  check,
+  invalidate,
+  describe,
+  declaredScopes,
+  deploymentGrants,
+  TITLE_ROLES,
+  _reset: () => {
+    cache.clear();
+    scopeCache.clear();
+  },
+};
