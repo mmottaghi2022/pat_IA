@@ -14,6 +14,14 @@ Generated 2026-11-27 by `cons_acc`. Regenerate any time with `node test_doc/buil
 The `.html` files next to each PDF are the layout source (diffable); the `.txt` files are
 dumped text, used by the detection test in §4.
 
+## 0. Status — this set is frozen as-is
+
+> **Do not localise these files.** A Persian (Farsi) variant is planned **later** and will live in
+> its own folder (`test_doc/fa/`, not created yet) with `dir="rtl"` layout, Persian digits, IRR
+> amounts and **Jalali dates** — see `documents/iran/README.md` for the binding rules.
+> This Dutch/EU set stays Latin-script, left-to-right, Gregorian, EUR. The two do **not** collide:
+> the Farsi version is an addition, never an edit of these PDFs.
+
 ## 1. The transaction
 
 Seller **Pat Manufacturing B.V.** (Rotterdam, VAT NL8234.567.89.B01) sells to
