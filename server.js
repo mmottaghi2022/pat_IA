@@ -27,6 +27,7 @@ const documents = require("./documents");
 // The posting core lives in its own module (Debug_1 D-CORE-1b): it owns the posting
 // transaction and is the only code that turns an operation into journal lines.
 const posting = require("./ledger/posting");
+const ledgerCore = require("./ledger/core");
 const proposals = require("./ledger/proposals");
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL || "postgres://localhost/core" });
@@ -976,7 +977,7 @@ app.post("/api/operations", async (req, res) => {
   try {
     // One call: validation of the operation type, the transaction and the handlers all
     // live in ledger/posting.js, so HTTP and the tool layer share one posting path.
-    const result = await posting.apply(req.body);
+    const result = await ledgerCore.apply(req.body);
     res.status(201).json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -2313,7 +2314,7 @@ async function executeTool(tool, persona) {
           status: "posted",
           next_move: { expected_operation_type: "order", trigger: "awaiting_external", note: "Awaiting buyer confirmation to issue PO" },
         };
-        const result = await posting.apply(op);
+        const result = await ledgerCore.apply(op);
         return { success: true, pi: result, party_name: args.party_name, item: args.item_name, total };
       }
 

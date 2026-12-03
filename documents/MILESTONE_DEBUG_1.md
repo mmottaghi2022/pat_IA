@@ -742,8 +742,46 @@ Two more things came out of the same work:
   `CAST($1 AS text)::core.movement_type`) is recorded in `stock.rs` so the next port does not
   rediscover it.
 
-**D-CORE-1c is now complete for the movement family.** What remains before the switch
-(D-CORE-1d) is proposals, documents and inventory masters — and `patia-api` to serve them.
+**D-CORE-1c is now complete for the movement family.**
+
+### Wave 6c — D-CORE-1d: the switch exists, and it refuses to guess
+
+Phase 3 of the migration. Traffic can now be routed to the Rust core, and — the part that
+matters — routed back.
+
+| File | Change |
+|---|---|
+| `crates/patia-api/` | HTTP surface: `GET /health` (unauthenticated, reports database + chain, never data), `POST /api/ledger/apply`, `GET /api/ledger/trial-balance`, `GET /api/ledger/verify-chain`. Hand-written HTTP/1.1 reader with header/body limits, no chunked encoding, loopback bind unless `PAT_ALLOW_REMOTE=1`. Pool holds a free list, not a lock around the work. |
+| `ledger/core.js` | the only place a core is chosen: `js` (default) / `shadow` / `rust` |
+| `server.js`, `ledger/proposals.js` | the three `posting.apply` call sites route through `ledger/core.js` |
+| `scripts/conformance.js --via-service` | the gate drives the service over HTTP, not just the CLI |
+| `scripts/ledger-service.sh` | `gen-token`, `start`, `status`, `stop`, `gate` |
+| `tests/ledger-core.test.js` | 12 tests: mode parsing, no fallback, one attempt, non-JSON reply, shadow behaviour, reversal warning |
+
+**The rule the code enforces: a posting is never retried across cores.** There is no
+"try rust, fall back to js" mode, because a posting whose answer was lost on the wire would be
+posted twice. A transport failure surfaces as
+`ledger core unreachable at … (…) — nothing was retried`, so a log answers whether the books
+were touched.
+
+**Shadow mode is the release step before the switch**: the JS core posts, the service also
+executes the same operation, and a divergence in result shape is logged. Nothing is acted on —
+the point is to find production-shaped disagreements that the corpus does not contain.
+
+**Rollback is one line.** `PAT_LEDGER_CORE=js` plus a backend restart: no migration, no data
+change, because both cores write the same tables under the same DB-enforced invariants. The
+invariants were never moved into either implementation, which is what made the switch safe to
+attempt at all.
+
+**Verification.** `cargo test` 84 passed (incl. 16 HTTP-parser/server tests and 3 socket
+integration tests against real PostgreSQL); `node scripts/conformance.js` PASSED;
+`node scripts/conformance.js --via-service` PASSED (13/13 cases, identical trial balance, stock
+and chain, service health clean); `ci-postgres.sh --contract` 9/9 + 17 posting-core + 12 routing;
+`npm test` 512 tests, 484 pass, 0 fail, 25 skipped.
+
+**Not done, and recorded as such:** reversals still run in the JS core in `rust` mode (the
+service does not expose `reverse()` one-for-one), and there is no supervisor — the service runs
+under `nohup`, where a real deployment wants restart-on-failure and log rotation.
 
 ## 12. Definition of done
 

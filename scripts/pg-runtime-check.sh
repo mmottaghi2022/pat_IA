@@ -3,7 +3,8 @@
 # pg-runtime-check.sh — the Rust platform runtime against a throwaway PostgreSQL.
 #
 # Applies schema.sql + seed.sql + migrations/pg/002_platform.sql to a fresh database and runs
-# the runtime integration tests. Nothing here touches a developer's database: the cluster is
+# the integration tests of every crate that needs one: the platform runtime (config snapshots
+# against the platform schema) and the HTTP service (a posting over a real socket). Nothing here touches a developer's database: the cluster is
 # created in a temp directory on its own port.
 #
 #   ./scripts/pg-runtime-check.sh
@@ -39,5 +40,5 @@ echo "$(date +%H:%M:%S) 2/4  schema.sql + seed.sql"
 echo "$(date +%H:%M:%S) 3/4  migrations/pg/002_platform.sql"
 "${PSQL[@]}" -f "$ROOT/migrations/pg/002_platform.sql"
 
-echo "$(date +%H:%M:%S) 4/4  cargo test -p patia-runtime --test platform_runtime"
-( cd "$ROOT" && PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/$DB" cargo test -p patia-runtime --test platform_runtime -- --nocapture )
+echo "$(date +%H:%M:%S) 4/4  cargo test: platform runtime + HTTP service"
+( cd "$ROOT" && PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/$DB" cargo test -p patia-runtime -p patia-api -- --nocapture )

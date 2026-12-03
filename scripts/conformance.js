@@ -15,8 +15,9 @@
 //      trial balance and the chain verifier's verdict;
 //   5. compare the FINAL trial balance and chain of each database as a whole.
 //
-//   ./scripts/conformance.js                # starts its own cluster
-//   PAT_CONFORMANCE_PG=<url> ./scripts/conformance.js   # or use an existing one
+//   ./scripts/conformance.js                  # starts its own cluster, drives the CLI binary
+//   ./scripts/conformance.js --via-service    # drives the HTTP service instead (the real path)
+//   PAT_CONFORMANCE_PG=<url> ./scripts/conformance.js   # or use an existing cluster
 // ============================================================================
 
 const { execFileSync, spawnSync } = require("child_process");
@@ -34,6 +35,11 @@ const PGBIN = process.env.PGBIN || (() => {
 })();
 const PORT = process.env.PAT_CONFORMANCE_PORT || "55440";
 const RUST_BIN = path.join(ROOT, "target", "debug", "pat-ledger");
+const API_BIN = path.join(ROOT, "target", "debug", "patia-api");
+// `--via-service` sends the Rust half of the corpus over HTTP through patia-api instead of
+// through the CLI filter. Same corpus, same database, one more layer — which is the layer that
+// will actually receive the traffic.
+const VIA_SERVICE = process.argv.includes("--via-service");
 
 // --- the corpus -------------------------------------------------------------
 // Every case names the finding it exercises. Amounts are decimal strings, because that is
@@ -81,6 +87,7 @@ const CORPUS = [
 // --- harness ----------------------------------------------------------------
 const say = (s) => console.log(s);
 let cluster = null;
+let service = null;
 
 function sh(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", ...opts });
@@ -109,6 +116,74 @@ function stopCluster() {
 }
 
 const psql = (db, args) => sh(path.join(PGBIN, "psql"), ["-h", "127.0.0.1", "-p", PORT, "-U", "pat", "-d", db, "-q", "-v", "ON_ERROR_STOP=1", ...args]);
+
+/**
+ * Start the Rust posting service against one database, on an ephemeral port.
+ *
+ * The service refuses to start without a token, which is itself part of what the gate proves:
+ * a release candidate must be able to boot in its real configuration.
+ */
+async function startService(db) {
+  if (!fs.existsSync(API_BIN)) {
+    throw new Error(`Rust service not built. Run:  cargo build -p patia-api`);
+  }
+  const net = require("net");
+  const port = await new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+  const token = require("crypto").randomBytes(24).toString("hex");
+  const child = require("child_process").spawn(API_BIN, [], {
+    env: { ...process.env, PAT_PG_DSN: dsn(db), PAT_LEDGER_TOKEN: token, PAT_LEDGER_LISTEN: `127.0.0.1:${port}` },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let log = "";
+  child.stdout.on("data", (d) => (log += d));
+  child.stderr.on("data", (d) => (log += d));
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 80; i += 1) {
+    try {
+      const response = await fetch(`${url}/health`);
+      if (response.ok) {
+        service = { child, url, token, port };
+        return service;
+      }
+    } catch (_) {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  child.kill("SIGKILL");
+  throw new Error(`patia-api did not become healthy:\n${log}`);
+}
+
+function stopService() {
+  if (!service) return;
+  try {
+    service.child.kill("SIGTERM");
+  } catch (_) {
+    /* already gone */
+  }
+  service = null;
+}
+
+async function serviceCall(method, path, body) {
+  const response = await fetch(`${service.url}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${service.token}`,
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await response.text();
+  const payload = text ? JSON.parse(text) : {};
+  return { status: response.status, payload };
+}
 
 /**
  * Fixtures the stock cases need: a second warehouse and a weighted-average item. Applied
@@ -187,17 +262,27 @@ async function main() {
   }
   say(`     ✓ ${jsResults.filter((r) => r.ok).length} accepted, ${jsResults.filter((r) => !r.ok).length} refused`);
 
-  say("3/6  Rust core: same corpus through pat-ledger");
   const opsFile = path.join(os.tmpdir(), `pat-corpus-${Date.now()}.jsonl`);
-  fs.writeFileSync(
-    opsFile,
-    CORPUS.map((c) => JSON.stringify({ id: c.id, op: resolveOp(c.op, idsRs) })).join("\n") + "\n"
-  );
-  const rsRun = sh(RUST_BIN, ["--dsn", dsn("conf_rs"), "--ops", opsFile]);
-  const rsResults = rsRun.stdout
-    .split("\n")
-    .filter(Boolean)
-    .map((l) => JSON.parse(l));
+  let rsResults;
+  if (VIA_SERVICE) {
+    say("3/6  Rust core: same corpus over HTTP through patia-api");
+    await startService("conf_rs");
+    rsResults = [];
+    for (const c of CORPUS) {
+      const { payload } = await serviceCall("POST", "/api/ledger/apply", { op: resolveOp(c.op, idsRs) });
+      rsResults.push(payload.ok ? { ok: true, result: payload.result } : { ok: false, error: payload.error });
+    }
+  } else {
+    say("3/6  Rust core: same corpus through pat-ledger");
+    fs.writeFileSync(
+      opsFile,
+      CORPUS.map((c) => JSON.stringify({ id: c.id, op: resolveOp(c.op, idsRs) })).join("\n") + "\n"
+    );
+    rsResults = sh(RUST_BIN, ["--dsn", dsn("conf_rs"), "--ops", opsFile])
+      .stdout.split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+  }
   say(`     ✓ ${rsResults.filter((r) => r.ok).length} accepted, ${rsResults.filter((r) => !r.ok).length} refused`);
 
   say("4/6  per-case comparison");
@@ -228,7 +313,9 @@ async function main() {
        FROM ledger.entries e JOIN ledger.accounts a USING (account_id) JOIN ledger.events ev USING (event_id)
       WHERE ev.status='posted' GROUP BY a.code, e.currency ORDER BY a.code, e.currency`
   )).rows;
-  const rsTrial = JSON.parse(sh(RUST_BIN, ["--dsn", dsn("conf_rs"), "--trial-balance"]).stdout).trial_balance;
+  const rsTrial = VIA_SERVICE
+    ? (await serviceCall("GET", "/api/ledger/trial-balance")).payload.trial_balance
+    : JSON.parse(sh(RUST_BIN, ["--dsn", dsn("conf_rs"), "--trial-balance"]).stdout).trial_balance;
   const norm = (rows) => rows.map((r) => `${r.code}|${r.currency}|${r.debit}|${r.credit}`).sort().join("\n");
   const trialEqual = norm(jsTrial) === norm(rsTrial);
   if (!trialEqual) {
@@ -291,13 +378,24 @@ async function main() {
 
   say("6/6  the chain verifies in both");
   const jsChain = (await pool.query("SELECT bool_and(ok) AS ok, count(*) AS n FROM ledger.verify_chain()")).rows[0];
-  const rsChain = JSON.parse(sh(RUST_BIN, ["--dsn", dsn("conf_rs"), "--verify-chain"]).stdout);
+  const rsChain = VIA_SERVICE
+    ? (await serviceCall("GET", "/api/ledger/verify-chain")).payload
+    : JSON.parse(sh(RUST_BIN, ["--dsn", dsn("conf_rs"), "--verify-chain"]).stdout);
   const chainEqual = Boolean(jsChain.ok) === rsChain.ok && Number(jsChain.n) === rsChain.checked;
   if (!chainEqual) mismatches.push(`chain differs: JS ok=${jsChain.ok} n=${jsChain.n} vs Rust ok=${rsChain.ok} n=${rsChain.checked}`);
   say(chainEqual ? `     ✓ both chains verify (${jsChain.n} events)` : "     ✗ chains disagree");
 
+  if (VIA_SERVICE) {
+    // The health endpoint is the operator's pre-flight, so the gate checks it too.
+    const health = await (await fetch(`${service.url}/health`)).json();
+    const healthy = health.database?.reachable === true && health.ledger_chain?.ok === true;
+    if (!healthy) mismatches.push(`service health is not clean: ${JSON.stringify(health)}`);
+    say(healthy ? "     ✓ service health is clean (database + chain)" : "     ✗ service health is not clean");
+    stopService();
+  }
+
   await pool.end();
-  fs.unlinkSync(opsFile);
+  if (fs.existsSync(opsFile)) fs.unlinkSync(opsFile);
 
   say("");
   if (mismatches.length) {
@@ -305,6 +403,7 @@ async function main() {
     process.exitCode = 1;
   } else {
     say("✅ CONFORMANCE PASSED — the two posting cores produce identical ledgers for this corpus.");
+    say(`   Path compared: ${VIA_SERVICE ? "JS core vs HTTP service (patia-api)" : "JS core vs Rust CLI (pat-ledger)"}`);
     say("   §6.5.3 is met for these operations: journal_entry, invoice, payment, reversal,");
     say("   and stock movements (receipt, issue, adjustment, transfer) with FIFO and");
     say("   weighted-average costing.");
@@ -317,4 +416,7 @@ main()
     console.error(`\n✗ ${err.message}`);
     process.exitCode = 1;
   })
-  .finally(stopCluster);
+  .finally(() => {
+    stopService();
+    stopCluster();
+  });

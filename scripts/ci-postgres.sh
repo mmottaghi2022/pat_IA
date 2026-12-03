@@ -149,6 +149,8 @@ if [ "$CONTRACT" -eq 1 ]; then
 
   say "posting core (the extracted handlers, wave 3b)"
   PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/core" node --test "$ROOT/tests/pg-posting-core.test.js" || true
+  # The switch's own tests: routing, no fallback, no retry (Debug_1 D-CORE-1d).
+  PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/core" node --test "$ROOT/tests/ledger-core.test.js" || true
   echo
   echo "  ↑ a failure here is a posting-core defect. 'todo' entries are known gaps (H11, H12, H13, H7)."
 fi

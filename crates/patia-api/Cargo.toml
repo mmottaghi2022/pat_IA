@@ -1,0 +1,18 @@
+[package]
+name = "patia-api"
+description = "HTTP surface for the posting service: health, apply, trial balance, chain verify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "patia-api"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+postgres = { workspace = true }
+patia-domain = { path = "../patia-domain" }
+patia-accounting = { path = "../patia-accounting" }

@@ -33,9 +33,10 @@ finished in a directory listing.
 | `crates/patia-audit` | ~150 | canonical JSON, hash-chained audit event | 4 unit tests |
 | `crates/patia-runtime` | ~700 | typed config + snapshots, ExecutionContext, permissions, activation | 15 unit + 7 PostgreSQL integration tests |
 | `crates/patia-accounting` | ~1500 | the posting core (was `ledger-rs`), CLI binary `pat-ledger`, stock movements | 6 unit tests + the conformance gate |
+| `crates/patia-api` | ~700 | HTTP surface: health, apply, trial balance, chain verify | 16 unit + 3 socket integration tests + the gate over HTTP |
 
-**65 Rust tests green, and the conformance gate covers stock movements** — that is the
-load-bearing claim of this phase.
+**84 Rust tests green, and the conformance gate passes both through the CLI and over HTTP.**
+That is the load-bearing claim: not that Rust code exists, but that it is compared.
 
 ---
 
@@ -49,6 +50,7 @@ crates/
   patia-audit           canonical JSON + hash chain. Knows nothing but events.
   patia-runtime         config, context, permissions. The only place rules are swapped.
   patia-accounting      posting core; depends on domain + persistence.
+  patia-api             HTTP surface; depends on accounting. No async runtime.
 ```
 
 Dependency direction is one-way and enforced by `cargo`:
@@ -267,11 +269,53 @@ Each phase ends in a gate; a phase that cannot pass its gate does not merge.
 | 0 | `ledger-rs` posting core | conformance: JS vs Rust identical | ✅ |
 | 1 | workspace, domain, persistence, audit, runtime, platform schema | 49 Rust tests + conformance still green | ✅ **this phase** |
 | 2 | stock movements in Rust (receipt/issue/transfer/adjustment, batch consumption, FIFO + weighted average) | extended conformance corpus: 20 cases, 8 movements, 4 batches, identical ledger | ✅ **this phase** |
-| 3 | `patia-api` serving postings behind a flag, health check, rollback | both cores serve; a kill switch returns traffic to JS | |
+| 3 | `patia-api` serving postings behind a flag, health check, rollback | both cores serve; a kill switch returns traffic to JS | ✅ **this phase** |
 | 4 | proposals/workflow in Rust (`propose`/`approve`/`reject`, separation of duties) | H1/H2/H3 re-verified in Rust | |
 | 5 | `patia-security` (sessions, scrypt, HMAC, lockout) | auth parity tests | |
 | 6 | documents + inventory (the 8,000-line `documents/` body) | registry coverage unchanged at 92.9% | |
 | 7 | `server.js` decommissioned | 57 tools served by `patia-api` | |
+
+### Phase 3: the switch
+
+`ledger/core.js` is the only place that chooses a core, and it has three modes:
+
+| `PAT_LEDGER_CORE` | Behaviour |
+|---|---|
+| `js` (default) | the service is not consulted at all |
+| `shadow` | JS posts; the operation is **also** sent to the service; divergence is logged, never acted on |
+| `rust` | every operation goes to the service; a failure is a failure |
+
+**There is no "try rust, fall back to js" mode, and that is the design.** A posting is not a
+GET: if the service committed the operation and the answer was lost on the wire, a fallback
+would post it twice. `applyRust` makes exactly one attempt, and a transport failure is reported
+with the words *"nothing was retried"* in the error — so a support engineer reading a log knows
+whether the books were touched.
+
+The service itself (`crates/patia-api`):
+
+* **health** is unauthenticated (a health check that needs a credential is one nobody runs) and
+  reports: database reachable, hash chain verifies, uptime, connections served. It reports no
+  balances, no ids, no DSN — a health route is usually the least protected thing on a box.
+* **writes require a bearer token**, compared in constant time. The token authorises the
+  *service*, not a person: who posted is still carried by the operation and, in production, the
+  proposal id from the JS side. A second permission system here would be a second answer to
+  "who may post".
+* **refusals are 422, not 500** — the request was well formed and the ledger said no. A caller
+  that cannot tell those apart retries the wrong one.
+* the HTTP/1.1 reader is written by hand: no async runtime, one thread per connection, because
+  a posting waits on a database. It enforces header/body limits *before* reading, refuses
+  chunked encoding rather than half-implementing it, and binds loopback unless
+  `PAT_ALLOW_REMOTE=1`.
+
+Rollback is one line in `.env` (`PAT_LEDGER_CORE=js`) plus a restart of the backend — no
+migration, no data change, because both cores write the same tables under the same
+DB-enforced invariants. That is what made this phase safe to attempt: the invariants were never
+moved into either implementation.
+
+**Residual gap, stated rather than implied:** reversals still execute in the JS core in `rust`
+mode, because `posting.reverse({operationId, reason})` is a different shape from the service's
+operation payload. `ledger/core.js` logs a warning every time it happens instead of pretending
+otherwise.
 
 Phase 2 was predicted to be where the cores diverge, and it was. The gate found three real
 defects — all in the JavaScript core, none in the port — which is the argument for building the
@@ -299,6 +343,10 @@ Being explicit, because "tests pass" is not the same as "this is done":
   `D-CORE-1d` (the switch) is unstarted: there is no health check, no flag, no rollback story.
 * **Proposals, documents and inventory masters are not ported.** The harness prints that gap on
   success, deliberately, so it cannot be mistaken for completeness.
+* **Reversals do not go through the service** in `rust` mode (see phase 3). They are logged.
+* **No supervisor yet.** `scripts/ledger-service.sh` starts a `nohup` process; a real deployment
+  wants systemd/launchd, restart-on-failure and log rotation. That is a deployment task, not a
+  conformance one, and it is not done.
 * **The runtime is not wired to any module.** `PlatformRuntime` is exercised by its own tests;
   nothing in `server.js` reads a `ConfigSnapshot` yet.
 * **`organisation_settings` is defined but unused.** Per-organisation overrides exist in schema
@@ -315,11 +363,13 @@ Being explicit, because "tests pass" is not the same as "this is done":
 ## 10. How to run it
 
 ```bash
-cargo test                                  # 65 Rust tests, no database needed
-cargo build -p patia-accounting             # the pat-ledger binary
-node scripts/conformance.js                 # JS vs Rust cores, incl. stock — must say PASSED
-./scripts/pg-runtime-check.sh               # platform schema + runtime integration, throwaway PG
-npm test                                    # the JavaScript suite (498 tests)
+cargo test                                  # 84 Rust tests, no database needed
+cargo build -p patia-accounting -p patia-api
+node scripts/conformance.js                 # JS vs Rust CLI, incl. stock — must say PASSED
+node scripts/conformance.js --via-service   # the same, over HTTP through patia-api
+./scripts/pg-runtime-check.sh               # platform schema + runtime + service, throwaway PG
+./scripts/ledger-service.sh start|status|stop
+npm test                                    # the JavaScript suite (512 tests)
 ```
 
 The last line is the point of the phase: the JavaScript system still runs exactly as before —

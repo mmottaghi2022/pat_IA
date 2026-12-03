@@ -18,7 +18,7 @@
 
 const crypto = require("crypto");
 const { db } = require("../documents/config");
-const posting = require("./posting");
+const core = require("./core");
 
 // Operations a person may approve into the ledger, and the one-line summary shown to them.
 const APPROVABLE = new Set(["invoice", "payment", "journal_entry"]);
@@ -182,7 +182,7 @@ async function approve(id, { actor, note = null } = {}) {
     .run(actor.name, decisionNote, nowIso(), selfApproved ? 1 : 0, id);
 
   try {
-    const result = await posting.apply(operation);
+    const result = await core.apply(operation);
     const eventIds = collectEventIds(result);
     db()
       .prepare("UPDATE ledger_proposals SET status = 'posted', posted_at = ?, ledger_event_ids = ? WHERE proposal_id = ?")

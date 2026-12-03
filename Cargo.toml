@@ -19,6 +19,7 @@ members = [
   "crates/patia-audit",
   "crates/patia-runtime",
   "crates/patia-accounting",
+  "crates/patia-api",
 ]
 
 [workspace.package]
