@@ -307,7 +307,11 @@ async function handleInvoice(client, op) {
     // 3-way match: correct the difference between receipt estimate and invoice actual.
     const { estimated, inventoryAccountCode } = await receiptCostInfo(client, linkedMovementIds);
     const variance = totalAmount - estimated;
-    if (Math.abs(variance) > 0.005) {
+    // Debug_1 H12: with no linked receipt, `estimated` is 0, so the WHOLE invoice looked
+    // like a price variance and was posted to the inventory account — a service invoice
+    // increased inventory value. A variance is the difference between what was received and
+    // what was invoiced; with nothing received there is nothing to compare, so no variance.
+    if (linkedMovementIds.length && Math.abs(variance) > 0.005) {
       const entries = variance > 0
         ? [
             { account_code: inventoryAccountCode, debit: variance, credit: 0, tags: { ...(op.tags || {}), reason: "price_variance" } },

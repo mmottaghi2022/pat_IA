@@ -40,3 +40,6 @@ var/
 # PNG that nothing references. Untracked, kept on disk.
 First Architectural Reading gpt.rtf
 static
+
+# Rust build artifacts (ledger-rs)
+ledger-rs/target/

@@ -1,6 +1,6 @@
 # Debug_1 — external code-review remediation register
 
-> **Status: OPEN — waves 1–5 landed.** All 42 findings were reproduced against the code
+> **Status: OPEN — waves 1–5 and 3c landed.** All 42 findings were reproduced against the code
 > on 2026-12-01. **Wave 1 (access control)** is implemented and verified against the running
 > server (§1.1). **Wave 2 (installability + a PostgreSQL harness)** is implemented and
 > verified on an empty database (§1.2). Waves 3–5 remain open, and wave 3 now has an
@@ -281,6 +281,42 @@ applied to the one place it had been missed).
   is a data-architecture decision with migration consequences, not a defect fix. The current
   position is recorded here: **the document side owns the code, PostgreSQL owns the id**, and
   the two are reconciled when a movement names a warehouse.
+
+### 1.8 Wave 3c result — a second core, proven identical
+
+The Rust core is in `ledger-rs/` (rustc 1.100.1, `postgres` + `serde`, no async runtime) and
+implements the same contract as `ledger/posting.js`: `journal_entry`, `invoice`, `payment`,
+`reversal`, plus `balance` / `trialBalance` / chain verification.
+
+**The gate is not "it compiles".** `scripts/conformance.js` boots a throwaway cluster, creates
+two databases, applies `schema.sql` + `seed.sql` to both, runs the **same corpus** through the
+JS core against one and the Rust binary against the other, and compares:
+
+| Compared | Result |
+|---|---|
+| per case: accepted or refused | 8/8 agreed (5 accepted, 3 refused) |
+| per case: result shape | agreed |
+| final trial balance, per account **and** currency | identical across 8 rows |
+| `ledger.verify_chain()` | both true, same event count |
+
+```
+✅ CONFORMANCE PASSED — the two posting cores produce identical ledgers for this corpus.
+```
+
+**The gate paid for itself immediately.** The first run diverged by exactly 1,250.00 on two
+accounts, and the cause was not the port: the JS core posted a phantom price variance when an
+invoice had no linked receipt (H12). With nothing received there is nothing to compare, so
+there is no variance — the JS was wrong and Rust was right. Rather than copy the bug into the
+new core, the JS was fixed (B2's `linkedMovementIds.length &&` guard), which also retired the
+H12 `todo` in `tests/pg-posting-core.test.js` as a real test.
+
+Also verified: the Rust money parser is exact (i64 minor units, no floats), its balance check
+is per currency, and it refuses a line with both sides as well as a second decimal separator
+(`12.3.4` must not become 12.34). `cargo test`: 6 passing.
+
+**Not ported, and stated as such by the harness itself:** stock movements (receipt, issue,
+transfer, adjustment). Those are the biggest handler in the JS core (`handleStockMovement`)
+and the conformance run prints the gap on success rather than implying completeness.
 
 ## 2. What could and could not be tested
 

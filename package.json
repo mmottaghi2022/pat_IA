@@ -17,7 +17,10 @@
     "docling:stop": "bash scripts/docling-serve.sh stop",
     "docling:status": "bash scripts/docling-serve.sh status",
     "ci:postgres": "bash scripts/ci-postgres.sh",
-    "test:postgres": "bash scripts/ci-postgres.sh --contract"
+    "test:postgres": "bash scripts/ci-postgres.sh --contract",
+    "conformance": "node scripts/conformance.js",
+    "ledger:build": "cd ledger-rs && cargo build",
+    "ledger:test": "cd ledger-rs && cargo test"
   },
   "keywords": [],
   "author": "",

@@ -267,6 +267,20 @@ test("trialBalance groups by account and never sums currencies", { skip }, async
 
 // --- known defects, tracked not hidden ------------------------------------
 test.todo("H11: an invoice with tax posts net revenue and output tax (currently posts the gross)");
-test.todo("H12: an invoice with no linked receipt posts no inventory variance (currently posts the whole amount)");
+test("H12: an invoice with no linked receipt posts no inventory variance", { skip }, async () => {
+  const f = await fixture();
+  const before = Number((await q("SELECT COALESCE(SUM(e.debit_amount),0) v FROM ledger.entries e JOIN ledger.accounts a USING (account_id) WHERE a.code='1200' AND e.tags->>'reason'='price_variance'")).rows[0].v);
+  await posting.apply({
+    operation_type: "invoice",
+    direction: "payable",
+    party_id: f.partyId,
+    total_amount: 777.0,
+    source_ref: `INV-H12-${Date.now()}`,
+    created_by: "contract",
+    status: "posted",
+  });
+  const after = Number((await q("SELECT COALESCE(SUM(e.debit_amount),0) v FROM ledger.entries e JOIN ledger.accounts a USING (account_id) WHERE a.code='1200' AND e.tags->>'reason'='price_variance'")).rows[0].v);
+  assert.equal(after, before, "with nothing received there is nothing to compare, so no variance");
+});
 test.todo("H13: a movement without a warehouse is refused (a movement can still name any batch of the item)");
 test.todo("H7: an invoice in a foreign currency keeps that currency (posting omits currency, so it defaults to USD)");

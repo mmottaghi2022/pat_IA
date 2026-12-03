@@ -567,6 +567,23 @@ the proposal id — so a second approval is refused by the database's unique
 is enforced by the database underneath, so a handler bug becomes a refused posting rather
 than a wrong entry.
 
+### 7.0.1 The second core (Rust)
+
+`ledger-rs/` implements the same contract — `journal_entry`, `invoice`, `payment`,
+`reversal`, `balance`, `trialBalance` — over the same database, for exact arithmetic and a
+typed posting path. It is a **second implementation, so it must be compared**, not assumed:
+
+```bash
+npm run ledger:build && npm run ledger:test     # cargo build / cargo test (6 tests)
+npm run conformance                            # one corpus, two cores, diffed ledgers
+```
+
+The harness runs the corpus through both against separate databases and fails on any
+divergence in acceptance, result shape, trial balance or chain verdict. It exists because the
+first run diverged: the JS core posted a phantom price variance when an invoice had no linked
+receipt (H12) and the Rust core did not — the port was right and the original was wrong.
+Stock movements are **not** ported, and the harness says so on success.
+
 ### 7.1 Ledger
 
 - Double entry with per-currency balance enforcement (§2.1).
