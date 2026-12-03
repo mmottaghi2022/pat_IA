@@ -42,7 +42,9 @@ test("registry.json is derived and up to date with the annotated markdown", () =
 });
 
 test("the audit register carries the 73 annotated rows, and Spain's block separately", () => {
-  const auditRows = registry.rows.filter((r) => r.kind === "audit_document" && !r.layer.startsWith("AUD-ES"));
+  // By layer, not by kind: §6's filing rows are `audit_filing` now (the kind decides whether a
+  // basis may refuse them), and they are still part of the 73.
+  const auditRows = registry.rows.filter((r) => r.layer.startsWith("AUD-") && !r.layer.startsWith("AUD-ES"));
   assert.equal(auditRows.length, 73, "§2–§6 of the audit registry");
   assert.equal(registry.rows.filter((r) => r.layer === "AUD-ES").length, 12, "§7.1 + §7.2, the Spain layer");
 });
@@ -70,7 +72,10 @@ test("the derived counts equal the counts the registry states about itself", () 
 
 // --- 2. the finding: no requirement is EU alone --------------------------
 test("no requirement in the register is tagged EU alone", () => {
-  const euAlone = registry.rows.filter((r) => r.tags.length === 1 && r.tags[0] === "EU");
+  // Obligations only: an accounting source-document row tagged EU alone ("the invoice's required
+  // fields are EU law") is a complete annotation, and the vocabulary says which kinds are which.
+  const gapKinds = new Set(vocabulary.euAlone.gapForKinds);
+  const euAlone = registry.rows.filter((r) => gapKinds.has(r.kind) && r.tags.length === 1 && r.tags[0] === "EU");
   assert.deepEqual(
     euAlone.map((r) => r.id),
     [],
@@ -79,7 +84,7 @@ test("no requirement in the register is tagged EU alone", () => {
 });
 
 test("a hypothetical EU-alone row is reported as a gap, not as satisfied", () => {
-  const row = { id: "HYPOTHETICAL", tags: ["EU"], jurisdiction: "EU" };
+  const row = { id: "HYPOTHETICAL", kind: "audit_document", tags: ["EU"], jurisdiction: "EU" };
   const resolution = regulators.resolveRow(row, regulators.basis("ES"));
   assert.equal(resolution.outcome, "eu_without_national_instrument");
   assert.match(resolution.why, /no national instrument/);
@@ -98,7 +103,7 @@ test("Spanish-only obligations do not apply to a US entity and do apply to a Spa
 test("the register holds Spanish layers that an EU-only model would drop", () => {
   // §0 counts the 73 rows of §2–§6; the Spain block and the accounting registry carry the
   // transposition tag as well, which is why the register-wide figure is higher.
-  const auditedRows = registry.rows.filter((r) => r.kind === "audit_document" && !r.layer.startsWith("AUD-ES"));
+  const auditedRows = registry.rows.filter((r) => r.layer.startsWith("AUD-") && !r.layer.startsWith("AUD-ES"));
   const euEs = auditedRows.filter((r) => r.tags.includes("EU·ES"));
   const esOnly = auditedRows.filter((r) => r.tags.length === 1 && r.tags[0] === "ES");
   assert.equal(euEs.length, 13, "the 13 EU·ES rows §0 counts");

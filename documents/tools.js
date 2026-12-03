@@ -23,6 +23,7 @@ const extract = require("./extract");
 const searchIndex = require("./search");
 const xdocs = require("./xdocs");
 const registry = require("./registry");
+const jurisdictionGate = require("./jurisdiction-gate");
 const statements = require("./statements");
 const registers = require("./registers");
 const retention = require("./retention");
@@ -793,6 +794,21 @@ async function run(name, args = {}, persona = { name: "pat" }) {
               });
             }
           }
+
+          // The jurisdiction gate: the basis in force decides whether this document is owed
+          // here at all. It runs before the payload is assembled, so a Spanish AEAT form under a
+          // US basis is refused with the register row named — rather than assembled, proposed
+          // and left for a human to notice.
+          const jurisdiction = jurisdictionGate.check({ pat: db(), xdocType: args.xdoc_type });
+          if (!jurisdiction.ok) {
+            return err(jurisdiction.code, jurisdiction.message, {
+              type: args.xdoc_type,
+              basis: jurisdiction.basis,
+              sources: jurisdiction.sources,
+              note: "The basis is a setting, not a preference: change it in Jurisdiction only if the entity really files there.",
+            });
+          }
+          const jurisdictionWarnings = jurisdiction.warnings || [];
 
           // A goods receipt becomes one movement PER LINE, so the tool has to be
           // able to record several proposals for one document. Everything else

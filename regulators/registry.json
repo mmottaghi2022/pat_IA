@@ -8,7 +8,7 @@
   "counts": {
     "auditRows": 73,
     "spainBlockRows": 12,
-    "accountingRows": 25,
+    "accountingRows": 35,
     "byJurisdiction": {
       "INTL·US·EU": 5,
       "INTL·US": 28,
@@ -869,7 +869,7 @@
     {
       "id": "AUD-REG-US-01",
       "title": "10-K",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -883,7 +883,7 @@
     {
       "id": "AUD-REG-US-02",
       "title": "8-K Item 4.01 + Item 304 letter",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -897,7 +897,7 @@
     {
       "id": "AUD-REG-US-03",
       "title": "DEF 14A",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -911,7 +911,7 @@
     {
       "id": "AUD-REG-US-04",
       "title": "PCAOB Form 1 (registration)",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -925,7 +925,7 @@
     {
       "id": "AUD-REG-US-05",
       "title": "PCAOB Form 2 (annual report)",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -939,7 +939,7 @@
     {
       "id": "AUD-REG-US-06",
       "title": "PCAOB Form 3 (special report)",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -953,7 +953,7 @@
     {
       "id": "AUD-REG-US-07",
       "title": "PCAOB Form 4 (successor)",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -967,7 +967,7 @@
     {
       "id": "AUD-REG-US-08",
       "title": "PCAOB Form 5 (withdrawal)",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -981,7 +981,7 @@
     {
       "id": "AUD-REG-US-09",
       "title": "PCAOB Form AP",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -995,7 +995,7 @@
     {
       "id": "AUD-REG-US-10",
       "title": "Rule 3526 independence letter",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -1009,7 +1009,7 @@
     {
       "id": "AUD-REG-US-11",
       "title": "Peer review report",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -1023,7 +1023,7 @@
     {
       "id": "AUD-REG-US-12",
       "title": "PCAOB inspection report",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "US",
       "alsoAppliesUnder": null,
@@ -1037,7 +1037,7 @@
     {
       "id": "AUD-REG-EU-01",
       "title": "Statutory audit report",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "EU·ES",
       "alsoAppliesUnder": null,
@@ -1054,7 +1054,7 @@
     {
       "id": "AUD-REG-EU-02",
       "title": "Transparency report",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "EU·ES",
       "alsoAppliesUnder": null,
@@ -1071,7 +1071,7 @@
     {
       "id": "AUD-REG-EU-03",
       "title": "Audit-firm registration file",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "EU·ES",
       "alsoAppliesUnder": null,
@@ -1085,7 +1085,7 @@
     {
       "id": "AUD-REG-EU-04",
       "title": "Public oversight / QA inspection report",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "EU·ES",
       "alsoAppliesUnder": null,
@@ -1099,7 +1099,7 @@
     {
       "id": "AUD-REG-EU-05",
       "title": "Audit-committee report",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "EU·ES",
       "alsoAppliesUnder": null,
@@ -1115,7 +1115,7 @@
     {
       "id": "AUD-REG-EU-06",
       "title": "Auditor's statement on dismissal/resignation",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "EU·ES",
       "alsoAppliesUnder": null,
@@ -1129,7 +1129,7 @@
     {
       "id": "AUD-REG-EU-07",
       "title": "Additional report to the audit committee",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "EU·ES",
       "alsoAppliesUnder": null,
@@ -1146,7 +1146,7 @@
     {
       "id": "AUD-REG-EU-08",
       "title": "Sustainability assurance opinion",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "EU·ES",
       "alsoAppliesUnder": null,
@@ -1160,7 +1160,7 @@
     {
       "id": "AUD-REG-EU-09",
       "title": "Cross-border audit notification",
-      "kind": "audit_document",
+      "kind": "audit_filing",
       "layer": "AUD-REG",
       "jurisdiction": "EU·ES",
       "alsoAppliesUnder": null,
@@ -1263,7 +1263,7 @@
     },
     {
       "id": "AUD-ES-01",
-      "title": "Informe de auditoría de cuentas anuales — *\"documento mercantil\"* with minimum content (a)–(h)",
+      "title": "Informe de auditoría de cuentas anuales — documento mercantil with minimum content (a)–(h)",
       "kind": "audit_document",
       "layer": "AUD-ES",
       "jurisdiction": "EU·ES",
@@ -1351,7 +1351,7 @@
     },
     {
       "id": "ACC-FAMILY-§2-SD-01-SD-30-source-documents",
-      "title": "§2 `SD-01…SD-30` source documents",
+      "title": "§2 SD-01…SD-30 source documents",
       "kind": "accounting_family",
       "layer": "ACC",
       "jurisdiction": "INTL·US·EU",
@@ -1409,7 +1409,7 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "2013/34/EU transposed by the **PGC** and the **Código de Comercio**"
+      "note": "2013/34/EU transposed by the PGC and the Código de Comercio"
     },
     {
       "id": "ACC-FAMILY-§4.3-US-statements-ASC-Reg-S-X-",
@@ -1438,7 +1438,7 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "content is EU, the **form** is national"
+      "note": "content is EU, the form is national"
     },
     {
       "id": "ACC-FAMILY-§5.2-US-tax-forms-W-9-1099-941-1120-5472-FBAR-",
@@ -1453,6 +1453,148 @@
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
       "note": "federal only"
+    },
+    {
+      "id": "SD-22",
+      "title": "SD-22",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "EU",
+      "tags": [
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
+    },
+    {
+      "id": "SD-23",
+      "title": "SD-23",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "EU",
+      "tags": [
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
+    },
+    {
+      "id": "SD-24",
+      "title": "SD-24",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "EU",
+      "tags": [
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
+    },
+    {
+      "id": "SD-25",
+      "title": "SD-25",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "EU",
+      "tags": [
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
+    },
+    {
+      "id": "SD-26",
+      "title": "SD-26",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "EU",
+      "tags": [
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
+    },
+    {
+      "id": "SD-28",
+      "title": "SD-28",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "EU",
+      "tags": [
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
+    },
+    {
+      "id": "SD-27",
+      "title": "SD-27",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "INTL·US",
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
+    },
+    {
+      "id": "SD-29",
+      "title": "SD-29",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "INTL·US",
+      "tags": [
+        "INTL",
+        "US"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
+    },
+    {
+      "id": "SD-11",
+      "title": "SD-11",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "EU",
+      "tags": [
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
+    },
+    {
+      "id": "SD-12",
+      "title": "SD-12",
+      "kind": "accounting_row",
+      "layer": "ACC",
+      "jurisdiction": "EU",
+      "tags": [
+        "EU"
+      ],
+      "sources": [],
+      "verification": "cited",
+      "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
+      "note": "annotated inside the §11.2 family row \"§2 SD-01…SD-30 source documents\""
     },
     {
       "id": "ES-ACC-01",
@@ -1550,7 +1692,7 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "the \"publication\" act that Art 30 of 2013/34/EU requires in Spain"
+      "note": "the publication act that Art 30 of 2013/34/EU requires in Spain"
     },
     {
       "id": "ES-ACC-08",
@@ -1578,7 +1720,7 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "e-invoice for the public sector; **Ley 18/2022 (Crea y Crece)** B2B mandate pending"
+      "note": "e-invoice for the public sector; Ley 18/2022 (Crea y Crece) B2B mandate pending"
     },
     {
       "id": "ES-ACC-10",
@@ -1596,7 +1738,7 @@
     },
     {
       "id": "TAXDOC.VAT.RETURN",
-      "title": "**Modelo 303** (periodic) + **390** (annual summary)",
+      "title": "TAXDOC.VAT.RETURN",
       "kind": "tax_form",
       "layer": "TAX-ES",
       "jurisdiction": "EU·ES",
@@ -1606,11 +1748,11 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "Spanish form: **Modelo 303** (periodic) + **390** (annual summary)"
+      "note": "Spanish form: Modelo 303 (periodic) + 390 (annual summary)"
     },
     {
       "id": "TAXDOC.VAT.ESL",
-      "title": "**Modelo 349** (recapitulativa intracomunitaria / VIES)",
+      "title": "TAXDOC.VAT.ESL",
       "kind": "tax_form",
       "layer": "TAX-ES",
       "jurisdiction": "EU·ES",
@@ -1620,11 +1762,11 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "Spanish form: **Modelo 349** (recapitulativa intracomunitaria / VIES)"
+      "note": "Spanish form: Modelo 349 (recapitulativa intracomunitaria / VIES)"
     },
     {
       "id": "TAXDOC.INTRASTAT",
-      "title": "Intrastat via **Aduanas** (separate from 349)",
+      "title": "TAXDOC.INTRASTAT",
       "kind": "tax_form",
       "layer": "TAX-ES",
       "jurisdiction": "EU·ES",
@@ -1634,11 +1776,11 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "Spanish form: Intrastat via **Aduanas** (separate from 349)"
+      "note": "Spanish form: Intrastat via Aduanas (separate from 349)"
     },
     {
       "id": "TAXDOC.VAT.OSS",
-      "title": "OSS/IOSS via the Spanish OSS portal",
+      "title": "TAXDOC.VAT.OSS",
       "kind": "tax_form",
       "layer": "TAX-ES",
       "jurisdiction": "EU·ES",
@@ -1652,7 +1794,7 @@
     },
     {
       "id": "TAXDOC.WHT.DECLARATION",
-      "title": "**111/190** (employment, professional), **115/180** (rents), **123/193**, **216/296** (non-residents)",
+      "title": "TAXDOC.WHT.DECLARATION",
       "kind": "tax_form",
       "layer": "TAX-ES",
       "jurisdiction": "EU·ES",
@@ -1662,11 +1804,11 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "Spanish form: **111/190** (employment, professional), **115/180** (rents), **123/193**, **216/296** (non-residents)"
+      "note": "Spanish form: 111/190 (employment, professional), 115/180 (rents), 123/193, 216/296 (non-residents)"
     },
     {
       "id": "TAXDOC.US.INCOME.RETURN",
-      "title": "**Modelo 200** (corporate tax) + **202** (payments on account)",
+      "title": "TAXDOC.US.INCOME.RETURN",
       "kind": "tax_form",
       "layer": "TAX-ES",
       "jurisdiction": "ES",
@@ -1676,11 +1818,11 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "Spanish form: **Modelo 200** (corporate tax) + **202** (payments on account)"
+      "note": "Spanish form: Modelo 200 (corporate tax) + 202 (payments on account)"
     },
     {
       "id": "TAXDOC.CBCR.FILING",
-      "title": "Modelo 231 (CbCR) / 232 (related parties)",
+      "title": "TAXDOC.CBCR.FILING",
       "kind": "tax_form",
       "layer": "TAX-ES",
       "jurisdiction": "EU·ES",
@@ -1694,7 +1836,7 @@
     },
     {
       "id": "TAXDOC.AUDIT.FILE",
-      "title": "SAF-T not adopted in Spain; the SII books + **legalización** play that role",
+      "title": "TAXDOC.AUDIT.FILE",
       "kind": "tax_form",
       "layer": "TAX-ES",
       "jurisdiction": "ES",
@@ -1704,7 +1846,7 @@
       "sources": [],
       "verification": "cited",
       "registry": "ACCOUNTING_DOCUMENTS_REGISTRY",
-      "note": "Spanish form: SAF-T not adopted in Spain; the SII books + **legalización** play that role"
+      "note": "Spanish form: SAF-T not adopted in Spain; the SII books + legalización play that role"
     }
   ]
 }

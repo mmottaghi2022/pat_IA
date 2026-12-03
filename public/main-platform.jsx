@@ -996,7 +996,10 @@ function JurisdictionModule() {
                 <tbody>
                   {(state.unresolved || []).map((row) => (
                     <tr key={row.id} style={{ borderBottom: "1px solid #DBD8CB" }}>
-                      <td className="py-1.5" style={{ color: "#1C2B2E" }}>{row.title}</td>
+                      <td className="py-1.5" style={{ color: "#1C2B2E" }}>
+                        {row.title}
+                        <div className="font-mono" style={{ color: "#8A8F89", fontSize: 10 }}>{row.id}</div>
+                      </td>
                       <td className="py-1.5 font-mono" style={{ color: "#5C6660" }}>{row.jurisdiction}</td>
                       <td className="py-1.5 font-mono" style={{ color: "#7A2E2E" }}>{row.outcome}</td>
                     </tr>

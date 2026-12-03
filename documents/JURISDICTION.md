@@ -1,6 +1,7 @@
 # JURISDICTION — the basis of working: US, EU and Spain
 
-**Status:** implemented. Setting, register, resolver, API, tool and settings screen.
+**Status:** implemented end to end. Register, resolver, gate, setting, tax-rate arithmetic, API,
+tools, settings screen — and a browser check that drives the screen.
 **Companions:** `documents/AUDIT_FORMS_REGISTRY.md` (v1.1, 73 annotated rows + the Spain block),
 `documents/ACCOUNTING_DOCUMENTS_REGISTRY.md` Part 11, `documents/FX_TRANSLATION_RULES.md`.
 
@@ -181,11 +182,57 @@ but unresolvable, rather than a reassuring green tick.
 
 ---
 
-## 6. What this does and does not do
+## 6. The gate: the basis refuses, it does not only report
+
+`documents/jurisdiction-gate.js` runs inside `propose_document_action`, next to the filing gate,
+because that is where an internal document becomes a claim about what the company owes.
+
+| Verdict | When | Effect |
+|---|---|---|
+| `JURISDICTION_MISMATCH` | every register row covering the Xdoc type is `not_applicable`, **and** one of them is a statutory kind (`tax_form`, `audit_filing`) | the proposal is refused, with the register row named |
+| `JURISDICTION_NOT_STATUTORY` | same, but no statutory kind is involved | allowed — an EU invoice in the US is ordinary commerce |
+| `JURISDICTION_UNANNOTATED` | the type has no annotated source | allowed and named; 78 of 88 types are in this state |
+| `JURISDICTION_UNCONFIGURED` | no basis set | allowed and named |
+| `JURISDICTION_INSTRUMENT_UNMODELLED` | owed, but the basis lacks the national text (EU basis) | allowed with a warning |
+
+Two refusals are deliberate. **Intake stays open**: a Spanish invoice arriving at a US group is
+evidence, and refusing to store it is refusing to read your own post. **Commercial documents pass**:
+the first version of this gate refused `ADOC.SAL.INVOICE` under a US basis, which would have blocked
+ordinary billing in the United States and taught everyone to work around the control.
+
+The Xdoc → register join is derived by `scripts/derive-xdoc-jurisdiction.js` from
+`documents/registry-map.js` plus the register, and `--check` runs in the test suite. It stores the
+mapping only — never a verdict — because a pre-computed answer would be wrong the moment the basis
+changes.
+
+## 7. Tax arithmetic: exact, versioned, and it refuses to guess
+
+`tax/rates.js` + `migrations/023_tax_rates.sql`. The register says *which* filings exist; a rate is
+set by an orden ministerial or an IRS notice, changes by exercise, and is therefore **data, not
+code**:
+
+```
+tax.compute({ netMinor: 3333n, rateBasisPoints: 2100 })
+  → net 33.33, tax 7.00, gross 40.33        (6.9993 rounded half-up, on BigInt minor units)
+```
+
+* rates are rows: `(basis, tax_code, valid_from, valid_to, instrument, created_by)`, one window at a
+  time — an overlapping window is refused, and a rate that governed a filed period cannot be deleted;
+* `tax.check` compares a document's implied rate with the rates on file for the basis and date, and
+  returns `no_rate_on_file` rather than accusing the document when nothing is configured;
+* `documents/validate.js` raises `TAX_RATE_NOT_ON_FILE` as a **warning**: evidence is not blocked by
+  a rate mismatch, but it is not silently accepted either.
+
+There is no rate compiled into the repository. A deployment records its own, with the instrument
+that set it, and a rate change is a new window rather than an edit.
+
+## 8. What this does and does not do
 
 **Does**
 
 * tells the operator, and the assistant, which basis the books and the audit are being prepared on;
+* refuses a statutory filing under a basis that does not require it, and names the register row;
+* computes tax exactly from versioned rates, and refuses when no rate is on file;
 * resolves every annotated register row into `applies` / `applies_partially` / `applies_by_adoption` /
   `national_instrument_unmodelled` / `eu_without_national_instrument` / `not_applicable`;
 * refuses an incoherent basis (`EU·ES` without `EU` and `ES`), an unknown tag, a reason-less change,
@@ -195,21 +242,19 @@ but unresolvable, rather than a reassuring green tick.
 
 **Does not**
 
-* **compute tax for a jurisdiction.** The register says which forms exist (Modelo 303, 349, 111/190;
-  1099/1120) and who requires them; the arithmetic is not implemented per regime;
+* **compute a tax return.** It computes tax on an amount, exactly, and checks a document against the
+  rates on file. Box-level return preparation (Modelo 303 boxes, Form 1120 lines) is not built;
 * **model a member state other than Spain.** `EU` is a coherent basis and it reports its own gap;
   France or Germany would each need their national layer written down first;
-* **enforce the basis on document intake yet.** An Xdoc can still be tagged `ES` while the basis is
-  `US`; the resolver will report it as `not_applicable`, but intake does not refuse it. Making the
-  basis a gate on posting is the next step, and it needs the Xdoc → register mapping (below);
-* **map every Xdoc type to a register row.** The register is per *registry document*; the catalogue
-  is per *internal document type*. `GL-16` (the FX boundary register, added with
-  `FX_TRANSLATION_RULES.md`) is mapped `partial`, and says what is missing, rather than pretending
-  a revaluation document is the whole register.
+* **refuse at intake.** The gate sits at proposal, deliberately — see §6;
+* **map every Xdoc type to a register row.** 10 of 88 types carry row-level annotation; 78 are
+  `JURISDICTION_UNANNOTATED` and pass. Part 11 annotates the accounting registry by family, and this
+  is the honest limit of it. `GL-16` (the FX boundary register) is mapped `partial` against
+  `ADOC.FX.REVAL`, and says what is missing.
 
 ---
 
-## 7. The FX case, as the first test of the model
+## 9. The FX case, as the first test of the model
 
 `documents/FX_TRANSLATION_RULES.md` arrived with the same annotation problem in miniature, and it
 reads well against this model: IAS 21, PGC NRV 11ª, ASC 830 and IRC §985–988 say the same thing
@@ -220,15 +265,39 @@ the closing revaluation exists as a document (`ADOC.FX.REVAL`), the per-boundary
 
 ---
 
-## 8. Verification
+## 10. Verification
 
 ```bash
 node scripts/parse-regulators.js            # derive registry.json from the registries
 node scripts/parse-regulators.js --check    # fail if the commit is stale (runs in npm test)
-node --test tests/jurisdiction.test.js      # 24 tests
-cargo test -p patia-domain                  # includes the vocabulary-agreement tests
+node scripts/derive-xdoc-jurisdiction.js    # Xdoc → register mapping (and --check)
+node --test tests/jurisdiction.test.js      # 24 tests: register, resolution, setting
+node --test tests/jurisdiction-gate.test.js # 18 tests: gate, tax rates, validation wiring
+cargo test -p patia-domain                  # vocabulary-agreement + kind-rule tests
 node scripts/set-jurisdiction.js --coverage US|EU|ES
+npm run browser:check                       # headless Chrome drives the settings screen
 ```
+
+### The browser check
+
+The dashboard is transpiled **in the browser** by Babel standalone and holds its session in
+`sessionStorage`, so no unit test can tell you whether the panel appears. `scripts/browser-check.js`
+drives headless Chrome over the DevTools Protocol (`scripts/lib/cdp.js`, a 120-line WebSocket client
+so the project does not grow a 300 MB puppeteer dependency):
+
+1. the sign-in gate renders, and is not bypassed;
+2. sign in through the real `POST /api/session`, as an operator does;
+3. **click** "Jurisdiction" in the navigation — a click, not a hash;
+4. assert the three bases, the current one, the frameworks and the history all render;
+5. pick `EU`, type a reason, press **Set basis**, and assert the panel reports the change and lists
+   the obligations it cannot resolve;
+6. set it back, navigate away, and leave three screenshots in `var/browser-check/`.
+
+It found a real defect on its first run: `get()` returned the basis options only when *no* basis was
+set, so a configured platform rendered a selector with no choices. It also exposed markdown leaking
+into the obligation titles (`**Modelo 303**`) and duplicate titles with no way to tell the rows
+apart — both fixed, and the register id is now shown under every title.
+
 
 `tests/jurisdiction.test.js` covers: the derived register reproduces §0's counts; `EU` alone is
 zero; `ES` is not a subset of `EU`; a transposition tag binds the EU entity too; an unmodelled

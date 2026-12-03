@@ -320,23 +320,62 @@ impl Resolution {
     }
 }
 
+/// What kind of thing a register row is. The distinction decides whether an `EU`-only tag is a
+/// gap in the register or a complete annotation (see `regulators/vocabulary.json`, `euAlone`), and
+/// whether a basis may refuse the document at all (`gate`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequirementKind {
+    /// An audit obligation: engagement, evidence, report or filing.
+    AuditDocument,
+    /// A filing that exists only because a jurisdiction requires it (SEC forms, ROAC/ICAC).
+    AuditFiling,
+    /// A statutory accounting document, including the Spain-only ones.
+    AccountingDocument,
+    /// A family of accounting documents, annotated as a group.
+    AccountingFamily,
+    /// One accounting registry row: a source document, journal or register.
+    AccountingRow,
+    /// A tax form. Exists only because a jurisdiction requires it.
+    TaxForm,
+}
+
+impl RequirementKind {
+    /// The kinds for which an `EU`-alone tag means the register lost the national instrument.
+    /// Mirrors `vocabulary.euAlone.gapForKinds`, asserted against the file in the tests.
+    pub fn eu_alone_is_gap(&self) -> bool {
+        !matches!(self, RequirementKind::AccountingRow)
+    }
+
+    /// The kinds a basis may refuse a document on: statutory filings only. A commercial document
+    /// with a jurisdiction-specific content rule (an EU invoice in the US) is ordinary commerce.
+    pub fn may_be_refused_on_jurisdiction(&self) -> bool {
+        matches!(self, RequirementKind::TaxForm | RequirementKind::AuditFiling)
+    }
+}
+
 /// A requirement from the register, reduced to what resolution needs.
 #[derive(Debug, Clone)]
 pub struct Requirement {
     pub id: String,
     pub tags: Jurisdiction,
+    pub kind: RequirementKind,
 }
 
 impl Requirement {
+    /// An audit obligation, which is the default a caller normally means.
     pub fn new(id: &str, tags: &[JurisdictionTag]) -> Self {
-        Requirement { id: id.to_string(), tags: Jurisdiction::new(tags) }
+        Requirement::of_kind(id, tags, RequirementKind::AuditDocument)
+    }
+
+    pub fn of_kind(id: &str, tags: &[JurisdictionTag], kind: RequirementKind) -> Self {
+        Requirement { id: id.to_string(), tags: Jurisdiction::new(tags), kind }
     }
 
     pub fn resolve(&self, basis: &Jurisdiction) -> Resolution {
         let tags: Vec<JurisdictionTag> = self.tags.tags().copied().collect();
         let legal: Vec<JurisdictionTag> = self.tags.legal_tags();
 
-        if tags.len() == 1 && tags[0] == JurisdictionTag::Eu {
+        if self.kind.eu_alone_is_gap() && tags.len() == 1 && tags[0] == JurisdictionTag::Eu {
             return Resolution::EuWithoutNationalInstrument;
         }
         if legal.is_empty() {
@@ -483,6 +522,52 @@ mod tests {
         assert!(transparency.resolve(&Basis::Eu.jurisdiction()).is_applicable());
         assert!(!transparency.resolve(&Basis::Eu.jurisdiction()).is_resolved());
         assert_eq!(transparency.resolve(&Basis::Es.jurisdiction()), Resolution::Applies);
+    }
+
+    #[test]
+    fn the_kind_rules_match_the_vocabulary_file() {
+        let vocabulary = vocabulary();
+        let gap_kinds: BTreeSet<String> = vocabulary["euAlone"]["gapForKinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        let enforce_kinds: BTreeSet<String> = vocabulary["gate"]["enforceKinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        let kinds = [
+            ("audit_document", RequirementKind::AuditDocument),
+            ("audit_filing", RequirementKind::AuditFiling),
+            ("accounting_document", RequirementKind::AccountingDocument),
+            ("accounting_family", RequirementKind::AccountingFamily),
+            ("accounting_row", RequirementKind::AccountingRow),
+            ("tax_form", RequirementKind::TaxForm),
+        ];
+        for (name, kind) in kinds {
+            assert_eq!(
+                kind.eu_alone_is_gap(),
+                gap_kinds.contains(name),
+                "euAlone.gapForKinds disagrees for {name}"
+            );
+            assert_eq!(
+                kind.may_be_refused_on_jurisdiction(),
+                enforce_kinds.contains(name),
+                "gate.enforceKinds disagrees for {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_accounting_row_tagged_eu_alone_is_a_complete_annotation() {
+        // "The invoice's required fields are EU law" is a true statement on its own; the national
+        // form is a separate row. Only obligations have to be mediated.
+        let invoice = Requirement::of_kind("SD-22", &[JurisdictionTag::Eu], RequirementKind::AccountingRow);
+        assert_eq!(invoice.resolve(&Basis::Es.jurisdiction()), Resolution::Applies);
+        assert_eq!(invoice.resolve(&Basis::Us.jurisdiction()), Resolution::NotApplicable);
     }
 
     #[test]

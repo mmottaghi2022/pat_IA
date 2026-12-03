@@ -764,7 +764,7 @@ Key design/milestone documents:
 | `documents/MILESTONE_*` | M1–M6, M7 cost of conversion, M8 mail, M9 registry fill, M10 movements/registers, M11 movement family |
 | [`documents/MILESTONE_DEBUG_1.md`](documents/MILESTONE_DEBUG_1.md) | **Open remediation register**: 42 externally reported findings, each reproduced against the code, with verdicts, decisions and the core-accounting decision (extract → Rust service) |
 | [`documents/ARCHITECTURE_RUST_PLATFORM.md`](documents/ARCHITECTURE_RUST_PLATFORM.md) | **Rust platform migration**: crate map grounded in code that exists, canonical Money/ids/tax, versioned validated configuration, ExecutionContext and permissions, platform schema, phase gates — and an explicit list of what is not done |
-| [`documents/JURISDICTION.md`](documents/JURISDICTION.md) | **The basis of working — US · EU · ES**: a machine-readable regulator register derived (and self-checked) from the annotated markdown registries, the three bases with their frameworks, six resolution outcomes including the EU-without-national-instrument gap, and a versioned, reasoned, append-only setting |
+| [`documents/JURISDICTION.md`](documents/JURISDICTION.md) | **The basis of working — US · EU · ES**: a machine-readable regulator register derived (and self-checked) from the annotated markdown registries; six resolution outcomes including the EU-without-national-instrument gap; a gate that refuses a statutory filing under a basis that does not require it; exact tax over versioned rates; and a versioned, reasoned, append-only setting — browser-verified |
 
 ---
 

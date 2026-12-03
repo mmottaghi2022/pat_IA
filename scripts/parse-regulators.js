@@ -89,6 +89,23 @@ function tagsFromCell(cell, vocabulary, where, mode = "strict") {
 
 const cells = (line) => line.split("|").slice(1, -1).map((c) => c.trim());
 
+/**
+ * Strip the markdown a human reader needs and a UI table does not.
+ *
+ * The registries write titles like "Informe de auditoría — **documento mercantil** with minimum
+ * content (a)–(h)" and "**Modelo 303** (periodic) + **390**". A settings table that printed the
+ * asterisks would be the register leaking its formatting into a compliance screen (found in the
+ * browser check screenshot).
+ */
+const clean = (text) =>
+  String(text ?? "")
+    .replace(/\*\*/g, "")
+    .replace(/\*/g, "")
+    .replace(/"/g, "")
+    .replace(/`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
 function parseAuditRegistry(markdown, vocabulary) {
   const rows = [];
   let section = null;
@@ -163,8 +180,10 @@ function parseAuditRegistry(markdown, vocabulary) {
 
     rows.push({
       id,
-      title: title.replace(/\*\*/g, "").trim(),
-      kind: "audit_document",
+      title: clean(title),
+      // AUD-REG-* are filings (SEC forms, ROAC/ICAC registrations); the other layers are
+      // engagement records. The distinction decides whether a basis may refuse the document.
+      kind: layer === "AUD-REG" ? "audit_filing" : "audit_document",
       layer,
       jurisdiction: classification,
       alsoAppliesUnder,
@@ -190,8 +209,8 @@ function parseAccountingRegistry(markdown, vocabulary) {
     const tags = tagsFromCell(cols[1], vocabulary, cols[0], "loose");
     if (!tags) continue;
     add({
-      id: `ACC-FAMILY-${cols[0].replace(/[^\w§.]+/g, "-")}`,
-      title: cols[0],
+      id: `ACC-FAMILY-${clean(cols[0]).replace(/[^\w§.]+/g, "-")}`,
+      title: clean(cols[0]),
       kind: "accounting_family",
       layer: "ACC",
       jurisdiction: CANONICAL(tags),
@@ -199,8 +218,40 @@ function parseAccountingRegistry(markdown, vocabulary) {
       sources: [],
       verification: "cited",
       registry: "ACCOUNTING_DOCUMENTS_REGISTRY",
-      note: cols[2],
+      note: clean(cols[2]),
     });
+  }
+
+  // §11.2's "Why" column annotates individual rows inside prose, e.g.
+  //   only the invoice is harmonised: `SD-22/23/24/25/26/28` = `EU` · `SD-27/29` = `INTL·US`
+  // Those are the only row-level jurisdiction facts the accounting registry carries, and the
+  // Xdoc gate needs them per document id, so they are extracted rather than left as prose.
+  for (const line of familyBlock.split("\n")) {
+    if (!line.startsWith("|")) continue;
+    const cols = cells(line);
+    if (cols.length < 3) continue;
+    const annotation = cols[1];
+    for (const match of annotation.matchAll(/`([A-Z]{2}-\d+(?:\/\d+)*)`\s*=\s*`([^`]+)`/g)) {
+      const [, ids, tagSpan] = match;
+      const tags = splitSpan(tagSpan, vocabulary, ids, "strict");
+      if (!tags) continue;
+      const [prefix] = ids.split("-");
+      for (const part of ids.split("/")) {
+        const id = part.includes("-") ? part : `${prefix}-${part}`;
+        add({
+          id,
+          title: id,
+          kind: "accounting_row",
+          layer: "ACC",
+          jurisdiction: CANONICAL(tags),
+          tags,
+          sources: [],
+          verification: "cited",
+          registry: "ACCOUNTING_DOCUMENTS_REGISTRY",
+          note: `annotated inside the §11.2 family row "${clean(cols[0])}"`,
+        });
+      }
+    }
   }
 
   // §11.3 — the Spanish accounting documents, and the TAXDOC → AEAT model mapping.
@@ -213,7 +264,7 @@ function parseAccountingRegistry(markdown, vocabulary) {
     const tags = tagsFromCell(cols[2], vocabulary, id) ?? ["ES"];
     add({
       id,
-      title: cols[1].replace(/\*\*/g, ""),
+      title: clean(cols[1]),
       kind: "accounting_document",
       layer: "ACC-ES",
       jurisdiction: CANONICAL(tags),
@@ -221,7 +272,7 @@ function parseAccountingRegistry(markdown, vocabulary) {
       sources: [],
       verification: "cited",
       registry: "ACCOUNTING_DOCUMENTS_REGISTRY",
-      note: cols[3] ?? "",
+      note: clean(cols[3]),
     });
   }
 
@@ -232,8 +283,10 @@ function parseAccountingRegistry(markdown, vocabulary) {
     if (!/^`?TAXDOC\./.test(id)) continue;
     const tags = tagsFromCell(cols[2], vocabulary, id) ?? ["ES"];
     add({
-      id: id.replace(/`/g, ""),
-      title: `${cols[1]}`,
+      id: clean(id),
+      // The TAXDOC type is the title — it is the document concept the platform models. The
+      // Spanish form is the instrument that carries it, so it belongs in the note.
+      title: clean(id),
       kind: "tax_form",
       layer: "TAX-ES",
       jurisdiction: CANONICAL(tags),
@@ -241,7 +294,7 @@ function parseAccountingRegistry(markdown, vocabulary) {
       sources: [],
       verification: "cited",
       registry: "ACCOUNTING_DOCUMENTS_REGISTRY",
-      note: `Spanish form: ${cols[1]}`,
+      note: `Spanish form: ${clean(cols[1])}`,
     });
   }
   return rows;
@@ -303,11 +356,27 @@ function build() {
     );
   }
 
+  // --- assertion 2b: every accounting id we annotated exists in the registry index ---
+  const indexPath = path.join(ROOT, "documents", "registry-index.json");
+  if (fs.existsSync(indexPath)) {
+    const index = JSON.parse(fs.readFileSync(indexPath, "utf8"));
+    const known = new Set((index.documents || index).map((d) => d.id));
+    for (const row of accountingRows.filter((r) => r.kind === "accounting_row")) {
+      if (!known.has(row.id)) {
+        problems.push(
+          `${row.id} was annotated from §11.2 prose but is not a document in the registry index — the annotation names an id the registry does not have`
+        );
+      }
+    }
+  }
+
   // --- assertion 3: no requirement is EU alone ---
   // "Alone" means the tag set is exactly {EU}: an EU obligation is mediated either by a
   // national instrument (`EU·ES`) or by a standard (`EU` + `INTL`). A row carrying only `EU`
   // has lost its mediation, which is the gap the annotation exists to expose.
+  const gapKinds = new Set(vocabulary.euAlone?.gapForKinds ?? []);
   for (const row of [...auditRows, ...accountingRows]) {
+    if (!gapKinds.has(row.kind)) continue;
     if (row.tags.length === 1 && row.tags[0] === "EU" && vocabulary.tags.EU.neverAlone) {
       problems.push(
         `${row.id} "${row.title}" is tagged EU alone: the registry holds no national instrument for it, which is the gap the annotation exists to expose`

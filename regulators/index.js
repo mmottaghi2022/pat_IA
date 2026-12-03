@@ -182,7 +182,12 @@ function resolveRow(row, basisSpec) {
   // "EU alone" means the row carries EU and nothing else — no national instrument and no
   // standard to carry it. A row tagged EU·INTL is mediated by the standard, which is why the
   // register's own §0 says EU-alone = 0 rather than counting EU·INTL rows.
-  if (tags.length === 1 && tags[0] === "EU") {
+  //
+  // It is a gap for an *obligation*. An accounting source-document row is a different fact —
+  // "the invoice's required fields are EU law" is complete on its own — so the distinction is
+  // read from the vocabulary rather than from whatever this function happens to check.
+  const euAloneIsGap = (vocabulary.euAlone?.gapForKinds ?? []).includes(row.kind);
+  if (euAloneIsGap && tags.length === 1 && tags[0] === "EU") {
     return {
       outcome: "eu_without_national_instrument",
       why: "tagged EU alone: the register holds no national instrument and no adopted standard for this obligation",

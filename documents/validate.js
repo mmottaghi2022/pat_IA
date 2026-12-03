@@ -167,6 +167,36 @@ async function validateDocument(doc, extraction) {
     if (minor.tax != null && minor.tax > minor.total) fail("TAX_EXCEEDS_TOTAL", "Tax is greater than the total");
   }
 
+  // 7b. Tax rate on file ------------------------------------------------------
+  // The regulator register says which filings exist; tax/rates.js holds the rates as versioned
+  // data. A document whose tax is not a rate on file for this basis and date is worth a warning —
+  // a mis-extraction or a rate that changed by orden — but it is evidence, not an error the
+  // platform may refuse to read. With no rate on file the check says so instead of accusing.
+  try {
+    const jurisdictionSettings = require("../settings/jurisdiction");
+    const taxRates = require("../tax/rates");
+    const current = jurisdictionSettings.get({ pat: db() });
+    const taxMinor = minor.tax;
+    const netMinor =
+      minor.subtotal != null ? minor.subtotal : minor.total != null && minor.tax != null ? minor.total - minor.tax : null;
+    const invoiceDate = val(extraction, "invoice_date");
+    if (current.configured && taxMinor != null && netMinor != null && taxMinor !== 0n && isValidDate(invoiceDate)) {
+      const verdict = taxRates.check({ pat: db(), basis: current.basis, date: invoiceDate, netMinor, taxMinor });
+      if (verdict.verdict === "matches") {
+        pass("TAX_RATE_ON_FILE", `${verdict.rate.code} ${(verdict.rate.basisPoints / 100).toFixed(2)}% is on file for ${current.basis}`);
+      } else if (verdict.verdict === "no_matching_rate") {
+        fail("TAX_RATE_NOT_ON_FILE", verdict.message, { severity: "warning", detail: verdict });
+      } else {
+        skip("TAX_RATE_ON_FILE", verdict.message || verdict.reason || verdict.verdict);
+      }
+    } else {
+      skip("TAX_RATE_ON_FILE", current.configured ? "no net/tax pair or no invoice date" : "no jurisdiction basis is set");
+    }
+  } catch (err) {
+    // A tax check must never stop a document from being read.
+    fail("TAX_RATE_CHECK_FAILED", `the tax rate check could not run: ${err.message}`, { severity: "warning" });
+  }
+
   // 8. Dates -----------------------------------------------------------------
   for (const key of ["invoice_date", "due_date"]) {
     const v = val(extraction, key);

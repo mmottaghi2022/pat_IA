@@ -67,6 +67,10 @@ function get({ pat } = {}) {
   const value = JSON.parse(row.value);
   return {
     configured: true,
+    // The options always travel with the answer: the settings screen renders the three bases
+    // whether or not one is current, and a configured platform that omitted them produced a
+    // panel with no choices on it (found by scripts/browser-check.js).
+    options: options(),
     basis: value.basis,
     tags: value.tags,
     label: value.label,

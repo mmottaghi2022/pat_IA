@@ -174,5 +174,46 @@
         "why": "Key audit matters are mandatory for PIEs in the EU and Spain; the US equivalent is critical audit matters under AS 3101. One document concept, two regimes."
       }
     }
+  },
+  "euAlone": {
+    "why": [
+      "The audit registry's finding — no EU obligation reaches a practitioner unmediated — is a",
+      "statement about OBLIGATIONS. An accounting source-document row is a different kind of fact:",
+      "'the invoice's required fields are EU law' is true on its own, with the national form from the",
+      "AEAT carried by a separate row. So an `EU`-only tag is a gap for an obligation and a complete",
+      "annotation for a document row. The distinction is declared here rather than left to whatever",
+      "the code happens to check."
+    ],
+    "gapForKinds": [
+      "audit_document",
+      "audit_filing",
+      "accounting_document",
+      "accounting_family",
+      "tax_form"
+    ],
+    "notAGapForKinds": [
+      "accounting_row"
+    ]
+  },
+  "gate": {
+    "why": [
+      "Which register kinds a basis may refuse a document on. A statutory filing exists only because",
+      "a jurisdiction requires it, so proposing one under a basis that does not require it is a",
+      "mistake worth stopping (a Spanish Modelo 303 under a US basis). A commercial document is not:",
+      "a sales invoice has an EU content rule (Art 226) and no US equivalent, and refusing to propose",
+      "one in the US would be refusing ordinary billing — the false positive that teaches people to",
+      "work around a gate."
+    ],
+    "enforceKinds": [
+      "tax_form",
+      "audit_filing"
+    ],
+    "reportOnlyKinds": [
+      "accounting_row",
+      "accounting_family",
+      "accounting_document",
+      "audit_document"
+    ],
+    "note": "A row's kind decides; there is no per-id opinion here, because a per-id list would rot."
   }
 }

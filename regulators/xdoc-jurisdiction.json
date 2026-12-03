@@ -1,0 +1,781 @@
+{
+  "generatedAt": "derived — do not edit; run node scripts/derive-xdoc-jurisdiction.js",
+  "sources": {
+    "map": "documents/registry-map.js",
+    "register": "regulators/registry.json",
+    "vocabulary": "regulators/vocabulary.json"
+  },
+  "counts": {
+    "types": 88,
+    "singleSource": 74,
+    "multiSource": 14,
+    "withNoJurisdiction": 78
+  },
+  "types": {
+    "ADOC.CASH.EXPENSE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-15",
+        "SD-16"
+      ],
+      "annotated": 0
+    },
+    "ADOC.COST.VARIANCE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-07"
+      ],
+      "annotated": 0
+    },
+    "ADOC.CUSTOMS.IMPORT": {
+      "declared": [
+        "EU"
+      ],
+      "jurisdictions": [
+        "EU"
+      ],
+      "sources": [
+        "SD-11",
+        "TX-EU-05"
+      ],
+      "annotated": 1
+    },
+    "ADOC.ECL.PROVISION": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-10"
+      ],
+      "annotated": 0
+    },
+    "ADOC.FA.CAPITALISE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-07",
+        "SD-19"
+      ],
+      "annotated": 0
+    },
+    "ADOC.FA.DEPRECIATION": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-07",
+        "GL-08",
+        "SD-19"
+      ],
+      "annotated": 0
+    },
+    "ADOC.FA.DISPOSAL": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-07",
+        "SD-19"
+      ],
+      "annotated": 0
+    },
+    "ADOC.FX.REVAL": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-14",
+        "GL-16"
+      ],
+      "annotated": 0
+    },
+    "ADOC.IMPAIRMENT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-09",
+        "SD-20"
+      ],
+      "annotated": 0
+    },
+    "ADOC.INTERCO.INVOICE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-05",
+        "SD-30"
+      ],
+      "annotated": 0
+    },
+    "ADOC.JRNL.ADJ": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-04"
+      ],
+      "annotated": 0
+    },
+    "ADOC.PAY.IN": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-14"
+      ],
+      "annotated": 0
+    },
+    "ADOC.PAY.OUT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-14"
+      ],
+      "annotated": 0
+    },
+    "ADOC.PAY.ROLL": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-08",
+        "SD-18"
+      ],
+      "annotated": 0
+    },
+    "ADOC.PROVISION": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-11"
+      ],
+      "annotated": 0
+    },
+    "ADOC.PUR.DEBIT_NOTE": {
+      "declared": [
+        "EU"
+      ],
+      "jurisdictions": [
+        "EU"
+      ],
+      "sources": [
+        "SD-23"
+      ],
+      "annotated": 1
+    },
+    "ADOC.PUR.INVOICE": {
+      "declared": [
+        "INTL",
+        "US",
+        "EU"
+      ],
+      "jurisdictions": [
+        "EU",
+        "INTL·US"
+      ],
+      "sources": [
+        "SD-27",
+        "SD-28"
+      ],
+      "annotated": 2
+    },
+    "ADOC.PUR.SELF_BILLED": {
+      "declared": [
+        "EU"
+      ],
+      "jurisdictions": [
+        "EU"
+      ],
+      "sources": [
+        "SD-24"
+      ],
+      "annotated": 1
+    },
+    "ADOC.RECON.BANK": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-04",
+        "SD-13"
+      ],
+      "annotated": 0
+    },
+    "ADOC.RECON.SUBLEDGER": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-03"
+      ],
+      "annotated": 0
+    },
+    "ADOC.RECON.VAT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-06"
+      ],
+      "annotated": 0
+    },
+    "ADOC.SAL.CREDIT_NOTE": {
+      "declared": [
+        "EU"
+      ],
+      "jurisdictions": [
+        "EU"
+      ],
+      "sources": [
+        "SD-23"
+      ],
+      "annotated": 1
+    },
+    "ADOC.SAL.INVOICE": {
+      "declared": [
+        "EU"
+      ],
+      "jurisdictions": [
+        "EU"
+      ],
+      "sources": [
+        "SD-22"
+      ],
+      "annotated": 1
+    },
+    "ADOC.SAL.SIMPLIFIED": {
+      "declared": [
+        "EU"
+      ],
+      "jurisdictions": [
+        "EU"
+      ],
+      "sources": [
+        "SD-26"
+      ],
+      "annotated": 1
+    },
+    "ADOC.SAL.SUMMARY_INVOICE": {
+      "declared": [
+        "EU"
+      ],
+      "jurisdictions": [
+        "EU"
+      ],
+      "sources": [
+        "SD-25"
+      ],
+      "annotated": 1
+    },
+    "ADOC.STOCK.VALUATION": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-07"
+      ],
+      "annotated": 0
+    },
+    "ADOC.WIP.ABSORB": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-08",
+        "GL-07",
+        "SD-08"
+      ],
+      "annotated": 0
+    },
+    "FS-01": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-01"
+      ],
+      "annotated": 0
+    },
+    "FS-02": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-02"
+      ],
+      "annotated": 0
+    },
+    "FS-03": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-03"
+      ],
+      "annotated": 0
+    },
+    "FS-04": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-04"
+      ],
+      "annotated": 0
+    },
+    "FS-05": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-05"
+      ],
+      "annotated": 0
+    },
+    "FS-06": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-06"
+      ],
+      "annotated": 0
+    },
+    "FS-07": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-07"
+      ],
+      "annotated": 0
+    },
+    "FS-08": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-08"
+      ],
+      "annotated": 0
+    },
+    "FS-09": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-09"
+      ],
+      "annotated": 0
+    },
+    "FS-10": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "FS-10"
+      ],
+      "annotated": 0
+    },
+    "GL-12": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-12"
+      ],
+      "annotated": 0
+    },
+    "REG.AP.AGING": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-10"
+      ],
+      "annotated": 0
+    },
+    "REG.AR.AGING": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-09"
+      ],
+      "annotated": 0
+    },
+    "REG.FIXED_ASSETS": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-07"
+      ],
+      "annotated": 0
+    },
+    "REG.GRNI": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-11"
+      ],
+      "annotated": 0
+    },
+    "REG.LEASES": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-13"
+      ],
+      "annotated": 0
+    },
+    "REG.REVENUE.CONTRACTS": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-12"
+      ],
+      "annotated": 0
+    },
+    "REG.SALES.RETURNS": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-05"
+      ],
+      "annotated": 0
+    },
+    "REG.STOCK.LEDGER": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-06"
+      ],
+      "annotated": 0
+    },
+    "REG.TAX": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-15"
+      ],
+      "annotated": 0
+    },
+    "REG.VAT.PURCHASE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-02"
+      ],
+      "annotated": 0
+    },
+    "REG.VAT.SALES": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "BE-01"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.AUDIT.FILE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "RT-03",
+        "TX-EU-11"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.CBCR.FILING": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-EU-07"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.DAC6.DISCLOSURE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-EU-08"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.DAC7.REPORT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-EU-09"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.INTRASTAT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-EU-03"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.PAYEE.STATUS": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-01"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.PILLAR2.GIR": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-EU-10"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.US.1095C": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-07"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.US.CASH_REPORT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-08"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.US.FOREIGN.ASSET": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-10"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.US.INCOME.RETURN": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-09"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.US.INFO_RETURN": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-02",
+        "TX-US-03",
+        "TX-US-04"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.US.PAYROLL.RETURN": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-05"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.US.STATE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-12"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.US.W2": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-06"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.US.WHT.RETURN": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-11"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.VAT.ESL": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-EU-02"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.VAT.OSS": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-EU-04"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.VAT.REFUND": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-EU-06"
+      ],
+      "annotated": 0
+    },
+    "TAXDOC.VAT.RETURN": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-EU-01"
+      ],
+      "annotated": 0
+    },
+    "WRDOC.ADJUST": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-10"
+      ],
+      "annotated": 0
+    },
+    "WRDOC.GRN": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-06"
+      ],
+      "annotated": 0
+    },
+    "WRDOC.ISSUE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-07"
+      ],
+      "annotated": 0
+    },
+    "WRDOC.PACKING": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-05"
+      ],
+      "annotated": 0
+    },
+    "WRDOC.PROD_RCV": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-08"
+      ],
+      "annotated": 0
+    },
+    "WRDOC.PROD.REPORT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-08"
+      ],
+      "annotated": 0
+    },
+    "WRDOC.SHIP": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-05"
+      ],
+      "annotated": 0
+    },
+    "XDOC.AUDIT.PACKAGE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "RT-02"
+      ],
+      "annotated": 0
+    },
+    "XDOC.BOARD.RESOLUTION": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-21"
+      ],
+      "annotated": 0
+    },
+    "XDOC.CONTRACT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-04"
+      ],
+      "annotated": 0
+    },
+    "XDOC.ORIGIN.DECL": {
+      "declared": [
+        "EU"
+      ],
+      "jurisdictions": [
+        "EU"
+      ],
+      "sources": [
+        "SD-12"
+      ],
+      "annotated": 1
+    },
+    "XDOC.PAY.INPUT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-17"
+      ],
+      "annotated": 0
+    },
+    "XDOC.PERIOD.CLOSE": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "GL-13"
+      ],
+      "annotated": 0
+    },
+    "XDOC.PO": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-03"
+      ],
+      "annotated": 0
+    },
+    "XDOC.PROFORMA": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-01"
+      ],
+      "annotated": 0
+    },
+    "XDOC.SALES_ORDER": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-02"
+      ],
+      "annotated": 0
+    },
+    "XDOC.SOA": {
+      "declared": [
+        "INTL",
+        "US"
+      ],
+      "jurisdictions": [
+        "INTL·US"
+      ],
+      "sources": [
+        "SD-29"
+      ],
+      "annotated": 1
+    },
+    "XDOC.STOCK_COUNT": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "SD-09"
+      ],
+      "annotated": 0
+    },
+    "XDOC.TAX.RESIDENCY": {
+      "declared": [],
+      "jurisdictions": [],
+      "sources": [
+        "TX-US-13"
+      ],
+      "annotated": 0
+    }
+  }
+}

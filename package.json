@@ -18,6 +18,8 @@
     "docling:status": "bash scripts/docling-serve.sh status",
     "ci:postgres": "bash scripts/ci-postgres.sh",
     "test:postgres": "bash scripts/ci-postgres.sh --contract",
+    "browser:check": "node scripts/browser-check.js",
+    "regulators:derive": "node scripts/parse-regulators.js && node scripts/derive-xdoc-jurisdiction.js",
     "conformance": "node scripts/conformance.js",
     "conformance:service": "node scripts/conformance.js --via-service",
     "ledger:build": "cargo build -p patia-accounting -p patia-api",
