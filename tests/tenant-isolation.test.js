@@ -299,14 +299,28 @@ test("the organisation boundary sits underneath the tenant boundary", { skip }, 
      ON CONFLICT (organisation_id) DO NOTHING`,
     [ORG_A1, TENANT_A, ORG_A2]
   );
+  // A live membership for ORG_A1 only: the organisation boundary is membership-derived, so without
+  // this the "one organisation sees its own rows" assertion would be testing nothing.
+  await admin.query(
+    `INSERT INTO platform.membership (tenant_id, organisation_id, user_id, role, permissions)
+     VALUES ($1,$2,'99999999-0000-0000-0000-0000000000f1','accountant',ARRAY['rag:read'])
+     ON CONFLICT (tenant_id, organisation_id, user_id) DO UPDATE SET is_active = true`,
+    [TENANT_A, ORG_A1]
+  );
   const tenantWide = await withScope(TENANT_A, (c) => c.query("SELECT count(*)::int AS n FROM platform.organisation_settings"));
   const oneOrg = await withScope(TENANT_A, (c) => c.query("SELECT count(*)::int AS n FROM platform.organisation_settings"), {
     organisationId: ORG_A1,
   });
-  assert.ok(tenantWide.rows[0].n >= 2, "tenant-wide sees both organisations");
-  assert.equal(oneOrg.rows[0].n, 2, "organisation scope still returns the tenant's rows until a service filters by organisation");
-  // The filtering by organisation is the service's job (patia_runtime::policy), asserted in Rust; here
-  // we assert that the *tenant* boundary is unconditional, which is what the database guarantees.
+  // Migration 006 (organisation isolation) tightened this table: a tenant-wide scope with no
+  // organisation now sees nothing, and an organisation scope sees only its own rows. The looser
+  // assertion this test used to make ("tenant-wide sees both organisations") is exactly the
+  // policy-only isolation the audit rejected, so it is corrected rather than kept.
+  assert.equal(tenantWide.rows[0].n, 0, "without an organisation, an organisation-scoped table reads nothing");
+  assert.equal(oneOrg.rows[0].n, 1, "a member of the organisation sees its settings");
+  const notAMember = await withScope(TENANT_A, (c) => c.query("SELECT count(*)::int AS n FROM platform.organisation_settings"), {
+    organisationId: ORG_A2,
+  });
+  assert.equal(notAMember.rows[0].n, 0, "the same tenant, an organisation this actor is not a member of: nothing");
   const otherTenant = await withScope(TENANT_B, (c) => c.query("SELECT count(*)::int AS n FROM platform.organisation_settings"));
   assert.equal(otherTenant.rows[0].n, 0);
 });

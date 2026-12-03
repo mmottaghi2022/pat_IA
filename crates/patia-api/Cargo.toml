@@ -16,3 +16,8 @@ serde_json = { workspace = true }
 postgres = { workspace = true }
 patia-domain = { path = "../patia-domain" }
 patia-accounting = { path = "../patia-accounting" }
+patia-persistence = { path = "../patia-persistence" }
+patia-runtime = { path = "../patia-runtime" }
+hmac = "0.12"
+sha2 = "0.10"
+uuid = { workspace = true }

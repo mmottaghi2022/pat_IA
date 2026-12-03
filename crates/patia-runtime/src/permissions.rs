@@ -67,6 +67,14 @@ impl Permission {
         Permission::RagRead, Permission::TenantWideRead, Permission::RagIndexAdmin, Permission::RagPromote,
     ];
 
+    /// Parse a permission from the string a membership row stores (e.g. `"rag:read"`).
+    ///
+    /// An unrecognised string is `None`, not a default: a permission that cannot be understood must
+    /// not become "no permission granted" silently *or* "everything allowed" accidentally.
+    pub fn from_scope(scope: &str) -> Option<Permission> {
+        Permission::ALL.iter().copied().find(|p| p.as_str() == scope.trim().to_ascii_lowercase())
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Permission::LedgerRead => "ledger:read",
@@ -176,6 +184,17 @@ mod tests {
         let proposer = PermissionSet::of([Permission::PostingPropose, Permission::LedgerRead]);
         assert!(proposer.holds(Permission::PostingPropose));
         assert!(!proposer.holds(Permission::PostingApprove));
+    }
+
+    #[test]
+    fn a_scope_string_round_trips_and_junk_is_refused() {
+        for permission in Permission::ALL {
+            assert_eq!(Permission::from_scope(permission.as_str()), Some(*permission));
+        }
+        assert_eq!(Permission::from_scope("rag:read"), Some(Permission::RagRead));
+        assert_eq!(Permission::from_scope(" RAG:READ "), Some(Permission::RagRead));
+        assert_eq!(Permission::from_scope("rag:everything"), None, "an unknown scope grants nothing");
+        assert_eq!(Permission::from_scope(""), None);
     }
 
     #[test]

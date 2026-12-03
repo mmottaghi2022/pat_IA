@@ -5,7 +5,9 @@
 //! so the routes can be tested without a socket or a supervisor.
 
 pub mod http;
+pub mod identity;
 pub mod server;
 
 pub use http::{bind, handle_connection, Response};
+pub use identity::{resolve, verify, ContextError, ContextToken, ResolvedContext};
 pub use server::{App, Pool};

@@ -113,11 +113,10 @@ impl PlatformRuntime {
     fn with_scope<T>(
         &self,
         tenant: TenantId,
-        f: impl FnOnce(&mut postgres::Transaction<'_>) -> std::result::Result<T, RuntimeError>,
+        f: impl FnOnce(&mut patia_persistence::scoped::ScopedTransaction<'_>) -> std::result::Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
         let mut guard = self.database.write().map_err(|_| RuntimeError::Poisoned("database"))?;
-        let result = guard.scoped(&Scope::tenant(tenant), |tx| f(tx).map_err(DbError::from))?;
-        Ok(result)
+        guard.scoped(&Scope::tenant(tenant), |tx| f(tx))
     }
 
     /// The active snapshot, as a pointer copy.

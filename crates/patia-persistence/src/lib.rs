@@ -47,12 +47,31 @@ impl From<postgres::Error> for DbError {
         // invariants there on purpose). Reporting it as an identical string to a syntax
         // error would hide that.
         let sql_state = err.code().map(|c| c.code().to_string()).unwrap_or_default();
+        let detail = describe(&err);
         if sql_state.starts_with("23") || sql_state.starts_with("P0001") {
-            DbError::Constraint(err.to_string())
+            DbError::Constraint(detail)
         } else {
-            DbError::Query(err.to_string())
+            DbError::Query(detail)
         }
     }
+}
+
+/// `postgres::Error`'s own `Display` is often just "db error" or "error serializing parameter N";
+/// the sentence that explains it is in the cause chain. Walking it is the difference between an
+/// operator reading "permission denied for table membership" and reading "db error".
+fn describe(err: &postgres::Error) -> String {
+    use std::error::Error as _;
+    let mut out = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !out.contains(&text) {
+            out.push_str(": ");
+            out.push_str(&text);
+        }
+        source = cause.source();
+    }
+    out
 }
 
 pub type Result<T> = std::result::Result<T, DbError>;

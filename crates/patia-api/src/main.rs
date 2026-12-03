@@ -42,7 +42,15 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let app = Arc::new(App::new(Pool::new(&dsn), token));
+    // Person-level context: the secret must match the one the JavaScript session layer signs with.
+    // Without it the service still serves its service-token surface, but any route that needs a
+    // person's scope answers 503 rather than pretending to know who is calling.
+    let context_secret = env("PAT_CONTEXT_SECRET");
+    if context_secret.is_none() {
+        eprintln!("PAT_CONTEXT_SECRET is not set: /api/context and context-gated routes will refuse (503)");
+    }
+    let require_context = env("PAT_REQUIRE_CONTEXT").as_deref() == Some("1");
+    let app = Arc::new(App::new(Pool::new(&dsn), token).with_context(context_secret, require_context));
     println!("patia-api listening on http://{}", listener.local_addr().map(|a| a.to_string()).unwrap_or(listen));
 
     for stream in listener.incoming() {

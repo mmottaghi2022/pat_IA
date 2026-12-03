@@ -122,11 +122,12 @@ impl Database {
     /// be injected, and it is discarded at `COMMIT`/`ROLLBACK`, so the pooled connection returns to the
     /// pool unscoped. A session-scoped `SET` here would be a cross-tenant data leak waiting for the
     /// next request on that connection.
-    pub fn scoped<T, F>(&mut self, scope: &Scope, f: F) -> Result<T>
+    pub fn scoped<T, E, F>(&mut self, scope: &Scope, f: F) -> std::result::Result<T, E>
     where
-        F: FnOnce(&mut ScopedTransaction<'_>) -> Result<T>,
+        E: From<DbError>,
+        F: FnOnce(&mut ScopedTransaction<'_>) -> std::result::Result<T, E>,
     {
-        let mut tx = self.client.transaction()?;
+        let mut tx = self.client.transaction().map_err(|e| E::from(DbError::from(e)))?;
         let tenant = scope.tenant_id().to_string();
         let organisation: Option<String> = scope.organisation_id().map(|o| o.to_string());
         if let Err(err) = tx.execute(
@@ -134,13 +135,13 @@ impl Database {
             &[&tenant, &organisation],
         ) {
             let _ = tx.rollback();
-            return Err(DbError::Unscoped(format!("could not declare the transaction scope: {err}")));
+            return Err(E::from(DbError::Unscoped(format!("could not declare the transaction scope: {err}"))));
         }
 
         let mut scoped = ScopedTransaction { tx, scope: scope.clone() };
         match f(&mut scoped) {
             Ok(value) => {
-                scoped.commit()?;
+                scoped.commit().map_err(E::from)?;
                 Ok(value)
             }
             Err(err) => {
@@ -177,7 +178,7 @@ mod tests {
             None => return,
         };
         let seen: String = db
-            .scoped(&scope_a(), |tx| {
+            .scoped(&scope_a(), |tx| -> Result<String> {
                 let row = tx.query_one("SELECT current_setting('patia.tenant_id')", &[])?;
                 Ok(row.get::<_, String>(0))
             })
@@ -191,7 +192,7 @@ mod tests {
             Some(dsn) => Database::connect(&dsn).expect("connect"),
             None => return,
         };
-        db.scoped(&scope_a(), |_tx| Ok(())).expect("first transaction");
+        db.scoped(&scope_a(), |_tx| -> Result<()> { Ok(()) }).expect("first transaction");
         // Same connection, no scope: the setting must be gone. `current_setting(..., true)` returns
         // NULL when absent — which is what makes an unscoped query read zero rows instead of everything.
         let after: Option<String> = db
@@ -210,7 +211,7 @@ mod tests {
             None => return,
         };
         let err = db
-            .scoped(&scope_a(), |tx| {
+            .scoped(&scope_a(), |tx| -> Result<()> {
                 tx.assert_scope(&scope_b())?;
                 Ok(())
             })

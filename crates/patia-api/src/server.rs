@@ -31,6 +31,9 @@ use patia_accounting::model::Operation;
 use patia_accounting::posting;
 
 use crate::http::{Request, Response};
+use crate::identity::{self, ContextError, ResolvedContext};
+use patia_persistence::Database;
+use patia_runtime::policy::Action;
 
 /// A small connection pool.
 ///
@@ -93,6 +96,12 @@ impl Pool {
         result
     }
 
+    /// The DSN this pool connects with. Context resolution opens its own scoped connection, because a
+    /// pooled client cannot be handed to `Database` without taking it out of the pool for the request.
+    pub fn dsn(&self) -> &str {
+        &self.dsn
+    }
+
     pub fn checks_out(&self) -> u64 {
         self.checks_out.load(Ordering::Relaxed)
     }
@@ -102,11 +111,61 @@ pub struct App {
     pool: Pool,
     token: String,
     started: std::time::Instant,
+    /// The shared secret the JavaScript gateway signs context assertions with. Absent means this
+    /// deployment cannot resolve a person, so context-requiring routes answer 503 rather than pretend.
+    context_secret: Option<String>,
+    /// When set, a write must present a context assertion. Off by default so the existing surface keeps
+    /// working; the deployment that serves people turns it on.
+    require_context: bool,
 }
 
 impl App {
     pub fn new(pool: Pool, token: String) -> Self {
-        App { pool, token, started: std::time::Instant::now() }
+        App { pool, token, started: std::time::Instant::now(), context_secret: None, require_context: false }
+    }
+
+    /// Configure person-level context resolution (Stage 5 wiring: parsed from the environment in main).
+    pub fn with_context(mut self, secret: Option<String>, require: bool) -> Self {
+        self.context_secret = secret.filter(|s| !s.trim().is_empty());
+        self.require_context = require;
+        self
+    }
+
+    fn context_secret(&self) -> Result<&str, ContextError> {
+        self.context_secret.as_deref().ok_or(ContextError::Unconfigured)
+    }
+
+    /// Resolve the request's execution context, if one is present.
+    ///
+    /// Present-but-invalid is an error, never "absent": a caller who sends a broken assertion has made
+    /// a claim that failed, and silently falling back to the service identity would hide that.
+    fn resolve_context(&self, request: &Request, action: Action) -> Result<ResolvedContext, ContextError> {
+        let raw = request.header("x-pat-context").ok_or(ContextError::Missing)?;
+        let secret = self.context_secret()?.to_string();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let token = identity::verify(raw, &secret, now)?;
+        let mut database = Database::connect(self.pool.dsn()).map_err(|e| ContextError::Database(e.to_string()))?;
+        identity::resolve(&mut database, &token, action)
+    }
+
+    /// The context for a route: required or optional, and mapped to the right status when it fails.
+    fn gate(&self, request: &Request, action: Action) -> Result<Option<ResolvedContext>, Response> {
+        match self.resolve_context(request, action) {
+            Ok(resolved) => Ok(Some(resolved)),
+            Err(ContextError::Missing) if !self.require_context => Ok(None),
+            Err(err) => Err(Response::json(
+                identity::status_for(&err),
+                json!({
+                    "ok": false,
+                    "error": err.to_string(),
+                    "code": identity::code_for(&err),
+                    "note": "the execution context is resolved from a signed assertion and the membership register; request-supplied tenant or organisation ids are never used",
+                }),
+            )),
+        }
     }
 
     /// Constant-time comparison: a token check that returns early leaks its prefix.
@@ -132,11 +191,56 @@ impl App {
     pub fn handle(&self, request: &Request) -> Response {
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/health") => self.health(),
-            ("POST", "/api/ledger/apply") => self.require_auth(request, |req| self.apply(req)),
-            ("GET", "/api/ledger/trial-balance") => self.require_auth(request, |_| self.trial_balance()),
-            ("GET", "/api/ledger/verify-chain") => self.require_auth(request, |_| self.verify_chain()),
+            // Who the caller is, as resolved from the context assertion and the membership register.
+            // Deliberately no business data: it is the answer to "what scope am I acting in?".
+            ("GET", "/api/context") => match self.gate(request, Action::LedgerRead) {
+                Ok(Some(resolved)) => Response::json(
+                    200,
+                    json!({
+                        "ok": true,
+                        "tenant_id": resolved.context.tenant_id.to_string(),
+                        "organisation_id": resolved.context.organisation_id.to_string(),
+                        "person_id": resolved.context.user_id.to_string(),
+                        "role": resolved.role,
+                        "permissions": resolved.context.permissions.iter().map(|p| p.as_str()).collect::<Vec<_>>(),
+                        "declared_scopes": resolved.scopes,
+                        "configuration_version": resolved.context.configuration_version,
+                        "correlation_id": resolved.context.request_id.to_string(),
+                    }),
+                ),
+                Ok(None) => Response::json(
+                    401,
+                    json!({
+                        "ok": false,
+                        "error": ContextError::Missing.to_string(),
+                        "code": identity::code_for(&ContextError::Missing),
+                    }),
+                ),
+                Err(response) => response,
+            },
+            ("POST", "/api/ledger/apply") => self.require_auth(request, |req| self.gated(req, Action::LedgerPost, |_ctx| self.apply_inner(req))),
+            ("GET", "/api/ledger/trial-balance") => {
+                self.require_auth(request, |req| self.gated(req, Action::LedgerRead, |_ctx| self.trial_balance()))
+            }
+            ("GET", "/api/ledger/verify-chain") => {
+                self.require_auth(request, |req| self.gated(req, Action::LedgerRead, |_ctx| self.verify_chain()))
+            }
             ("GET", _) | ("POST", _) => Response::error(404, &format!("no route for {} {}", request.method, request.path)),
             _ => Response::error(405, "only GET and POST are served"),
+        }
+    }
+
+    /// Gate a route on its context, then run it. The handler gets the resolved context so that a future
+    /// tenant-scoped query has the scope in hand rather than guessing it.
+    fn gated(
+        &self,
+        request: &Request,
+        action: Action,
+        handler: impl FnOnce(Option<&ResolvedContext>) -> Response,
+    ) -> Response {
+        match self.gate(request, action) {
+            Ok(resolved) => handler(resolved.as_ref()),
+            Err(response) => response,
         }
     }
 
@@ -198,6 +302,10 @@ impl App {
 
     /// The same contract as `posting.apply(op)` in JavaScript: identical acceptance, identical
     /// refusals, identical result shape — the conformance corpus compares all three.
+    fn apply_inner(&self, request: &Request) -> Response {
+        self.apply(request)
+    }
+
     fn apply(&self, request: &Request) -> Response {
         if request.body.is_empty() {
             return Response::error(400, "an operation is required in the request body");
