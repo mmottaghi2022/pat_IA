@@ -29,7 +29,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use patia_audit::{event_hash, AuditEvent};
+use patia_audit::{event_hash, AuditRecord};
 use patia_domain::TenantId;
 use patia_persistence::scoped::Scope;
 use patia_persistence::{Database, DbError};
@@ -172,64 +172,14 @@ impl PlatformRuntime {
 
     /// Record and then publish a snapshot.
     fn activate(&self, tenant: TenantId, snapshot: Arc<ConfigSnapshot>, actor: Option<String>) -> Result<(), RuntimeError> {
-        // Steps 1 and 2 happen under one database scope, so the previous hash and the event
-        // that extends it are read and written together.
-        let payload = serde_json::json!({
-            "version": snapshot.version(),
-            "config": snapshot.config(),
-            "actor": actor,
-        });
+        // Steps 1 and 2 happen under one database scope, so the previous hash and the event that
+        // extends it are read and written together. The writer lives in `patia-audit` — the chain was
+        // computed here as well, which is one implementation too many.
+        let record = AuditRecord::new(tenant, "config.activated", &snapshot.version().to_string())
+            .payload(serde_json::json!({ "version": snapshot.version(), "config": snapshot.config(), "actor": actor }));
+
         self.with_scope(tenant, |tx| {
-            let previous_hash = tx
-                .query_opt(
-                    "SELECT hash FROM platform.audit_event WHERE tenant_id = $1 ORDER BY seq DESC LIMIT 1",
-                    &[&tenant.as_uuid()],
-                )
-                .map_err(|e| RuntimeError::Database(DbError::from(e)))?
-                .map(|r| r.get::<_, String>(0))
-                .unwrap_or_else(|| "GENESIS".to_string());
-
-            let hash = event_hash(
-                &previous_hash,
-                &tenant,
-                "config.activated",
-                &snapshot.version().to_string(),
-                &payload,
-            );
-            let event = AuditEvent {
-                event_id: uuid::Uuid::new_v4().to_string(),
-                tenant_id: tenant,
-                organisation_id: None,
-                actor_id: None,
-                request_id: None,
-                action: "config.activated".to_string(),
-                subject: snapshot.version().to_string(),
-                payload,
-                previous_hash,
-                hash,
-                recorded_at: "now".to_string(),
-            };
-
-            let event_uuid = uuid::Uuid::parse_str(&event.event_id)
-                .map_err(|e| RuntimeError::Audit(format!("event id {} is not a uuid: {e}", event.event_id)))?;
-            tx.execute(
-                    "INSERT INTO platform.audit_event
-                       (event_id, tenant_id, organisation_id, actor_id, request_id, action, subject, payload, previous_hash, hash)
-                     VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7,$8::jsonb,$9,$10)",
-                    &[
-                        &event_uuid,
-                        &event.tenant_id.as_uuid(),
-                        &event.organisation_id.map(|o| o.as_uuid()),
-                        &event.actor_id.map(|u| u.as_uuid()),
-                        &event.request_id.map(|r| r.as_uuid()),
-                        &event.action,
-                        &event.subject,
-                        &event.payload,
-                        &event.previous_hash,
-                        &event.hash,
-                    ],
-                )
-                .map_err(|e| RuntimeError::Audit(e.to_string()))?;
+            patia_audit::record(tx, &record).map_err(RuntimeError::Audit)?;
             Ok(())
         })?;
 
@@ -266,12 +216,13 @@ impl PlatformRuntime {
                         row.get::<_, uuid::Uuid>(0)
                     )));
                 }
+                let stored_payload: serde_json::Value = row.get(3);
                 let recomputed = event_hash(
                     &previous_hash,
                     &tenant,
                     &row.get::<_, String>(1),
                     &row.get::<_, String>(2),
-                    &row.get::<_, serde_json::Value>(3),
+                    &stored_payload,
                 );
                 if recomputed != recorded_hash {
                     return Err(RuntimeError::Audit(format!(

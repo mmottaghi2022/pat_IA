@@ -44,7 +44,7 @@ say "2/5  platform schema (the audit trail the RAG functions write to)"
 "${PSQL[@]}" -f "$ROOT/migrations/pg/002_platform.sql" >/dev/null
 
 say "3/5  the PROPOSED RAG schema (not applied anywhere else)"
-"${PSQL[@]}" -f "$ROOT/migrations/pg/proposed/004_rag_joint_index.sql"
+"${PSQL[@]}" -f "$ROOT/migrations/pg/proposed/005_rag_joint_index.sql"
 # A NOSUPERUSER role: without one, RLS is decoration (measured — see the audit).
 "${PSQL[@]}" -c "CREATE ROLE pat_rag_app NOSUPERUSER LOGIN" 
 "${PSQL[@]}" -c "GRANT USAGE ON SCHEMA rag, platform TO pat_rag_app;

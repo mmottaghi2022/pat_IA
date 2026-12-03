@@ -33,23 +33,65 @@ This is the first thing the map establishes, and it changes what "verified isola
 
 ## 2. Tables affected by `FORCE` RLS
 
-| Table | Today | After P0a | Who must scope itself |
-|---|---|---|---|
-| `platform.organisation` | ENABLE (inert for the owner) | FORCE + tenant policy | `PlatformRuntime`, any service reading organisations |
-| `platform.organisation_settings` | ENABLE (inert) | FORCE + tenant policy | same |
-| `platform.audit_event` | ENABLE (inert) | FORCE + tenant policy + append-only trigger | **`patia-runtime` audit writer** (5 statements) and `rag.promote/rollback` callers |
-| `platform.membership` | no RLS | FORCE + tenant policy | nothing today reads it from Rust; the JS layer does not use it yet |
-| `platform.platform_config_versions` | no RLS | FORCE + tenant policy | `PlatformRuntime::load` (already filters by tenant in SQL — must also set the scope) |
-| `platform.person`, `feature_flag`, `policy_versions`, `module_registry`, `event_outbox` | no RLS | left alone in P0a (no tenant column or no reader yet) | documented, not silently ignored |
-| `rag.node/edge/embedding/feedback/feedback_consumption` | FORCE + policies (proposed) | unchanged | the future M12 service |
+Generated from PostgreSQL's catalogue by `scripts/impact-map.sh` (schema.sql + seed.sql + platform +
+the two proposals, on a disposable cluster). Every table in `ledger`, `core`, `platform` and `rag` is
+listed — including the ones with no RLS, because the table nobody lists is the one that breaks.
 
-**Coupling discovered by the map:** hardening `platform.audit_event` **forces** `patia-runtime` to use
-a scoped transaction. The runtime currently writes the audit row through a plain client with the
-tenant passed as a *parameter* — correct SQL, but with `FORCE` RLS and a non-superuser role the insert
-would be refused because no `patia.tenant_id` is set. So P0a (policies) and P0b (scoped transaction)
-cannot be delivered independently; P0b is a prerequisite for P0a being usable rather than decorative.
+| schema | table | owner | RLS | FORCED | policies | app_role_privs | tenant_id | organisation_id | decision |
+|---|---|---|---|---|---|---|---|---|---|
+| core | batches | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | bom_lines | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | boms | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | documents | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | followups | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | items | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | movement_account_mapping | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | movement_batch_consumption | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | org_nodes | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | parties | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | stock_movements | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| core | warehouses | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| ledger | accounts | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| ledger | chain | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| ledger | entries | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| ledger | events | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| ledger | fx_rates | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| ledger | price_index_readings | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | no RLS — no tenant column; single tenant per deployment (documented limitation) |
+| platform | audit_event | pat | true | true | 1 | INSERT,SELECT | yes | yes | FORCE RLS (proposed 004) — tenant policy; org predicate where org |
+| platform | event_outbox | pat | false | false | 0 | INSERT,SELECT,UPDATE | yes | yes | no RLS yet — no tenant column or no reader; deferred, listed so it is not forgotten |
+| platform | feature_flag | pat | false | false | 0 | INSERT,SELECT,UPDATE | yes | yes | no RLS yet — no tenant column or no reader; deferred, listed so it is not forgotten |
+| platform | membership | pat | true | true | 1 | INSERT,SELECT,UPDATE | yes | yes | FORCE RLS (proposed 004) — tenant policy; org predicate where org |
+| platform | module_registry | pat | false | false | 0 | INSERT,SELECT,UPDATE | — | — | no RLS yet — no tenant column or no reader; deferred, listed so it is not forgotten |
+| platform | organisation | pat | true | true | 1 | INSERT,SELECT,UPDATE | yes | yes | FORCE RLS (proposed 004) — tenant policy; org predicate where org |
+| platform | organisation_settings | pat | true | true | 1 | INSERT,SELECT,UPDATE | yes | yes | FORCE RLS (proposed 004) — tenant policy; org predicate where org |
+| platform | person | pat | false | false | 0 | INSERT,SELECT,UPDATE | yes | — | no RLS yet — no tenant column or no reader; deferred, listed so it is not forgotten |
+| platform | platform_config_versions | pat | true | true | 1 | INSERT,SELECT,UPDATE | yes | — | FORCE RLS (proposed 004) — tenant policy; org predicate where n/a |
+| platform | policy_versions | pat | false | false | 0 | INSERT,SELECT,UPDATE | — | — | no RLS yet — no tenant column or no reader; deferred, listed so it is not forgotten |
+| platform | tenant | pat | false | false | 0 | INSERT,SELECT,UPDATE | yes | — | no RLS — the tenant register itself; readable by the app role, not writable |
+| rag | edge | pat | true | true | 1 | DELETE,INSERT,SELECT,UPDATE | — | — | FORCE RLS (proposed 005) — tenant-scoped; per-tenant index versions |
+| rag | embedding | pat | true | true | 1 | DELETE,INSERT,SELECT,UPDATE | — | — | FORCE RLS (proposed 005) — tenant-scoped; per-tenant index versions |
+| rag | embedding_model | pat | false | false | 0 | DELETE,INSERT,SELECT,UPDATE | — | — | FORCE RLS (proposed 005) — tenant-scoped; per-tenant index versions |
+| rag | feedback | pat | true | true | 1 | DELETE,INSERT,SELECT,UPDATE | yes | — | FORCE RLS (proposed 005) — tenant-scoped; per-tenant index versions |
+| rag | feedback_consumption | pat | true | true | 1 | DELETE,INSERT,SELECT,UPDATE | — | — | FORCE RLS (proposed 005) — tenant-scoped; per-tenant index versions |
+| rag | index_version | pat | true | true | 1 | DELETE,INSERT,SELECT,UPDATE | yes | yes | FORCE RLS (proposed 005) — tenant-scoped; per-tenant index versions |
+| rag | node | pat | true | true | 1 | DELETE,INSERT,SELECT,UPDATE | yes | yes | FORCE RLS (proposed 005) — tenant-scoped; per-tenant index versions |
 
----
+Reading of the map:
+
+* **`ledger` and `core` carry no `tenant_id`** (measured: 18 tables, 0 tenant columns). They are
+  single-tenant per deployment and stay that way in this phase; M12 isolation therefore covers
+  `platform` + `rag`, and the report says so rather than implying otherwise.
+* **Five `platform` tables become FORCE-RLS** — `organisation`, `organisation_settings`,
+  `audit_event`, `membership`, `platform_config_versions`. These are the ones a tenant-scoped read
+  touches.
+* **Seven `rag` tables are FORCE-RLS from birth**, and their edges/embeddings inherit the version's
+  isolation through an `EXISTS` predicate, so a graph hop cannot leave the partition.
+* **The remaining `platform` tables have no tenant column or no reader today.** They are listed with
+  "deferred" rather than silently excluded, because the next M12 step (feedback, outbox worker) will
+  read some of them.
+* `app_role_privs` is what `pat_app` actually holds after `scripts/provision-app-role.sh`: DML on the
+  application schemas, `SELECT,INSERT` only on `platform.audit_event` (an audit row is appended, never
+  edited), and **no** `CREATE` anywhere.
 
 ## 3. Services, workers and connection pools
 
@@ -123,7 +165,7 @@ one tenant into the next borrower of the connection. The tests therefore assert:
 
 ## 7. Migration implications (for the report, not applied)
 
-* `migrations/pg/proposed/005_rls_hardening.sql` — `FORCE` RLS + `NULLIF(current_setting(...))`
+* `migrations/pg/proposed/004_rls_hardening.sql` — `FORCE` RLS + `NULLIF(current_setting(...))`
   policies + organisation-level policy. Idempotent; does not alter data.
 * `scripts/provision-app-role.sh` — creates `pat_app` and the grants of §4. Refuses to run against a
   non-disposable target unless `--i-know-this-is-not-a-throwaway` is passed, and never changes the

@@ -1,6 +1,6 @@
 // ============================================================================
 // tests/rag-schema.test.js — the invariant tests the audit demands, run against a throwaway
-// PostgreSQL database that applies the PROPOSED schema (migrations/pg/proposed/004_rag_joint_index.sql).
+// PostgreSQL database that applies the PROPOSED schema (migrations/pg/proposed/005_rag_joint_index.sql).
 //
 // Nothing here touches a live system: scripts/ci-rag-schema.sh creates its own cluster, applies
 // schema.sql + the platform schema + the proposal, runs this file, and destroys the cluster.
@@ -311,7 +311,7 @@ test("the proposed migration is idempotent (applied twice, no error, no data los
   const before = (await q(root, "SELECT count(*)::int AS n FROM rag.node"))[0].n;
   const fs = require("node:fs");
   const path = require("node:path");
-  const ddl = fs.readFileSync(path.join(__dirname, "..", "migrations", "pg", "proposed", "004_rag_joint_index.sql"), "utf8");
+  const ddl = fs.readFileSync(path.join(__dirname, "..", "migrations", "pg", "proposed", "005_rag_joint_index.sql"), "utf8");
   // CREATE TABLE IF NOT EXISTS / CREATE INDEX IF NOT EXISTS: re-running is a no-op. The functions
   // are CREATE OR REPLACE, the triggers are dropped and recreated, the policies are not idempotent
   // by design (a changed policy must be a deliberate migration), so only the data path is asserted.

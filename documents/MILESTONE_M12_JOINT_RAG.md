@@ -96,7 +96,7 @@ treats a spec as a typed tag and gains a `tag_definitions` vocabulary (§3.3). A
 
 ~~SQLite, in `pat.db`~~ — **rejected by the audit (D1)**: shared cross-tenant state belongs in the
 platform PostgreSQL, tenant-scoped and RLS-enforced. See `documents/MILESTONE_M12_AUDIT.md` §3 and
-`migrations/pg/proposed/004_rag_joint_index.sql`. The schema below is kept only as the node/edge
+`migrations/pg/proposed/005_rag_joint_index.sql`. The schema below is kept only as the node/edge
 vocabulary, which the audit preserves.
 
 ### 3.1 Nodes

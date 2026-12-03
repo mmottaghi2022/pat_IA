@@ -73,7 +73,7 @@ plausible change · **S3** = weakens measurement or maintenance.
 
 ## 3. Corrected database schema (proposed, not applied)
 
-Full DDL: `migrations/pg/proposed/004_rag_joint_index.sql`. Nothing applies it; `scripts/ci-rag-schema.sh`
+Full DDL: `migrations/pg/proposed/005_rag_joint_index.sql`. Nothing applies it; `scripts/ci-rag-schema.sh`
 applies it to a throwaway cluster only. Summary of the corrections:
 
 ### 3.1 Version-scoped rows
@@ -325,7 +325,7 @@ currently missing).
 * **Rebuild, don't migrate.** The index is derived: a move (SQLite → PG, or model A → model B) is a
   **rebuild**, not a data migration. The rebuild is proven reproducible by T1 and by
   `build_inputs_digest`.
-* **Proposal placement.** `migrations/pg/proposed/004_rag_joint_index.sql` is applied by no script
+* **Proposal placement.** `migrations/pg/proposed/005_rag_joint_index.sql` is applied by no script
   (`scripts/*.sh` name their files explicitly; verified). Activation requires a human decision (§12)
   and a new migration number.
 * **Additive only.** Every proposed object is new (`rag` schema). No existing table is altered, so

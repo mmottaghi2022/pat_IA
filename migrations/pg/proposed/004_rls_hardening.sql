@@ -32,6 +32,14 @@ CREATE OR REPLACE FUNCTION platform.current_organisation() RETURNS uuid AS $$
     SELECT NULLIF(current_setting('patia.organisation_id', true), '')::uuid;
 $$ LANGUAGE sql STABLE;
 
+-- --- columns the audit writer needs (additive) -----------------------------
+-- The writer (patia-audit::record) stores how authority was established and whether a signature was
+-- verified. `signature_status`: 0 = NOT_VERIFIED, 1 = VERIFIED, 2 = FAILED. Defaulting to 0 is the
+-- honest default today: `core.approvals.signature` is a stub and nothing verifies it.
+ALTER TABLE platform.audit_event ADD COLUMN IF NOT EXISTS authority        TEXT;
+ALTER TABLE platform.audit_event ADD COLUMN IF NOT EXISTS signature_status SMALLINT NOT NULL DEFAULT 0
+    CHECK (signature_status IN (0, 1, 2));
+
 -- --- tenant-scoped tables ---------------------------------------------------
 ALTER TABLE platform.organisation        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.organisation        FORCE  ROW LEVEL SECURITY;

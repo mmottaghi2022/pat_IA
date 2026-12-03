@@ -200,6 +200,97 @@ test("a write for another tenant is refused by the policy's WITH CHECK", { skip 
   );
 });
 
+// --- §6.1 additional role and RLS requirements -------------------------------
+test("the application role owns no protected table", { skip }, async () => {
+  // Ownership bypasses RLS unless FORCE is set, and FORCE does not help against a superuser. A role
+  // that owns the tables is one migration away from an accidental bypass.
+  const { rows } = await withScope(TENANT_A, (c) =>
+    c.query(
+      `SELECT count(*)::int AS n FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.relkind = 'r' AND n.nspname IN ('platform','ledger','core','rag')
+         AND pg_get_userbyid(c.relowner) = current_user`
+    )
+  );
+  assert.equal(rows[0].n, 0, "pat_app must not own any protected table");
+});
+
+test("the application role cannot create roles, alter policies, or disable RLS", { skip }, async () => {
+  const attempts = [
+    ["CREATE ROLE is refused", "CREATE ROLE escalation_attempt"],
+    ["ALTER TABLE … DISABLE ROW LEVEL SECURITY is refused", "ALTER TABLE platform.audit_event DISABLE ROW LEVEL SECURITY"],
+    ["ALTER TABLE … NO FORCE ROW LEVEL SECURITY is refused", "ALTER TABLE platform.audit_event NO FORCE ROW LEVEL SECURITY"],
+    ["CREATE POLICY is refused", "CREATE POLICY escalation ON platform.audit_event USING (true)"],
+    ["CREATE TABLE in a protected schema is refused", "CREATE TABLE platform.backdoor (id int)"],
+    ["TRUNCATE is refused", "TRUNCATE platform.audit_event"],
+  ];
+  for (const [label, sql] of attempts) {
+    await assert.rejects(() => withScope(TENANT_A, (c) => c.query(sql)), /permission denied|must be owner|not permitted|cannot/i, label);
+  }
+});
+
+test("row-level security is effective for a non-superuser table owner because it is FORCED", { skip }, async () => {
+  // FORCE is what makes the owner subject to its own policies. Without it, ownership is a bypass, and
+  // ownership is one `CREATE TABLE` away from any migration that forgets to set it.
+  const { rows } = await withScope(TENANT_A, (c) =>
+    c.query(
+      `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'audit_event' AND relnamespace = 'platform'::regnamespace`
+    )
+  );
+  assert.equal(rows[0].relrowsecurity, true);
+  assert.equal(rows[0].relforcerowsecurity, true, "ENABLE without FORCE leaves the owner exempt");
+});
+
+test("concurrent requests with different tenant scopes remain isolated", { skip }, async () => {
+  // The pooling tests are sequential; concurrency is where a session-scoped (`SET`, not `SET LOCAL`)
+  // implementation fails: two requests interleave on different connections and must still each see
+  // only their own tenant. Run both many times to give an interleaving a chance to happen.
+  const rounds = 25;
+  const tenantA = { tenant: TENANT_A, org: ORG_A1 };
+  const tenantB = { tenant: TENANT_B, org: null };
+  const truthA = (await admin.query("SELECT count(*)::int AS n FROM platform.audit_event WHERE tenant_id = $1", [TENANT_A])).rows[0].n;
+  const truthB = (await admin.query("SELECT count(*)::int AS n FROM platform.audit_event WHERE tenant_id = $1", [TENANT_B])).rows[0].n;
+
+  await Promise.all(
+    Array.from({ length: rounds }, async (_, i) => {
+      const [a, b] = await Promise.all([
+        withScope(tenantA.tenant, (c) => c.query("SELECT count(*)::int AS n FROM platform.audit_event")),
+        withScope(tenantB.tenant, (c) => c.query("SELECT count(*)::int AS n FROM platform.audit_event"), { organisationId: tenantB.org }),
+      ]);
+      assert.equal(a.rows[0].n, truthA, `round ${i}: tenant A saw ${a.rows[0].n}`);
+      assert.equal(b.rows[0].n, truthB, `round ${i}: tenant B saw ${b.rows[0].n}`);
+    })
+  );
+});
+
+test("a failed transaction leaves no residual scope on the connection", { skip }, async () => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('patia.tenant_id', $1, true)", [TENANT_A]);
+    await assert.rejects(() => client.query("SELECT 1/0"), /division by zero/);
+    await client.query("ROLLBACK");
+    const { rows } = await client.query("SELECT NULLIF(current_setting('patia.tenant_id', true), '') AS t");
+    assert.equal(rows[0].t, null, "a failed transaction must not leave the scope behind");
+    const after = await client.query("SELECT count(*)::int AS n FROM platform.audit_event");
+    assert.equal(after.rows[0].n, 0, "and the next statement on that connection is unscoped");
+  } finally {
+    client.release();
+  }
+});
+
+test("no HTTP route takes a tenant or organisation from the request body", { skip: false }, () => {
+  // The identity rule is enforced in Rust (policy reads only the ExecutionContext), but the JS
+  // surface is where a client-supplied tenant would first appear. This is a structural guard: it
+  // fails the moment someone adds `req.body.tenant_id` to a query.
+  const fs = require("node:fs");
+  const server = fs.readFileSync(require("node:path").join(__dirname, "..", "server.js"), "utf8");
+  const offenders = [...server.matchAll(/req\.body\??\.(tenant_id|tenantId|organisation_id|organisationId)/g)].map((m) => m[0]);
+  assert.deepEqual(offenders, [], `request-supplied scope must never reach a query: ${offenders.join(", ")}`);
+  // And the session/policy path: the actor comes from the token, never from the body.
+  assert.match(server, /req\.actor/, "routes use req.actor (resolved from the session)");
+});
+
 test("the organisation boundary sits underneath the tenant boundary", { skip }, async () => {
   // A tenant-wide scope sees both organisations; an organisation-scoped read sees one. The policy
   // function is what a service calls before it builds the scope.
