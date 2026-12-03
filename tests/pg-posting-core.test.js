@@ -166,6 +166,47 @@ test("K6: an over-issue is refused and moves nothing", { skip }, async () => {
   assert.equal(await onHand(f.itemId), 2, "a refused issue must not partially consume");
 });
 
+test("a four-decimal unit cost posts a money amount, not a fraction of a cent", { skip }, async () => {
+  // Before this test the cost was `unitCost * op.quantity` in JavaScript: 10 × 12.3456 is
+  // 123.456, and the ledger accepted it — a sub-cent debit. Money is minor units, and the
+  // costing arithmetic is now exact on both sides of the conformance gate (ledger/amount.js).
+  const f = await fixture({ costing: "fifo_lot" });
+  const result = await receipt(f, { quantity: 10, unitCost: "12.3456", ref: `R-${Date.now()}` });
+  const r = await q(
+    `SELECT e.debit_amount::text AS debit
+       FROM core.stock_movements sm
+       JOIN ledger.entries e ON e.event_id = sm.ledger_event_id AND e.debit_amount > 0
+      WHERE sm.movement_id = $1`,
+    [result.movementId]
+  );
+  assert.equal(r.rows[0].debit, "123.46", "123.456 is not a money amount; the rule rounds once");
+});
+
+test("a transfer to the same warehouse is refused", { skip }, async () => {
+  // The conformance gate found that the Rust core refused this and the JS core accepted it.
+  // A transfer that starts and ends in one place posts Dr 1200 / Cr 1200: a balanced pair of
+  // entries that claims an inventory event happened when nothing moved.
+  const f = await fixture({ costing: "fifo_lot" });
+  await receipt(f, { quantity: 2, unitCost: 50, ref: `R-${Date.now()}` });
+  await assert.rejects(
+    () =>
+      posting.apply({
+        operation_type: "stock_movement",
+        movement_type: "transfer",
+        context: "internal",
+        item_id: f.itemId,
+        from_warehouse_id: f.warehouseId,
+        warehouse_id: f.warehouseId,
+        quantity: 1,
+        source_ref: `T-${Date.now()}`,
+        created_by: "contract",
+        tags: {},
+      }),
+    /both ends/
+  );
+  assert.equal(await onHand(f.itemId), 2, "a refused transfer must move nothing");
+});
+
 // --- invoices and payments -------------------------------------------------
 test("a vendor invoice posts GRNI against the payable", { skip }, async () => {
   const f = await fixture();

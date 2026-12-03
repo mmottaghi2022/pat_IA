@@ -11,7 +11,7 @@ pub type Result<T> = std::result::Result<T, String>;
 
 /// Error text that keeps the CAUSE. `Display` on postgres::Error is often just
 /// "error serializing parameter N", which says nothing about which value or why.
-fn pg_err(e: postgres::Error) -> String {
+pub fn pg_err(e: postgres::Error) -> String {
     use std::error::Error;
     let mut out = e.to_string();
     let mut src = e.source();
@@ -57,6 +57,9 @@ pub struct EventDraft {
     pub description: Option<String>,
     pub created_by: String,
     pub entries: Vec<Entry>,
+    /// `Some("draft")` for a movement awaiting HIL approval. Defaults to posted, which is what
+    /// the JS core does when `status` is not `pending_hil`.
+    pub status: Option<String>,
 }
 
 /// The balance rule, enforced here as well as in the database: per currency, debits equal
@@ -91,8 +94,14 @@ pub fn post_event(tx: &mut Transaction<'_>, draft: &EventDraft) -> Result<String
     let row = tx
         .query_one(
             "INSERT INTO ledger.events (event_type, source_ref, description, status, created_by)
-             VALUES ($1,$2,$3,'posted',$4) RETURNING event_id::text",
-            &[&draft.event_type, &draft.source_ref, &draft.description, &draft.created_by],
+             VALUES ($1,$2,$3,CAST($4 AS text)::ledger.event_status,$5) RETURNING event_id::text",
+            &[
+                &draft.event_type,
+                &draft.source_ref,
+                &draft.description,
+                &draft.status.clone().unwrap_or_else(|| "posted".to_string()),
+                &draft.created_by,
+            ],
         )
         .map_err(pg_err)?;
     let event_id: String = row.get(0);
@@ -134,6 +143,7 @@ pub fn apply(client: &mut Client, op: &Operation) -> Result<Value> {
         "invoice" => invoice(client, op),
         "payment" => payment(client, op),
         "reversal" => reversal(client, op),
+        "stock_movement" => crate::stock::apply(client, op),
         other => Err(format!("operation_type {other} is not implemented in the Rust core yet")),
     }
 }
@@ -154,6 +164,7 @@ fn journal_entry(client: &mut Client, op: &Operation) -> Result<Value> {
         description: op.reason.clone(),
         created_by: op.created_by.clone().unwrap_or_else(|| "rust".into()),
         entries,
+        status: None,
     };
     let mut tx = client.transaction().map_err(pg_err)?;
     let event_id = post_event(&mut tx, &draft)?;
@@ -213,6 +224,7 @@ fn invoice(client: &mut Client, op: &Operation) -> Result<Value> {
         description: op.reason.clone(),
         created_by,
         entries,
+        status: None,
     };
     let event_id = post_event(&mut tx, &draft)?;
     tx.commit().map_err(pg_err)?;
@@ -252,6 +264,7 @@ fn payment(client: &mut Client, op: &Operation) -> Result<Value> {
         description: op.reason.clone(),
         created_by,
         entries,
+        status: None,
     };
     let event_id = post_event(&mut tx, &draft)?;
     tx.commit().map_err(pg_err)?;
@@ -320,6 +333,7 @@ fn reversal(client: &mut Client, op: &Operation) -> Result<Value> {
         description: op.reason.clone(),
         created_by: op.created_by.clone().unwrap_or_else(|| "rust".into()),
         entries,
+        status: None,
     };
     let reversal_event = post_event(&mut tx, &draft)?;
     tx.commit().map_err(pg_err)?;

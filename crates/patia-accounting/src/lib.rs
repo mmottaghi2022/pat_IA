@@ -14,3 +14,4 @@
 pub mod money;
 pub mod model;
 pub mod posting;
+pub mod stock;

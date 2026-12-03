@@ -24,12 +24,23 @@
 // ============================================================================
 
 const { pg } = require("../documents/config");
+const amount = require("./amount");
 
 async function postJournalEntry(client, { eventType, sourceRef, description, createdBy, confidence, entries, status = "posted" }) {
-  const totalDebit = entries.reduce((s, e) => s + (e.debit || 0), 0);
-  const totalCredit = entries.reduce((s, e) => s + (e.credit || 0), 0);
-  if (Math.abs(totalDebit - totalCredit) > 0.005) {
-    throw new Error(`Journal entry does not balance: debit ${totalDebit} vs credit ${totalCredit}`);
+  // Balance is checked in exact minor units. `s + (e.debit || 0)` summed floats and
+  // tolerated a 0.005 difference — a tolerance that was doing nothing for strings (it
+  // concatenated them and compared NaN) and too much for money, where the difference
+  // between two postings is a whole cent.
+  let totalDebit = 0n;
+  let totalCredit = 0n;
+  for (const e of entries) {
+    if (e.debit) totalDebit += amount.toMoneyMinor(e.debit);
+    if (e.credit) totalCredit += amount.toMoneyMinor(e.credit);
+  }
+  if (totalDebit !== totalCredit) {
+    throw new Error(
+      `Journal entry does not balance: debit ${amount.minorToDecimal(totalDebit)} vs credit ${amount.minorToDecimal(totalCredit)}`
+    );
   }
 
   const eventRes = await client.query(
@@ -98,6 +109,12 @@ async function handleStockMovement(client, op) {
   if (whCheck.rowCount !== new Set([op.warehouse_id, op.from_warehouse_id].filter(Boolean)).size) {
     throw new Error(`Unknown or inactive warehouse on this movement (Debug_1 H13)`);
   }
+  if (op.movement_type === "transfer" && op.from_warehouse_id === op.warehouse_id) {
+    // A transfer from a warehouse to itself moves nothing and posts a balanced pair of
+    // entries to the same account: a no-op that looks like an inventory change. The
+    // conformance gate found that the Rust core refused this and this one accepted it.
+    throw new Error("a transfer needs both ends: source and destination are the same warehouse");
+  }
 
   const mappingRes = await client.query(
     `SELECT debit_account_id, credit_account_id FROM core.movement_account_mapping
@@ -115,74 +132,78 @@ async function handleStockMovement(client, op) {
   );
   const movementId = movRes.rows[0].movement_id;
 
-  let totalCost;
+  // Quantity and unit cost are four-place decimals; the cost of a movement is their product
+  // rounded once, half-up, to minor units. No float appears on this path (patia-domain and
+  // ledger/amount.js implement the same rule on either side of the conformance gate).
+  const quantityScaled = amount.toQuantityScaled(op.quantity);
+  const consumed = [];
+  let totalCostMinor = 0n;
   if (op.movement_type === "receipt") {
-    const unitCost = op.batch?.unit_cost ?? 0; // may be an estimate; pricing_status carried in tags
-    totalCost = unitCost * op.quantity;
+    const unitCostScaled = amount.toUnitCostScaled(op.batch?.unit_cost ?? 0); // may be an estimate; pricing_status carried in tags
+    const unitCost = amount.scaledToQuantity(unitCostScaled);
+    totalCostMinor = amount.costMinor(quantityScaled, unitCostScaled);
     const batchRes = await client.query(
       `INSERT INTO core.batches (item_id, receipt_movement_id, unit_cost, quantity_received, quantity_remaining, received_date, expiry_date, warehouse_id)
        VALUES ($1,$2,$3,$4,$4,$5,$6,$7) RETURNING batch_id`,
       [op.item_id, movementId, unitCost, op.quantity, op.batch?.received_date || new Date(), op.batch?.expiry_date || null, op.warehouse_id]
     );
-    await client.query(
-      `INSERT INTO core.movement_batch_consumption (movement_id, batch_id, quantity_consumed, unit_cost_used) VALUES ($1,$2,$3,$4)`,
-      [movementId, batchRes.rows[0].batch_id, op.quantity, unitCost]
-    );
+    consumed.push({ batchId: batchRes.rows[0].batch_id, quantity: amount.scaledToQuantity(quantityScaled), unitCost });
   } else {
     // Check the item's costing_method
     const cmRes = await client.query("SELECT costing_method FROM core.items WHERE item_id = $1", [op.item_id]);
     const costingMethod = cmRes.rows[0]?.costing_method || "fifo_lot";
 
+    // Which batches are taken depends on the costing method; how they are written down does
+    // not. Both branches produce a list, and one loop below writes it — the shape that made
+    // Debug_1 K6 (a branch that forgot to consume) not expressible.
+    const batches = await client.query(
+      `SELECT batch_id, quantity_remaining, unit_cost FROM core.batches
+       WHERE item_id = $1 AND quantity_remaining > 0
+       ORDER BY received_date ASC, batch_id ASC
+       FOR UPDATE`,
+      [op.item_id]
+    );
+
+    // Weighted average is one running cost for the item; FIFO uses each batch's own cost.
+    let averageScaled = null;
     if (costingMethod === "weighted_average") {
-      // Weighted average: single running-average cost, no per-batch tracking
       const avgRes = await client.query(
-        `SELECT COALESCE(SUM(quantity_remaining * unit_cost) / NULLIF(SUM(quantity_remaining), 0), 0) AS avg_cost
+        `SELECT COALESCE(SUM(quantity_remaining * unit_cost) / NULLIF(SUM(quantity_remaining), 0), 0)::text AS avg_cost
          FROM core.batches WHERE item_id = $1 AND quantity_remaining > 0`,
         [op.item_id]
       );
-      const avgCost = Number(avgRes.rows[0]?.avg_cost || 0);
-      totalCost = op.quantity * avgCost;
-      // Consume proportionally from all batches
-      const batches = await client.query(
-        `SELECT batch_id, quantity_remaining FROM core.batches
-         WHERE item_id = $1 AND quantity_remaining > 0 ORDER BY received_date ASC FOR UPDATE`,
-        [op.item_id]
-      );
-      let remaining = op.quantity;
-      for (const b of batches.rows) {
-        if (remaining <= 0) break;
-        const take = Math.min(remaining, Number(b.quantity_remaining));
-        await client.query(
-          `INSERT INTO core.movement_batch_consumption (movement_id, batch_id, quantity_consumed, unit_cost_used) VALUES ($1,$2,$3,$4)`,
-          [movementId, b.batch_id, take, avgCost]
-        );
-        remaining -= take;
-      }
-    } else {
-      // Consume oldest batches first (fifo_lot)
-      let remaining = op.quantity;
-      totalCost = 0;
-      const batches = await client.query(
-        `SELECT batch_id, unit_cost, quantity_remaining FROM core.batches
-         WHERE item_id = $1 AND quantity_remaining > 0 ORDER BY received_date ASC FOR UPDATE`,
-        [op.item_id]
-      );
-      for (const b of batches.rows) {
-        if (remaining <= 0) break;
-        const take = Math.min(remaining, Number(b.quantity_remaining));
-        totalCost += take * Number(b.unit_cost);
-        remaining -= take;
-      // Stock moves in the database trigger, not here (Debug_1 K6): the FIFO branch
-      // and the weighted-average branch must not each own a copy of that arithmetic,
-      // and the weighted one had forgotten it entirely.
-      await client.query(
-        `INSERT INTO core.movement_batch_consumption (movement_id, batch_id, quantity_consumed, unit_cost_used) VALUES ($1,$2,$3,$4)`,
-        [movementId, b.batch_id, take, b.unit_cost]
-      );
+      // PostgreSQL computed this exactly; the old code then did `Number(...)` and multiplied
+      // as a float. Rounding once, here, keeps the stored cost and the computed cost equal.
+      averageScaled = amount.toScaledHalfUp(avgRes.rows[0]?.avg_cost ?? "0", 4);
     }
-    if (remaining > 0.0001) throw new Error(`Insufficient batch quantity for item ${op.item_id}: short by ${remaining}`);
+
+    let remaining = quantityScaled;
+    for (const b of batches.rows) {
+      if (remaining <= 0n) break;
+      const available = amount.toQuantityScaled(b.quantity_remaining);
+      const take = remaining < available ? remaining : available;
+      const unitCostScaled = averageScaled ?? amount.toUnitCostScaled(b.unit_cost);
+      const unitCost = amount.scaledToQuantity(unitCostScaled);
+      totalCostMinor += amount.costMinor(take, unitCostScaled);
+      consumed.push({ batchId: b.batch_id, quantity: amount.scaledToQuantity(take), unitCost });
+      remaining -= take;
+    }
+    if (remaining > 0n) {
+      throw new Error(
+        `Insufficient batch quantity for item ${op.item_id}: short by ${amount.scaledToQuantity(remaining)}`
+      );
     }
   }
+
+  // Stock moves in the database trigger, not here (Debug_1 K6): neither branch may own a
+  // copy of the decrement arithmetic, and the weighted one once forgot it entirely.
+  for (const c of consumed) {
+    await client.query(
+      `INSERT INTO core.movement_batch_consumption (movement_id, batch_id, quantity_consumed, unit_cost_used) VALUES ($1,$2,$3,$4)`,
+      [movementId, c.batchId, c.quantity, c.unitCost]
+    );
+  }
+  const totalCost = amount.minorToDecimal(totalCostMinor);
 
   const eventId = await postJournalEntry(client, {
     eventType: `stock_movement_${op.movement_type}`,

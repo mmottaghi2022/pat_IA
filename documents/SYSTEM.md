@@ -580,9 +580,12 @@ npm run conformance                            # one corpus, two cores, diffed l
 ```
 
 Since the platform migration the crate is a member of the workspace at the repository root;
-`patia-domain` supplies the canonical `Money`, so the posting core and the platform share one
-money type rather than two. See `documents/ARCHITECTURE_RUST_PLATFORM.md` for the phase plan
-and for what is deliberately still absent.
+`patia-domain` supplies the canonical `Money`, `Quantity` and `UnitCost`, so the posting core and
+the platform share one money implementation rather than two. Stock movements (receipt, issue,
+adjustment, transfer, FIFO and weighted-average costing) are ported and covered by the
+conformance corpus, which compares movement quantities, consumption rows and batch remainders —
+not only the trial balance. See `documents/ARCHITECTURE_RUST_PLATFORM.md` for the phase plan and
+for what is deliberately still absent.
 
 The harness runs the corpus through both against separate databases and fails on any
 divergence in acceptance, result shape, trial balance or chain verdict. It exists because the

@@ -23,6 +23,14 @@
 //   Double-entry    — every ledger-bearing type must net to zero per currency
 //   Documentary     — a payment must reference the invoice(s) it settles
 // ============================================================================
+//
+// LOCKED NAMESPACE NOTICE (2026-11-27)
+// Iranian (Farsi / RTL / Jalali) material lives in documents/iran/ and is research only.
+// Do not add IR-* types, Persian labels or Jalali fields to this catalog, and do not
+// localise the existing types. The Farsi version is a separate, later deliverable.
+// Read documents/iran/README.md before touching anything Iranian.
+//
+// ============================================================================
 
 // Chart codes the legs are allowed to reference. Kept here so catalog integrity
 // can be checked without Postgres being up; tests assert it matches seed.sql.

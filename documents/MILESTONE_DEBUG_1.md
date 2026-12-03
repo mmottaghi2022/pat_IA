@@ -707,13 +707,43 @@ is in `documents/ARCHITECTURE_RUST_PLATFORM.md`.
    schema was right and the test now models a real transition (supersede, then activate).
 
 **What this wave does not claim.** No traffic reaches the Rust core (`D-CORE-1d` unstarted: no
-health check, flag or rollback). Stock movements are unported — the conformance harness still
-prints that gap. `PlatformRuntime` is not wired into `server.js`. RLS policies are created but
-untested. The audit chain detects silent edits; it is not a signature.
+health check, flag or rollback). `PlatformRuntime` is not wired into `server.js`. RLS policies
+are created but untested. The audit chain detects silent edits; it is not a signature.
 
 **Verification.** `cargo test` 49 passed; `node scripts/conformance.js` CONFORMANCE PASSED
 (8/8 cases, identical trial balances, both chains verify 5 events); `./scripts/pg-runtime-check.sh`
 7/7 integration tests; `npm test` 490 tests, 465 pass, 0 fail, 22 skipped — unchanged.
+
+### Wave 6b — stock movements ported, and three defects the gate found
+
+Phase 2 of the migration: `patia-accounting::stock` implements receipt, issue, adjustment and
+transfer with per-batch consumption under `FOR UPDATE`, FIFO lots and weighted average. The
+conformance corpus grew from 8 to 20 cases and now compares **stock state**, not just the trial
+balance: movement quantities, consumption rows, batch remainders and unit costs.
+
+Writing that corpus found three defects, **all in the JavaScript core**, none in the port:
+
+| # | Defect | Effect | Resolution |
+|---|---|---|---|
+| N9 | Stock costing ran on binary floats (`Number(b.unit_cost)`, `op.quantity * avgCost`) | A receipt of 10 @ 12.3456 posted **123.456** — a sub-cent debit the ledger accepted, because `debit_amount` is `NUMERIC` and nothing required minor units. Plausible, balanced, wrong. | `ledger/amount.js`: BigInt scaled integers, one rounding rule; the Rust core already had it. `tests/amount.test.js` (8 tests) pins the arithmetic against hand-computed and Python-verified values. |
+| N10 | A `transfer` whose source and destination were the same warehouse was accepted | Dr 1200 / Cr 1200 — a balanced pair claiming an inventory event that moved nothing | Refused in both cores |
+| N11 | The seed had **no `transfer` account mapping** | M11 declares a transfer recipe, and no core could post one: every transfer failed on "no approved mapping" | Fixture added; recorded here because the recipe existed without a mapping for two milestones |
+
+Two more things came out of the same work:
+
+* **The balance check in `postJournalEntry` was inert.** `s + (e.debit || 0)` concatenated
+  strings (so a decimal-string amount made the sum NaN, and `NaN > 0.005` is false) and its
+  0.005 tolerance was a whole half-cent of slack for money. It now sums exact minor units and
+  requires equality.
+* **Rust parameter typing.** The `postgres` crate will not implicitly cast a `String` for a
+  `uuid`, `numeric`, `timestamptz` or enum parameter, and PostgreSQL infers a parameter's type
+  from the column it is compared to — so `WHERE movement_type = $1` tied `$1` to the enum even
+  though another placeholder in the statement was cast. The rule (`$1::text::uuid`,
+  `CAST($1 AS text)::core.movement_type`) is recorded in `stock.rs` so the next port does not
+  rediscover it.
+
+**D-CORE-1c is now complete for the movement family.** What remains before the switch
+(D-CORE-1d) is proposals, documents and inventory masters — and `patia-api` to serve them.
 
 ## 12. Definition of done
 

@@ -51,6 +51,31 @@ const CORPUS = [
   { id: "invoice-receivable", finding: "H11", op: { operation_type: "invoice", direction: "receivable", party_name: "Northwind Co", total_amount: "600.00", source_ref: "C-006", created_by: "corpus" } },
   { id: "payment-outgoing", finding: "settlement", op: { operation_type: "payment", direction: "outgoing", party_name: "Acme Metals", amount: "250.00", cash_account_code: "1000", source_ref: "C-007", created_by: "corpus" } },
   { id: "duplicate-source-ref", finding: "H10", expectRefusal: true, op: { operation_type: "invoice", direction: "payable", party_name: "Acme Metals", total_amount: "1250.00", source_ref: "C-005", created_by: "corpus" } },
+
+  // --- stock movements (phase 2) ---------------------------------------------
+  // These are the cases the harness said were missing. Warehouses and items are looked up
+  // per database, so `ids` names the placeholders to substitute.
+  { id: "receipt-fifo", finding: "K6/baseline", ids: ["north", "steel"], op: { operation_type: "stock_movement", movement_type: "receipt", context: "purchase", item_id: "{steel}", warehouse_id: "{north}", quantity: "10", source_ref: "M-001", created_by: "corpus",
+      batch: { unit_cost: "12.3456" } } },
+  // A four-decimal unit cost is where a float product stops being a money amount:
+  // 10 × 12.3456 is 123.456, and the correct posting is 123.46.
+  { id: "receipt-second-lot", finding: "float-cost", ids: ["north", "steel"], op: { operation_type: "stock_movement", movement_type: "receipt", context: "purchase", item_id: "{steel}", warehouse_id: "{north}", quantity: "5", source_ref: "M-002", created_by: "corpus",
+      batch: { unit_cost: "12.5000" } } },
+  { id: "issue-consumes-two-lots", finding: "K6", ids: ["north", "steel"], op: { operation_type: "stock_movement", movement_type: "issue", context: "production", item_id: "{steel}", warehouse_id: "{north}", quantity: "12", source_ref: "M-003", created_by: "corpus" } },
+  { id: "issue-beyond-stock", finding: "K6/insufficient", expectRefusal: true, ids: ["north", "steel"], op: { operation_type: "stock_movement", movement_type: "issue", context: "production", item_id: "{steel}", warehouse_id: "{north}", quantity: "100", source_ref: "M-004", created_by: "corpus" } },
+  { id: "receipt-unknown-warehouse", finding: "H13", expectRefusal: true, ids: ["steel"], op: { operation_type: "stock_movement", movement_type: "receipt", context: "purchase", item_id: "{steel}", warehouse_id: "00000000-0000-0000-0000-000000000000", quantity: "1", source_ref: "M-005", created_by: "corpus",
+      batch: { unit_cost: "1.00" } } },
+  { id: "issue-without-warehouse", finding: "H13", expectRefusal: true, ids: ["steel"], op: { operation_type: "stock_movement", movement_type: "issue", context: "production", item_id: "{steel}", quantity: "1", source_ref: "M-006", created_by: "corpus" } },
+  { id: "adjustment-shrinkage", finding: "K6/adjustment", ids: ["north", "steel"], op: { operation_type: "stock_movement", movement_type: "adjustment", context: "internal", item_id: "{steel}", warehouse_id: "{north}", quantity: "1", source_ref: "M-007", created_by: "corpus" } },
+  { id: "transfer-between-warehouses", finding: "H13/transfer", ids: ["north", "south", "steel"], op: { operation_type: "stock_movement", movement_type: "transfer", context: "internal", item_id: "{steel}", from_warehouse_id: "{north}", warehouse_id: "{south}", quantity: "1", source_ref: "M-008", created_by: "corpus" } },
+  { id: "transfer-to-itself", finding: "H13/no-op", expectRefusal: true, ids: ["north", "steel"], op: { operation_type: "stock_movement", movement_type: "transfer", context: "internal", item_id: "{steel}", from_warehouse_id: "{north}", warehouse_id: "{north}", quantity: "1", source_ref: "M-009", created_by: "corpus" } },
+  // Weighted average: the branch that once forgot to decrement stock at all (K6).
+  { id: "average-receipt-a", finding: "K6/weighted", ids: ["south", "paint"], op: { operation_type: "stock_movement", movement_type: "receipt", context: "purchase", item_id: "{paint}", warehouse_id: "{south}", quantity: "3", source_ref: "M-010", created_by: "corpus",
+      batch: { unit_cost: "10.0000" } } },
+  { id: "average-receipt-b", finding: "K6/weighted", ids: ["south", "paint"], op: { operation_type: "stock_movement", movement_type: "receipt", context: "purchase", item_id: "{paint}", warehouse_id: "{south}", quantity: "6", source_ref: "M-011", created_by: "corpus",
+      batch: { unit_cost: "10.0100" } } },
+  // (3×10 + 6×10.01)/9 = 10.006666… → 10.0067 at half-up, and 2 × that = 20.01
+  { id: "average-issue", finding: "K6/weighted", ids: ["south", "paint"], op: { operation_type: "stock_movement", movement_type: "issue", context: "production", item_id: "{paint}", warehouse_id: "{south}", quantity: "2", source_ref: "M-012", created_by: "corpus" } },
 ];
 
 // --- harness ----------------------------------------------------------------
@@ -84,6 +109,41 @@ function stopCluster() {
 }
 
 const psql = (db, args) => sh(path.join(PGBIN, "psql"), ["-h", "127.0.0.1", "-p", PORT, "-U", "pat", "-d", db, "-q", "-v", "ON_ERROR_STOP=1", ...args]);
+
+/**
+ * Fixtures the stock cases need: a second warehouse and a weighted-average item. Applied
+ * identically to both databases, so any difference afterwards is the cores' doing.
+ */
+const STOCK_FIXTURES = `
+INSERT INTO core.warehouses (name, location) VALUES ('WH-South', 'Austin, TX') ON CONFLICT DO NOTHING;
+INSERT INTO core.items (sku, description, uom, costing_method, inventory_account_id, cogs_account_id)
+SELECT 'PNT-1001', 'Paint — primer', 'LT', 'weighted_average', a1.account_id, a2.account_id
+FROM ledger.accounts a1, ledger.accounts a2 WHERE a1.code = '1200' AND a2.code = '5000';
+-- A transfer does not change the value of inventory, so both legs name the same account;
+-- the movement is about *where* the stock is. The seed has no transfer mapping, which is
+-- itself a finding: the movement family (M11) declares a transfer recipe, and nothing could
+-- have posted one.
+INSERT INTO core.movement_account_mapping (movement_type, context, debit_account_id, credit_account_id, status, approved_by)
+SELECT 'transfer', 'internal', d.account_id, c.account_id, 'approved', 'conformance-fixture'
+FROM ledger.accounts d, ledger.accounts c WHERE d.code = '1200' AND c.code = '1200';
+`;
+
+/** Look up the generated uuids a case refers to by name. */
+function placeholders(db) {
+  const q = (sql) => sh(path.join(PGBIN, "psql"), ["-h", "127.0.0.1", "-p", PORT, "-U", "pat", "-d", db, "-tAc", sql]).stdout.trim();
+  return {
+    north: q("SELECT warehouse_id FROM core.warehouses WHERE name = 'WH-North'"),
+    south: q("SELECT warehouse_id FROM core.warehouses WHERE name = 'WH-South'"),
+    steel: q("SELECT item_id FROM core.items WHERE sku = 'STL-2201'"),
+    paint: q("SELECT item_id FROM core.items WHERE sku = 'PNT-1001'"),
+  };
+}
+
+/** Substitute {name} placeholders in an operation, deeply. */
+function resolveOp(op, ids) {
+  const text = JSON.stringify(op).replace(/\{(\w+)\}/g, (match, name) => ids[name] ?? match);
+  return JSON.parse(text);
+}
 const dsn = (db) => `postgres://pat@127.0.0.1:${PORT}/${db}`;
 
 async function main() {
@@ -102,8 +162,12 @@ async function main() {
   for (const db of ["conf_js", "conf_rs"]) {
     psql(db, ["-f", path.join(ROOT, "schema.sql")]);
     psql(db, ["-f", path.join(ROOT, "seed.sql")]);
+    fs.writeFileSync(`${os.tmpdir()}/pat-stock-fixtures.sql`, STOCK_FIXTURES);
+    psql(db, ["-f", `${os.tmpdir()}/pat-stock-fixtures.sql`]);
   }
-  say("     ✓ schema + seed applied to both");
+  say("     ✓ schema + seed + stock fixtures applied to both");
+  const idsJs = placeholders("conf_js");
+  const idsRs = placeholders("conf_rs");
 
   say("2/6  JS core: corpus through ledger/posting.js");
   const config = require(path.join(ROOT, "documents", "config"));
@@ -115,7 +179,7 @@ async function main() {
   const jsResults = [];
   for (const c of CORPUS) {
     try {
-      const result = await posting.apply(c.op);
+      const result = await posting.apply(resolveOp(c.op, idsJs));
       jsResults.push({ id: c.id, ok: true, result });
     } catch (err) {
       jsResults.push({ id: c.id, ok: false, error: err.message });
@@ -125,7 +189,10 @@ async function main() {
 
   say("3/6  Rust core: same corpus through pat-ledger");
   const opsFile = path.join(os.tmpdir(), `pat-corpus-${Date.now()}.jsonl`);
-  fs.writeFileSync(opsFile, CORPUS.map((c) => JSON.stringify({ id: c.id, op: c.op })).join("\n") + "\n");
+  fs.writeFileSync(
+    opsFile,
+    CORPUS.map((c) => JSON.stringify({ id: c.id, op: resolveOp(c.op, idsRs) })).join("\n") + "\n"
+  );
   const rsRun = sh(RUST_BIN, ["--dsn", dsn("conf_rs"), "--ops", opsFile]);
   const rsResults = rsRun.stdout
     .split("\n")
@@ -175,6 +242,53 @@ async function main() {
     say(`     ✓ identical across ${jsTrial.length} account/currency rows`);
   }
 
+  say("5b/6  stock: batches, consumption rows and movement cost");
+  const stockQuery = (db) =>
+    sh(path.join(PGBIN, "psql"), [
+      "-h", "127.0.0.1", "-p", PORT, "-U", "pat", "-d", db, "-tA", "-F", "|", "-c",
+      `SELECT i.sku, sm.movement_type, sm.quantity::text,
+              COALESCE(w.name, '-'), COALESCE(fw.name, '-'),
+              COALESCE(SUM(c.quantity_consumed)::text, '-'), COALESCE(SUM(c.quantity_consumed * c.unit_cost_used)::text, '-')
+         FROM core.stock_movements sm
+         JOIN core.items i ON i.item_id = sm.item_id
+         LEFT JOIN core.warehouses w ON w.warehouse_id = sm.to_warehouse
+         LEFT JOIN core.warehouses fw ON fw.warehouse_id = sm.from_warehouse
+         LEFT JOIN core.movement_batch_consumption c ON c.movement_id = sm.movement_id
+        GROUP BY i.sku, sm.movement_type, sm.quantity, w.name, fw.name, sm.movement_id
+        ORDER BY i.sku, sm.movement_type, sm.quantity`,
+    ]).stdout.trim();
+  const stockJs = stockQuery("conf_js");
+  const stockRs = stockQuery("conf_rs");
+  if (stockJs !== stockRs) {
+    mismatches.push("stock movements differ");
+    say("     ✗ stock movements differ");
+    const a = stockJs.split("\n");
+    const b = stockRs.split("\n");
+    for (const line of a) if (!b.includes(line)) say(`       JS only: ${line}`);
+    for (const line of b) if (!a.includes(line)) say(`       Rust only: ${line}`);
+  } else {
+    say(`     ✓ identical across ${stockJs.split("\n").filter(Boolean).length} movement(s)`);
+  }
+
+  const batchQuery = (db) =>
+    sh(path.join(PGBIN, "psql"), [
+      "-h", "127.0.0.1", "-p", PORT, "-U", "pat", "-d", db, "-tA", "-F", "|", "-c",
+      `SELECT i.sku, b.quantity_received::text, b.quantity_remaining::text, b.unit_cost::text, COALESCE(w.name, '-')
+         FROM core.batches b JOIN core.items i USING (item_id)
+         LEFT JOIN core.warehouses w ON w.warehouse_id = b.warehouse_id
+        ORDER BY i.sku, b.received_date, b.unit_cost`,
+    ]).stdout.trim();
+  const batchJs = batchQuery("conf_js");
+  const batchRs = batchQuery("conf_rs");
+  if (batchJs !== batchRs) {
+    mismatches.push("batch quantities differ");
+    say("     ✗ batch quantities differ");
+    for (const line of batchJs.split("\n")) if (!batchRs.split("\n").includes(line)) say(`       JS only: ${line}`);
+    for (const line of batchRs.split("\n")) if (!batchJs.split("\n").includes(line)) say(`       Rust only: ${line}`);
+  } else {
+    say(`     ✓ batch stock identical across ${batchJs.split("\n").filter(Boolean).length} batch(es)`);
+  }
+
   say("6/6  the chain verifies in both");
   const jsChain = (await pool.query("SELECT bool_and(ok) AS ok, count(*) AS n FROM ledger.verify_chain()")).rows[0];
   const rsChain = JSON.parse(sh(RUST_BIN, ["--dsn", dsn("conf_rs"), "--verify-chain"]).stdout);
@@ -191,8 +305,10 @@ async function main() {
     process.exitCode = 1;
   } else {
     say("✅ CONFORMANCE PASSED — the two posting cores produce identical ledgers for this corpus.");
-    say("   §6.5.3 is met for these operations: journal_entry, invoice, payment, reversal.");
-    say("   Still not ported: stock movements (receipt/issue/transfer/adjustment).");
+    say("   §6.5.3 is met for these operations: journal_entry, invoice, payment, reversal,");
+    say("   and stock movements (receipt, issue, adjustment, transfer) with FIFO and");
+    say("   weighted-average costing.");
+    say("   Still not ported: proposals (propose/approve), documents, inventory masters.");
   }
 }
 

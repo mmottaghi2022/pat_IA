@@ -32,10 +32,10 @@ finished in a directory listing.
 | `crates/patia-persistence` | ~120 | connection, transaction helper, `IdempotencyKey` | 3 unit tests |
 | `crates/patia-audit` | ~150 | canonical JSON, hash-chained audit event | 4 unit tests |
 | `crates/patia-runtime` | ~700 | typed config + snapshots, ExecutionContext, permissions, activation | 15 unit + 7 PostgreSQL integration tests |
-| `crates/patia-accounting` | ~1100 | the posting core (was `ledger-rs`), CLI binary `pat-ledger` | 6 unit tests + the conformance gate |
+| `crates/patia-accounting` | ~1500 | the posting core (was `ledger-rs`), CLI binary `pat-ledger`, stock movements | 6 unit tests + the conformance gate |
 
-**49 Rust tests green. The conformance gate still passes** — that is the load-bearing claim of
-this phase.
+**65 Rust tests green, and the conformance gate covers stock movements** — that is the
+load-bearing claim of this phase.
 
 ---
 
@@ -43,7 +43,8 @@ this phase.
 
 ```
 crates/
-  patia-domain          no I/O, no config, no database. Types and arithmetic only.
+  patia-domain          no I/O, no config, no database. Types and arithmetic only
+                        (Money, CurrencyCode, Quantity, UnitCost, TaxRate, RoundingRule, ids).
   patia-persistence     connections, transactions, idempotency. Knows SQL, not business.
   patia-audit           canonical JSON + hash chain. Knows nothing but events.
   patia-runtime         config, context, permissions. The only place rules are swapped.
@@ -69,6 +70,7 @@ cannot accidentally acquire a database connection.
 | Existing module | Target crate | State |
 |---|---|---|
 | `crates/patia-accounting` (was `ledger-rs`) | `patia-accounting` | ✅ ported, gated |
+| `ledger/posting.js` stock movements (K6/H13) | `patia-accounting::stock` | ✅ ported, gated in phase 2 |
 | `ledger/posting.js` | `patia-accounting` | provisional: JS is still the live core |
 | `ledger/proposals.js` (propose → approve) | `patia-accounting` + `patia-workflow` | not started |
 | `kernel/session.js`, `kernel/auth.js` | `patia-security` | not started |
@@ -264,16 +266,28 @@ Each phase ends in a gate; a phase that cannot pass its gate does not merge.
 |---|---|---|---|
 | 0 | `ledger-rs` posting core | conformance: JS vs Rust identical | ✅ |
 | 1 | workspace, domain, persistence, audit, runtime, platform schema | 49 Rust tests + conformance still green | ✅ **this phase** |
-| 2 | stock movements in Rust (receipt/issue/transfer/adjustment, batch consumption, costing) | extended conformance corpus — **not yet written** | next |
+| 2 | stock movements in Rust (receipt/issue/transfer/adjustment, batch consumption, FIFO + weighted average) | extended conformance corpus: 20 cases, 8 movements, 4 batches, identical ledger | ✅ **this phase** |
 | 3 | `patia-api` serving postings behind a flag, health check, rollback | both cores serve; a kill switch returns traffic to JS | |
 | 4 | proposals/workflow in Rust (`propose`/`approve`/`reject`, separation of duties) | H1/H2/H3 re-verified in Rust | |
 | 5 | `patia-security` (sessions, scrypt, HMAC, lockout) | auth parity tests | |
 | 6 | documents + inventory (the 8,000-line `documents/` body) | registry coverage unchanged at 92.9% | |
 | 7 | `server.js` decommissioned | 57 tools served by `patia-api` | |
 
-Phase 2 is the phase where the two cores are most likely to diverge, because stock movements
-involve FIFO consumption, costing methods and warehouse resolution — the exact area where K6 and
-H13 (Debug_1) already produced plausible wrong numbers in JavaScript.
+Phase 2 was predicted to be where the cores diverge, and it was. The gate found three real
+defects — all in the JavaScript core, none in the port — which is the argument for building the
+gate before the service:
+
+* **Stock costing ran on binary floats.** `Number(b.unit_cost)`, `op.quantity * avgCost` and
+  `totalCost += take * Number(b.unit_cost)` converted PostgreSQL `NUMERIC` values to doubles. A
+  receipt of 10 units at 12.3456 posted **123.456** — a sub-cent debit that the ledger accepted,
+  because `debit_amount` is `NUMERIC` and nothing downstream required minor units. Invisible in
+  review: the number is plausible and balances. Fixed by `ledger/amount.js` (BigInt scaled
+  integers, one rounding rule), which the Rust core already had.
+* **A transfer to the same warehouse was accepted.** It posts Dr 1200 / Cr 1200 — balanced, and
+  a claim that inventory moved when nothing did. The Rust core refused it; the JS core now does.
+* **No `transfer` account mapping existed in the seed.** The movement family (M11) declares a
+  transfer recipe and the mappings never included one, so a transfer could not be posted by any
+  core. Found by writing the corpus, which is what a corpus is for.
 
 ---
 
@@ -283,8 +297,8 @@ Being explicit, because "tests pass" is not the same as "this is done":
 
 * **No traffic goes to the Rust core.** `ledger/posting.js` is still the live implementation.
   `D-CORE-1d` (the switch) is unstarted: there is no health check, no flag, no rollback story.
-* **Stock movements are not ported.** The conformance harness prints this gap on success,
-  deliberately, so it cannot be mistaken for completeness.
+* **Proposals, documents and inventory masters are not ported.** The harness prints that gap on
+  success, deliberately, so it cannot be mistaken for completeness.
 * **The runtime is not wired to any module.** `PlatformRuntime` is exercised by its own tests;
   nothing in `server.js` reads a `ConfigSnapshot` yet.
 * **`organisation_settings` is defined but unused.** Per-organisation overrides exist in schema
@@ -301,11 +315,12 @@ Being explicit, because "tests pass" is not the same as "this is done":
 ## 10. How to run it
 
 ```bash
-cargo test                                  # 49 Rust tests, no database needed
+cargo test                                  # 65 Rust tests, no database needed
 cargo build -p patia-accounting             # the pat-ledger binary
-node scripts/conformance.js                 # JS vs Rust posting cores — must say PASSED
+node scripts/conformance.js                 # JS vs Rust cores, incl. stock — must say PASSED
 ./scripts/pg-runtime-check.sh               # platform schema + runtime integration, throwaway PG
-npm test                                    # the 490-test JavaScript suite, unchanged
+npm test                                    # the JavaScript suite (498 tests)
 ```
 
-The last line is the point of the phase: the JavaScript system still runs exactly as before.
+The last line is the point of the phase: the JavaScript system still runs exactly as before —
+with one exception it needed anyway, because the gate proved its stock costing was wrong.

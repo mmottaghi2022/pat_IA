@@ -50,6 +50,23 @@ pub fn round(numerator: i128, denominator: i128, rule: RoundingRule) -> i128 {
     }
 }
 
+impl RoundingRule {
+    /// Parse the name used in configuration and in an operation payload.
+    ///
+    /// An unknown name is refused: defaulting to half-up would mean a caller's typo silently
+    /// chooses the rounding rule for the books.
+    pub fn from(name: &str) -> Result<Self, String> {
+        match name.trim().to_ascii_lowercase().replace(['-', ' '], "_").as_str() {
+            "half_up" | "halfup" => Ok(RoundingRule::HalfUp),
+            "half_even" | "halfeven" | "bankers" => Ok(RoundingRule::HalfEven),
+            "down" | "truncate" => Ok(RoundingRule::Down),
+            other => Err(format!(
+                "{other:?} is not a rounding rule (known: half_up, half_even, down)"
+            )),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

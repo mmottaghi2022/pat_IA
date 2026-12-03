@@ -16,9 +16,44 @@ pub struct Line {
     pub tags: Option<serde_json::Value>,
 }
 
+/// A batch created by a receipt. Unit cost is four decimal places, as the column is.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct BatchInput {
+    #[serde(default)]
+    pub unit_cost: Option<String>,
+    #[serde(default)]
+    pub received_date: Option<String>,
+    #[serde(default)]
+    pub expiry_date: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Operation {
     pub operation_type: String,
+    // --- stock movement ---
+    #[serde(default)]
+    pub movement_type: Option<String>,
+    #[serde(default)]
+    pub item_id: Option<String>,
+    /// Where the movement happened (destination for a receipt/transfer).
+    #[serde(default)]
+    pub warehouse_id: Option<String>,
+    /// The source of a transfer; absent for every other movement type.
+    #[serde(default)]
+    pub from_warehouse_id: Option<String>,
+    /// Decimal string, four places. A JSON number would arrive through a float.
+    #[serde(default)]
+    pub quantity: Option<String>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub rounding: Option<String>,
+    #[serde(default)]
+    pub context: Option<String>,
+    #[serde(default)]
+    pub batch: Option<BatchInput>,
+    #[serde(default)]
+    pub confidence: Option<f64>,
     #[serde(default)]
     pub direction: Option<String>,
     #[serde(default)]

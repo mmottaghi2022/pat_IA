@@ -11,6 +11,7 @@ pub mod currency;
 pub mod ids;
 pub mod money;
 pub mod period;
+pub mod quantity;
 pub mod rounding;
 pub mod tax;
 
@@ -18,5 +19,6 @@ pub use currency::CurrencyCode;
 pub use ids::{DocumentId, EntryId, InvoiceId, OrganisationId, RequestId, TenantId, UserId};
 pub use money::{Money, MoneyError};
 pub use period::AccountingPeriod;
+pub use quantity::{weighted_average, Quantity, QuantityError, UnitCost};
 pub use rounding::{round, RoundingRule};
 pub use tax::TaxRate;
