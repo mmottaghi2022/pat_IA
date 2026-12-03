@@ -88,6 +88,16 @@ test("nobody approves their own proposal (separation of duties)", async () => {
   assert.equal(proposals.get(p.proposal_id).status, "proposed", "the refusal must not consume the proposal");
 });
 
+test("the operator account may release its own proposal, and the exception is recorded", async () => {
+  const p = proposals.propose(invoice(), { actor: { name: "admin", role: "admin" } });
+  await assert.rejects(() => proposals.approve(p.proposal_id, { actor: { name: "admin", role: "admin" } }), (e) =>
+    ["POSTING_FAILED", "ALREADY_POSTED"].includes(e.code)
+  );
+  const after = proposals.get(p.proposal_id);
+  assert.equal(after.self_approved, 1, "the self-approval is flagged");
+  assert.match(after.decision_note || "", /self-approved by the operator account/);
+});
+
 test("a rejected proposal is never posted", () => {
   const p = proposals.propose(invoice(), { actor: { name: "Pip" } });
   const rejected = proposals.reject(p.proposal_id, { actor: { name: "Priya Nair", role: "accounting" }, note: "wrong vendor" });

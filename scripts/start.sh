@@ -108,7 +108,7 @@ if node -e '
   const db = new Database(process.env.PAT_DB || path.join(process.cwd(), "pat.db"));
   process.exit(db.prepare("SELECT 1 FROM persons WHERE lower(name) = ?").get("admin") ? 0 : 1);
 ' 2>/dev/null; then
-  export KERNEL_SCOPE_GRANTS="${KERNEL_SCOPE_GRANTS:-admin:hil,admin:accounting,admin:finance,admin:warehouse,admin:production,admin:procurement,admin:operations}"
+  export KERNEL_SCOPE_GRANTS="${KERNEL_SCOPE_GRANTS:-admin:ceo,admin:hil,admin:accounting,admin:finance,admin:warehouse,admin:production,admin:procurement,admin:operations,admin:vendor}"
   say_ok "operator account 'admin' present — scopes elevated via KERNEL_SCOPE_GRANTS"
 fi
 

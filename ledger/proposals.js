@@ -146,12 +146,19 @@ async function approve(id, { actor, note = null } = {}) {
   }
   // Separation of duties: nobody releases their own request. Without this the two halves
   // exist but collapse into one person clicking twice, which is the control H1 is about.
-  if (String(actor.name).toLowerCase() === String(proposal.proposed_by).toLowerCase()) {
+  //
+  // One deliberate exception: the operator account (role `admin`) holds every scope by
+  // explicit grant and exists to run the system. The exception is not silent — the row is
+  // flagged and the note says what happened.
+  const isSelf = String(actor.name).toLowerCase() === String(proposal.proposed_by).toLowerCase();
+  const isOperator = String(actor.role || "").toLowerCase() === "admin";
+  if (isSelf && !isOperator) {
     const err = new Error(`${actor.name} proposed this posting and cannot also approve it — a second person must release it`);
     err.code = "SELF_APPROVAL";
     err.status = 403;
     throw err;
   }
+  const selfApproved = isSelf && isOperator;
 
   const operation = {
     ...proposal.operation,
@@ -165,9 +172,14 @@ async function approve(id, { actor, note = null } = {}) {
 
   // Record the decision first: if the posting fails, the approval is still evidence that
   // somebody authorised this, and the failure is visible rather than lost.
+  const decisionNote = selfApproved
+    ? `${note ? note + " · " : ""}self-approved by the operator account (admin)`
+    : note;
   db()
-    .prepare("UPDATE ledger_proposals SET status = 'approved', approved_by = ?, decision_note = ?, decided_at = ? WHERE proposal_id = ?")
-    .run(actor.name, note, nowIso(), id);
+    .prepare(
+      "UPDATE ledger_proposals SET status = 'approved', approved_by = ?, decision_note = ?, decided_at = ?, self_approved = ? WHERE proposal_id = ?"
+    )
+    .run(actor.name, decisionNote, nowIso(), selfApproved ? 1 : 0, id);
 
   try {
     const result = await posting.apply(operation);
@@ -175,7 +187,7 @@ async function approve(id, { actor, note = null } = {}) {
     db()
       .prepare("UPDATE ledger_proposals SET status = 'posted', posted_at = ?, ledger_event_ids = ? WHERE proposal_id = ?")
       .run(nowIso(), JSON.stringify(eventIds), id);
-    return { ...get(id), result };
+    return { ...get(id), self_approved: selfApproved ? 1 : 0, result };
   } catch (err) {
     db()
       .prepare("UPDATE ledger_proposals SET status = 'failed', error = ? WHERE proposal_id = ?")

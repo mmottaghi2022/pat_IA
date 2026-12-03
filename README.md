@@ -811,9 +811,16 @@ KERNEL_SCOPE_GRANTS="admin:hil,admin:accounting,admin:finance,admin:warehouse,ad
 `role = admin` carries **no implicit scope**; everything it can do comes from
 `KERNEL_SCOPE_GRANTS`, which the kernel prints at boot
 (`[kernel] authority mode=enforce grants=…`) so the elevation is visible in the log and
-removable by dropping the variable. `start.sh` sets that grant automatically *if* a
-person named `admin` exists. Segregation is unaffected: accounting still cannot use
-HIL tools, and HIL still cannot post an invoice.
+removable by dropping the variable. `start.sh` grants it every scope the registry
+declares (`ceo, hil, accounting, finance, warehouse, production, procurement,
+operations, vendor`), which makes the operator account able to reach all 56 tools —
+reads and writes — while the *mechanism* stays an explicit grant rather than a wildcard.
+
+It may also approve a posting it proposed itself; that is recorded
+(`self_approved = 1`, note "self-approved by the operator account") instead of being
+silent. Every other person is refused (`SELF_APPROVAL`). Segregation between departments
+is unaffected: accounting still cannot use HIL tools, and HIL still cannot post an
+invoice.
 
 ### Local document conversion
 

@@ -264,8 +264,12 @@ flowchart LR
 - `KERNEL_SCOPE_GRANTS="ceo:hil,finance:accounting"` is the only elevation path — explicit
   and auditable. There is no implicit admin role and `system` is not a wildcard.
 - An **operator account** therefore follows the same rule: `role = admin` carries no
-  implicit scope, and the account's powers are exactly what `KERNEL_SCOPE_GRANTS`
-  lists for that role (logged at boot, removable by dropping the variable).
+  implicit scope, and the account's powers are exactly what `KERNEL_SCOPE_GRANTS` lists
+  for that role (logged at boot, removable by dropping the variable). `start.sh` grants
+  it every scope the registry declares, so it reaches all 56 tools.
+- The operator account is the one deliberate exception to "nobody approves their own
+  proposal": it may, and the approval row records `self_approved = 1` with a note, so the
+  exception is visible rather than implicit.
 
 ### 3.5 Intent filtering
 
