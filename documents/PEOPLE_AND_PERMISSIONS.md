@@ -93,7 +93,7 @@ takes effect at the next login is authority that stays in force after it should 
 
 ---
 
-## 4. Two defects this work found in its own code
+## 4. Three defects this work found in its own code
 
 Both are worth recording, because both are the kind that pass a casual look:
 
@@ -106,6 +106,12 @@ Both are worth recording, because both are the kind that pass a casual look:
    `is_active`, so a caller naming a deactivated person resolved as them. Deactivation revoked the
    sessions, which hid it — until a token outlived the revoke. `resolve` now returns
    `identified: false, source: "deactivated-person"`.
+3. **A wrong dependency list unmounted a panel.** Adding `showInactive` to the People screen's
+   `useEffect` matched the *first* `useEffect(load, [])` in the file — the Jurisdiction panel's — so
+   that panel referenced a state variable from another component and threw on mount, which
+   unmounted the whole React tree. The browser check found it (the panel simply never appeared).
+   The check now visits **every** panel in turn and asserts the shell survives, because a check that
+   visits two screens misses a third one that throws.
 
 ---
 

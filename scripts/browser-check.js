@@ -247,7 +247,18 @@ async function main() {
     check("the declaration is written to the log", has(peopleText, "person.declared"), peopleText.slice(-500));
     await page.screenshot(path.join(SHOTS, "people.png"));
 
-    // Clean up: deactivate the person we just declared, through the UI.
+    // Clean up: deactivate the person we just declared, through the UI. Deactivated people are
+    // hidden by default, so reveal them first — otherwise the row would vanish and the check
+    // would be asserting on the filter rather than on the deactivation.
+    await page.evaluate(`
+      (() => {
+        const toggle = [...document.querySelectorAll("label")].find((l) => l.textContent.includes("show deactivated"));
+        const box = toggle && toggle.querySelector("input[type=checkbox]");
+        if (box && !box.checked) box.click();
+        return Boolean(box);
+      })()
+    `);
+    await sleep(400);
     const deactivated = await page.evaluate(`
       (() => {
         const rows = [...document.querySelectorAll("tr")];
@@ -261,6 +272,21 @@ async function main() {
     `);
     check("a declared person can be deactivated from the row", deactivated);
     await waitFor(async () => has(await text(page), "reactivate"), { what: "the row to show the person deactivated", timeoutMs: 20000 });
+
+    // --- 4c. every panel still mounts after the others were visited ------
+    // A React error anywhere unmounts the whole tree, so a check that only visits two screens
+    // misses a third one that throws. Visiting each in turn is how a wrong dependency list
+    // (found once here: a panel referencing a state variable from another component) is caught.
+    for (const [label, marker] of [
+      ["Ledger", "Ledger"],
+      ["Documents", "Documents"],
+      ["Jurisdiction", "The basis this organisation works on"],
+      ["People & Permissions", "Who exists, which role they hold"],
+    ]) {
+      await clickText(page, label);
+      await waitFor(async () => has(await text(page), marker), { what: `the ${label} panel to mount`, timeoutMs: 15000 });
+      check(`the ${label} panel mounts without unmounting the shell`, has(await text(page), "ERP core"));
+    }
 
     // --- 5. a second panel still renders (the shell did not break) --------
     await clickText(page, "Ledger");

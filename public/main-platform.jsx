@@ -2645,9 +2645,13 @@ function PeopleModule({ me }) {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ name: "", role: "accounting", email: "", pin: "", scopes: [] });
   const [editing, setEditing] = useState(null); // { person, scopes: [], reason: "" }
+  // Deactivated people are kept (a person is never deleted — their declarations and audit trail
+  // stay), but they are hidden by default: a list that mixes the roster with history is a list
+  // nobody reads.
+  const [showInactive, setShowInactive] = useState(false);
 
   const load = () => {
-    apiGet("/people", null)
+    apiGet(`/people?include_inactive=${showInactive ? 1 : 0}`, null)
       .then((data) => {
         if (!data) {
           setError("the people list needs the admin permission");
@@ -2660,7 +2664,7 @@ function PeopleModule({ me }) {
       .then((data) => setAudit(data?.entries || []))
       .catch(() => {});
   };
-  useEffect(load, []);
+  useEffect(load, [showInactive]);
 
   const call = async (method, path, body) => {
     setBusy(true);
@@ -2716,7 +2720,13 @@ function PeopleModule({ me }) {
 
       <div className="grid grid-cols-3 gap-8">
         <div className="col-span-2">
-          <div className="mb-2" style={sectionLabel}>People</div>
+          <div className="mb-2 flex items-baseline justify-between">
+            <span style={sectionLabel}>People</span>
+            <label className="text-xs flex items-center gap-1" style={{ color: "#5C6660" }}>
+              <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
+              show deactivated
+            </label>
+          </div>
           <table className="w-full text-xs">
             <thead>
               <tr style={{ borderBottom: "1px solid #C9C6B8" }}>
