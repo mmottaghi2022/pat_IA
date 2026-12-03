@@ -951,9 +951,9 @@ Stated so that readers do not have to discover them:
 
 ## 19. License and contribution
 
-- **License: none declared.** There is no `LICENSE` file in the repository, so default
-  copyright applies and reuse rights are unspecified. This should be resolved before any
-  external distribution, evaluation agreement or publication that implies grant of use.
+- **License: MIT.** `LICENSE` is in the repository and `package.json` declares `MIT` to
+  match it. (Until commit `0eb511e` there was no licence file and `package.json` said
+  ISC — a contradiction that Debug_1 N5 recorded and that is now closed.)
 - **Contributing: no process defined.** There is no `CONTRIBUTING.md`, code of conduct or
   issue template. In practice, changes are expected to preserve the invariants in §2 and
   to keep the test suite green:
