@@ -170,3 +170,16 @@ test("the rate store is readable over HTTP and has no write endpoint", () => {
   assert.match(source, /app\.get\("\/api\/fx\/rates"/);
   assert.ok(!/app\.(post|put|patch|delete)\("\/api\/fx\/rates"/.test(source), "rates are seeded by an operator, not typed into an API");
 });
+
+test("a rate date is served as a calendar date, not an instant", () => {
+  // Found against a live database: `rate_date` came back as 2026-12-30T20:30:00.000Z for a
+  // 2026-12-31 rate, because a JS Date is serialised through the local timezone. In a table used
+  // as audit evidence a shifted date is a wrong fact, so both readers cast it to text.
+  const server = read("server.js");
+  assert.match(server, /rate_date::text AS rate_date/);
+  const fx = read("ledger/fx.js");
+  assert.match(fx, /rate_date::text AS rate_date/);
+  // And no reader may select the bare column into JSON.
+  assert.ok(!/SELECT[^`]*\brate_date\b(?!::text)/.test(server.split("app.get(\"/api/fx/rates\"")[1].split("});")[0]),
+    "the FX endpoint selected rate_date without a text cast");
+});

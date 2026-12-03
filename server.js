@@ -1100,7 +1100,11 @@ app.get("/api/fx/rates", async (req, res) => {
   const cap = Math.max(1, Math.min(500, Number(limit) || 100));
   try {
     const { rows } = await pool.query(
-      `SELECT rate_id, base, quote, rate::text AS rate, rate_date, rate_type, source, rate_basis, published_at, fetched_at, created_by
+      // rate_date is a calendar date, not an instant: read as text. A JS Date here is serialised
+      // through the local timezone and can report the previous day as the date a rate applies —
+      // in a table used as audit evidence, that is a wrong fact, not a formatting detail.
+      `SELECT rate_id, base, quote, rate::text AS rate, rate_date::text AS rate_date,
+              rate_type, source, rate_basis, published_at, fetched_at::text AS fetched_at, created_by
          FROM ledger.fx_rates
         ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
         ORDER BY rate_date DESC, fetched_at DESC
@@ -1109,7 +1113,20 @@ app.get("/api/fx/rates", async (req, res) => {
     );
     res.json({ success: true, count: rows.length, rates: rows });
   } catch (err) {
-    res.status(503).json({ error: `the rate store could not be read: ${err.message}`, code: "FX_STORE_UNAVAILABLE" });
+    // node-postgres reports a refused connection as an AggregateError whose `message` is EMPTY —
+    // the Debug_1 lesson. An endpoint that answers "the rate store could not be read: " tells an
+    // operator nothing, so the cause is assembled explicitly.
+    const cause =
+      err.message ||
+      (Array.isArray(err.errors) && err.errors[0]?.message) ||
+      err.code ||
+      err.errors?.[0]?.code ||
+      "connection refused";
+    res.status(503).json({
+      error: `the rate store could not be read (${err.code || "unreachable"}): ${cause}`,
+      code: "FX_STORE_UNAVAILABLE",
+      hint: "ledger.fx_rates lives in PostgreSQL; nothing about the rate store is cached in SQLite",
+    });
   }
 });
 

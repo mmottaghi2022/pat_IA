@@ -147,7 +147,8 @@ async function lookupRate({ client, base, quote, rateType = "spot", date, maxAge
   if (!client) throw new FxError("a database client is required", { code: "FX_NO_CLIENT" });
   validateRate({ base, quote, rateType, source: "manual", rateDate: date });
   const { rows } = await client.query(
-    `SELECT rate::text AS rate, rate_date, rate_type, source, rate_basis, fetched_at
+    // rate_date::text, not a Date: a rate date is a calendar date and must survive the timezone.
+    `SELECT rate::text AS rate, rate_date::text AS rate_date, rate_type, source, rate_basis, fetched_at
        FROM ledger.fx_rates
       WHERE base = $1 AND quote = $2 AND rate_type = $3 AND rate_date <= $4::date
       ORDER BY rate_date DESC, fetched_at DESC
