@@ -1,8 +1,10 @@
 # Debug_1 — external code-review remediation register
 
-> **Status: OPEN — wave 1 landed.** All 42 findings were reproduced against the code on
-> 2026-12-01. **Wave 1 (access control) is now implemented and verified against the running
-> server** — see §5.0. Waves 2–5 remain open.
+> **Status: OPEN — waves 1 and 2 landed.** All 42 findings were reproduced against the code
+> on 2026-12-01. **Wave 1 (access control)** is implemented and verified against the running
+> server (§1.1). **Wave 2 (installability + a PostgreSQL harness)** is implemented and
+> verified on an empty database (§1.2). Waves 3–5 remain open, and wave 3 now has an
+> executable backlog (§1.2).
 
 | | |
 |---|---|
@@ -65,6 +67,56 @@ section exists rather than a claim of success:
    actually exercised: it deleted parents before children, and `vendor_supplies`
    referenced `objects`. Fixed with deferred FK checks; the route now also requires
    HIL/CEO and records a `demo_reset` auth event.
+
+### 1.2 Wave 2 result — the install, proven on an empty database
+
+PostgreSQL 18.6 is available on this machine (Postgres.app), so K5 was reproduced for
+real rather than by reading: a throwaway cluster, an empty `core` database, `schema.sql`:
+
+```
+psql:schema.sql:191: ERROR:  relation "core.parties" does not exist
+tables created: 0
+```
+
+Exactly as reported. The fixes, all verified by re-running the same install:
+
+| # | Defect (K5) | Fix | Verified |
+|---|---|---|---|
+| 1 | `core.items` referenced `core.parties` (l.191) before it was created (l.293) | the FK is added after `core.parties` exists | 16 tables created, no error |
+| 2 | `compute_event_hash()` calls `digest()`, `pgcrypto` never installed | `CREATE EXTENSION IF NOT EXISTS pgcrypto` | extension present; a balanced event posts and is hashed |
+| 3 | `seed.sql` missing a comma after the `5150` row | comma added | seed applies |
+| 4 | account `7200` used type `other`, not in the enum | it is `revenue` / credit (a gain is credited; a loss is a debit on the same account) | 48 accounts |
+| 5 | `1130`/`1590`/`1690` are assets with a **credit** normal balance and the trigger rejected them | `ledger.accounts.is_contra`; the trigger now requires the *opposite* side and refuses a contra account that is not opposite | 3 contra accounts, and a mis-flagged one is refused |
+| 6 | `setup.sh` printed "✓ done" regardless: `psql` without `ON_ERROR_STOP`, output piped through `grep -v` under `pipefail` (an empty error list = exit 1 = abort; a full one = exit 0 = success) | `-v ON_ERROR_STOP=1`, errors fatal, no swallowing, plus a post-install assertion on account count | `npm run ci:postgres` green |
+
+Point 6 is worth keeping: the failure mode was inverted — the *clean* run aborted and the
+*broken* run reported success. That is why the gate now asserts what the database
+actually contains instead of trusting an exit code.
+
+**The harness (H15).** `scripts/ci-postgres.sh` creates its own cluster in a temp
+directory on `:55432` (never a developer's database — the machine here has an unrelated
+cluster on `:5433`), applies schema + seed, and then checks the invariants the DDL
+claims: pgcrypto present, a balanced event posts and is hashed, an unbalanced event is
+refused, posted entries are immutable, a mis-flagged contra account is refused.
+
+`tests/pg-posting-contract.test.js` is the wave-3 backlog as executable assertions —
+**7 failing, 2 passing** on a fresh install:
+
+| Contract | Failed? | Finding |
+|---|---|---|
+| a cross-currency event must not be accepted | **fails** | H7 |
+| the event hash must be computed over the entry content | **fails** | H8 |
+| a chain verifier must exist in the database | **fails** | H8 |
+| no line may be inserted into a posted event | **fails** | H9 |
+| the same source reference must not post twice | **fails** | H10 |
+| recording consumption must decrement the batch | **fails** | K6 |
+| batches must carry the warehouse they are in | **fails** | H13 |
+| over-issue is refused by the database | passes (CHECK exists) | K6 |
+| ledger amounts are exact numeric, scale 2 | passes (guard) | H14 |
+
+The first draft of that file "passed" 7 of 11 tests because it executed the correct SQL
+itself — a test that proves the test. It was rewritten to assert only what must hold
+whatever code writes the rows: a constraint, a trigger or a verifier.
 
 ## 2. What could and could not be tested
 
@@ -286,7 +338,7 @@ Required before any posting code is called "traceable":
 |---|---|---|---|
 | **0** | Verify | all 42 | **done** — this document |
 | **1** | Access control | K1–K4, N7, N8, M8, M9, M13 | **✅ done (2026-12-02)** — loopback bind; session gate before every route; `public/` only; identity from the session; injection closed; no credentials printed; 23 tests in `tests/security-wave1.test.js` |
-| **2** | Install + tests | K5, H15 | `setup.sh` green on an empty DB in CI; posting/stock/reversal/denial tests run against PostgreSQL |
+| **2** | Install + tests | K5, H15 | **✅ done (2026-12-02)** — `setup.sh` fails on SQL errors and asserts the result; `scripts/ci-postgres.sh` reproduces an empty-database install on a throwaway cluster; `tests/pg-posting-contract.test.js` encodes the wave-3 backlog (7 failing invariants, 2 guards) |
 | **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | §6.5 criteria 1–3 |
 | **4** | One posting path | H1–H6, M1–M5 | only proposals from tools/routes; approval binds the displayed values; one writer |
 | **5** | Structure and truth | M6–M15, N1–N6 | `server.js` decomposed; every README claim backed by a test |
@@ -358,6 +410,17 @@ examine them and this milestone does not claim to.
 | `scripts/set-credential.js` | new: set / revoke a PIN, list credentials |
 | `scripts/start.sh`, `scripts/pat-manifest.sh` | dev PIN provisioning; `pat_db_label` (no credentials printed) |
 | `tests/security-wave1.test.js` | 23 tests, one per property above |
+
+### Wave 2 files
+
+| File | Change |
+|---|---|
+| `schema.sql` | `CREATE EXTENSION pgcrypto`; `ledger.accounts.is_contra`; contra-aware normal-balance trigger; `core.items` supplier FK moved after `core.parties` |
+| `seed.sql` | missing comma fixed; `7200` typed `revenue`; the three contra accounts inserted with `is_contra` (the trigger checks per row, so an UPDATE would be too late) |
+| `setup.sh` | `-v ON_ERROR_STOP=1`, fatal SQL errors, no `grep` swallowing, post-install assertions, session hint instead of an unauthenticated `curl` |
+| `scripts/ci-postgres.sh` | new: throwaway cluster + empty-database install gate + DDL invariant checks |
+| `tests/pg-posting-contract.test.js` | new: 9 database-level contracts, gated by `PAT_TEST_PG` |
+| `package.json` | `ci:postgres`, `test:postgres` scripts |
 
 **Operator account.** An `admin` person (role `admin`) was created on demand with
 `scripts/set-credential.js --create --role admin`. The role has **no implicit scope**;

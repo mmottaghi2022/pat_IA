@@ -1,7 +1,7 @@
 # Pat_IA — System Architecture Reference
 
 > Engineering reference for the running system. Product overview: [`../README.md`](../README.md).
-> **Milestone: M11** (movement family + register views) · SQLite migration **17**.
+> **Milestone: M11** (movement family + register views) · SQLite migration **18**.
 > Every count and interface in this document was verified against the repository and the
 > running `pat.db`, not carried forward from earlier revisions.
 
@@ -42,8 +42,8 @@ The reference state is:
 | Kernel tools | **56** |
 | Internal document types (Xdocs) | **95** |
 | Standards registry documents | **95** (78 covered, 13 partial, 0 missing, 4 n/a → **92.9 %**) |
-| SQLite tables | **51** logical (+5 FTS5 shadow tables = 56 in `sqlite_master`) |
-| PostgreSQL tables | **16** (4 functions, 5 triggers) |
+| SQLite tables | **53** logical (+5 FTS5 shadow tables = 58 in `sqlite_master`) |
+| PostgreSQL tables | **16** (4 functions, 5 triggers; requires the `pgcrypto` extension) |
 | Chart-of-accounts codes | **48** |
 | Declared source document types | **16** (+ `unknown`) |
 | Test suite | **27 files, 415 tests** (414 pass, 0 fail, 1 skipped) |
@@ -110,6 +110,9 @@ Why the split is load-bearing:
 | `ledger` | `accounts`, `events`, `entries`, `price_index_readings` | Chart of accounts, business events, journal lines |
 | `core` | `warehouses`, `items`, `batches`, `boms`, `bom_lines`, `stock_movements`, `movement_batch_consumption`, `movement_account_mapping`, `parties`, `org_nodes`, `documents`, `followups` | Masters, BOM structure, inventory movements, parties |
 
+`schema.sql` installs **`pgcrypto`** explicitly: `ledger.compute_event_hash()` calls
+`digest()`. A database without it could not post a single event — that was Debug_1 K5.
+
 Database-enforced invariants (4 functions, 5 triggers):
 
 | Object | Effect |
@@ -127,7 +130,7 @@ behaviour is data in `movement_account_mapping`.
 
 ### 2.2 SQLite (`pat.db`) — cognitive and workflow layer
 
-51 logical tables (56 in `sqlite_master`; the extra five are FTS5 shadow tables for the
+53 logical tables (58 in `sqlite_master`; the extra five are FTS5 shadow tables for the
 document-chunk index). Grouped by concern:
 
 | Concern | Tables |
@@ -152,7 +155,7 @@ Forward-only, `PRAGMA user_version`, one transaction per migration
 `006` reporting · `007` retention · `008` source types · `009` purchase types ·
 `010` house secretary · `011` HS place FK · `012` work centres · `013` mail ·
 `014` mail intake log · `015` warehouses · `016` document actions ·
-`017` `doc_type` constraint.
+`017` `doc_type` constraint · `018` sessions, credentials, auth events.
 
 Two lessons are encoded in the tooling:
 
@@ -950,8 +953,10 @@ amendments and pending objects/parties, then restarts the panes.
 ### 12.6 Verification
 
 ```bash
-npm test               # 27 files, 415 tests: 414 pass, 0 fail, 1 skipped
-npm run test:docling   # the skipped test — requires a live converter
+npm test               # default suite (gated tests skip without their service)
+npm run test:docling   # requires a live converter
+npm run ci:postgres    # empty-database install + DDL invariant checks (throwaway cluster)
+npm run test:postgres  # posting contract: the wave-3 backlog as failing assertions
 npm run eval:retrieval # FTS5 recall gate (literal, paraphrase)
 ```
 
@@ -1031,7 +1036,7 @@ boundaries are implemented; the model server is not.
 | `memory/` | `router.js` (intent), `retriever.js` (context packet), `bom-parser.js`, `schemas.js` |
 | `documents/` | Ingestion, Docling client, extraction, validation, Xdoc catalogue/assembly, registry, statements, registers, retention, audit export, house secretary, cost engine, production reports, e-invoices, warehouses |
 | `mail/` | SMTP + IMAP server, MIME parsing, intake/authority/validation |
-| `migrations/` | 17 forward-only migrations (001–016 SQL, 017 JS) |
+| `migrations/` | 18 forward-only migrations (001–016 SQL, 017 JS, 018 SQL) |
 | `scripts/` | Roster, start/stop/restart, Docling setup, registry sync, corpus/eval, mail seeding |
 | `tests/` | 27 test files (`node:test`) |
 | `test_doc/` | Sample documents for the extraction/validation benches |

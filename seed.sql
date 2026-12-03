@@ -32,7 +32,7 @@ INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VA
   -- the registry's rule is that a dead account is worse than a missing one.
   ('1120', 'Contract Assets (IFRS 15)',            4, 'asset',     'debit'),
   ('1310', 'Intercompany Receivable',              4, 'asset',     'debit'),
-  ('1590', 'Accumulated Depreciation — Equipment',  4, 'asset',     'credit'),
+  -- 1590 (accumulated depreciation) is contra: inserted separately below.
   ('1610', 'Right-of-Use Asset (IFRS 16)',         4, 'asset',     'debit'),
   ('2050', 'Lease Liability (IFRS 16)',            4, 'liability', 'credit'),
   ('2060', 'Intercompany Payable',                 4, 'liability', 'credit'),
@@ -42,18 +42,16 @@ INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VA
   ('2440', 'Social Security Payable',              4, 'liability', 'credit'),
   ('6200', 'Salaries & Wages',                     4, 'expense',   'debit'),
   ('6300', 'Interest Expense — Leases',            4, 'expense',   'debit'),
-  ('7200', 'Disposal Gain / (Loss)',               4, 'other',     'credit'),
-  -- Added with the provision documents (GL-10, GL-11). Contra-asset for ECL,
-  -- liability for provisions, and the two expense accounts they charge to.
-  ('1130', 'Allowance for Expected Credit Losses', 4, 'asset',     'credit'),
+  ('7200', 'Disposal Gain / (Loss)',               4, 'revenue',   'credit'),
+  -- Added with the provision documents (GL-10, GL-11).
   ('2450', 'Provisions (warranty / restructuring)', 4, 'liability', 'credit'),
   ('6400', 'Impairment Loss — Trade Receivables',  4, 'expense',   'debit'),
   ('6500', 'Warranty & Restructuring Expense',     4, 'expense',   'debit'),
-  -- Added with the impairment document (GL-09): IAS 36 loss and its contra-asset.
-  ('1690', 'Accumulated Impairment — PPE',         4, 'asset',     'credit'),
+  -- Added with the impairment document (GL-09): IAS 36 loss (its contra-asset is
+  -- inserted separately below, because it needs is_contra at insert time).
   ('6600', 'Impairment Loss — Non-current Assets', 4, 'expense',   'debit'),
   -- M7: where the difference between standard and actual conversion cost lands.
-  ('5150', 'Manufacturing Variance',              4, 'expense',   'debit')
+  ('5150', 'Manufacturing Variance',              4, 'expense',   'debit'),
   ('3000', 'Retained Earnings',                   4, 'equity',    'credit'),
   ('3900', 'Revaluation Reserve',                 4, 'equity',    'credit'),
   ('4000', 'Product Sales',                       4, 'revenue',   'credit'),
@@ -62,6 +60,15 @@ INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance) VA
   ('6000', 'Warehouse Labor & Overhead',          4, 'expense',   'debit'),
   ('6100', 'Depreciation Expense',                4, 'expense',   'debit'),
   ('7100', 'Net Monetary Gain/Loss',              4, 'expense',   'debit');
+
+-- --- Contra accounts (Debug_1 K5) -----------------------------------------
+-- Accumulated depreciation, the ECL allowance and accumulated impairment are ASSETS
+-- with a CREDIT normal balance. They need the flag on the row: the trigger validates
+-- each row as it is inserted, so a follow-up UPDATE would be too late.
+INSERT INTO ledger.accounts (code, name, level, account_type, normal_balance, is_contra) VALUES
+  ('1590', 'Accumulated Depreciation — Equipment',  4, 'asset', 'credit', true),
+  ('1130', 'Allowance for Expected Credit Losses',  4, 'asset', 'credit', true),
+  ('1690', 'Accumulated Impairment — PPE',          4, 'asset', 'credit', true);
 
 -- --- Movement -> account mappings (Section 7), pre-approved so the engine
 -- can post immediately. In real use these would start as 'proposed' and go

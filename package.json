@@ -15,7 +15,9 @@
     "docling:setup": "bash scripts/docling-setup.sh",
     "docling:start": "bash scripts/docling-serve.sh start",
     "docling:stop": "bash scripts/docling-serve.sh stop",
-    "docling:status": "bash scripts/docling-serve.sh status"
+    "docling:status": "bash scripts/docling-serve.sh status",
+    "ci:postgres": "bash scripts/ci-postgres.sh",
+    "test:postgres": "bash scripts/ci-postgres.sh --contract"
   },
   "keywords": [],
   "author": "",

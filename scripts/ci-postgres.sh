@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# ============================================================================
+# ci-postgres.sh — prove the install on an EMPTY database.
+#
+# Debug_1 K5 and H15: `setup.sh` reported success on a database where the schema had
+# failed, and no test ever started the server or touched PostgreSQL. This script is
+# the missing gate: it creates a throwaway cluster, applies schema.sql + seed.sql, and
+# fails on the first SQL error.
+#
+# It uses its own cluster in a temp directory on a free port, so it never touches a
+# developer's database (the machine this was written on has an unrelated cluster on
+# :5433 belonging to another project).
+#
+#   ./scripts/ci-postgres.sh              # install only
+#   ./scripts/ci-postgres.sh --contract   # install, then run the posting contract
+#
+# Environment:
+#   PGBIN              directory holding initdb/psql/pg_ctl (default: Postgres.app)
+#   PAT_CI_PGPORT      port for the throwaway cluster (default 55432)
+# ============================================================================
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PGBIN="${PGBIN:-$(ls -d /Applications/Postgres.app/Contents/Versions/*/bin 2>/dev/null | tail -1)}"
+PORT="${PAT_CI_PGPORT:-55432}"
+PGDATA="$(mktemp -d)/pgdata"
+PGLOG="$(mktemp)"
+CONTRACT=0
+[ "${1:-}" = "--contract" ] && CONTRACT=1
+
+say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+end_cluster() {
+  if [ -n "${STARTED:-}" ]; then
+    "$PGBIN/pg_ctl" -D "$PGDATA" -m immediate stop >/dev/null 2>&1 || true
+  fi
+}
+trap end_cluster EXIT
+
+if [ -z "${PGBIN:-}" ] || [ ! -x "$PGBIN/initdb" ]; then
+  echo "✗ PostgreSQL binaries not found. Set PGBIN=/path/to/postgres/bin" >&2
+  exit 2
+fi
+echo "postgres: $("$PGBIN/postgres" --version)"
+
+say "1/5  starting a throwaway cluster on :$PORT"
+"$PGBIN/initdb" -D "$PGDATA" -U pat --auth=trust >/dev/null
+"$PGBIN/pg_ctl" -D "$PGDATA" -o "-p $PORT -k /tmp -c listen_addresses=127.0.0.1" -l "$PGLOG" start >/dev/null
+STARTED=1
+PSQL=("$PGBIN/psql" -h 127.0.0.1 -p "$PORT" -U pat -v ON_ERROR_STOP=1 -q)
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE core" >/dev/null
+
+say "2/5  schema.sql on an empty database"
+if ! "${PSQL[@]}" -d core -f "$ROOT/schema.sql"; then
+  echo "✗ schema.sql failed on an empty database (this is Debug_1 K5)" >&2
+  exit 1
+fi
+TABLES=$("${PSQL[@]}" -d core -tAc "SELECT count(*) FROM pg_tables WHERE schemaname IN ('ledger','core')")
+[ "$TABLES" -ge 16 ] || { echo "✗ only $TABLES tables created (expected 16)" >&2; exit 1; }
+echo "  ✓ $TABLES tables"
+
+say "3/5  seed.sql"
+if ! "${PSQL[@]}" -d core -f "$ROOT/seed.sql"; then
+  echo "✗ seed.sql failed (this is Debug_1 K5)" >&2
+  exit 1
+fi
+ACCOUNTS=$("${PSQL[@]}" -d core -tAc "SELECT count(*) FROM ledger.accounts")
+CONTRA=$("${PSQL[@]}" -d core -tAc "SELECT count(*) FROM ledger.accounts WHERE is_contra")
+ITEMS=$("${PSQL[@]}" -d core -tAc "SELECT count(*) FROM core.items")
+[ "$ACCOUNTS" -ge 48 ] || { echo "✗ $ACCOUNTS accounts (expected 48)" >&2; exit 1; }
+[ "$CONTRA" -eq 3 ] || { echo "✗ $CONTRA contra accounts (expected 1130, 1590, 1690)" >&2; exit 1; }
+echo "  ✓ $ACCOUNTS accounts ($CONTRA contra), $ITEMS item(s)"
+
+say "4/5  the invariants the DDL claims"
+# pgcrypto present, otherwise no event can be hashed
+"${PSQL[@]}" -d core -tAc "SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto'" | grep -q 1 \
+  || { echo "✗ pgcrypto missing — compute_event_hash() cannot work" >&2; exit 1; }
+# a balanced event posts
+EV=$("${PSQL[@]}" -d core -tAc "INSERT INTO ledger.events (event_type, description, created_by, status) VALUES ('test','ci','ci','posted') RETURNING event_id")
+# Both legs in ONE statement: the balance check is a DEFERRED constraint trigger, so it
+# fires at the end of the transaction that closes the event. Two separate psql calls are
+# two transactions, and the first one legitimately fails.
+"${PSQL[@]}" -d core -tAc "INSERT INTO ledger.entries (event_id, account_id, debit_amount, credit_amount)
+  SELECT '$EV', account_id,
+         CASE WHEN code = '1200' THEN 10 ELSE 0 END,
+         CASE WHEN code = '2100' THEN 10 ELSE 0 END
+    FROM ledger.accounts WHERE code IN ('1200','2100')" >/dev/null
+echo "  ✓ a balanced event posts and is hashed"
+# an unbalanced one is refused by the deferred constraint trigger
+EV2=$("${PSQL[@]}" -d core -tAc "INSERT INTO ledger.events (event_type, description, created_by, status) VALUES ('test','unbalanced','ci','posted') RETURNING event_id")
+if "${PSQL[@]}" -d core -c "BEGIN;
+  INSERT INTO ledger.entries (event_id, account_id, debit_amount, credit_amount)
+    SELECT '$EV2', account_id, 10, 0 FROM ledger.accounts WHERE code='1200';
+  COMMIT;" >/dev/null 2>&1; then
+  echo "✗ an unbalanced event was accepted" >&2
+  exit 1
+fi
+echo "  ✓ an unbalanced event is refused"
+# posted entries are immutable
+if "${PSQL[@]}" -d core -c "UPDATE ledger.entries SET debit_amount = 99 WHERE event_id = '$EV'" >/dev/null 2>&1; then
+  echo "✗ posted entries were mutable" >&2
+  exit 1
+fi
+echo "  ✓ posted entries are immutable"
+# a contra account with the type's own normal balance is refused
+if "${PSQL[@]}" -d core -c "INSERT INTO ledger.accounts (code,name,level,account_type,normal_balance,is_contra) VALUES ('9999','bad',4,'asset','debit',true)" >/dev/null 2>&1; then
+  echo "✗ a mis-flagged contra account was accepted" >&2
+  exit 1
+fi
+echo "  ✓ contra flag must be the opposite side"
+
+say "5/5  done"
+if [ "$CONTRACT" -eq 1 ]; then
+  say "contract tests (expected to FAIL until wave 3 — that failure list is the backlog)"
+  PAT_TEST_PG="postgres://pat@127.0.0.1:$PORT/core" node --test "$ROOT/tests/pg-posting-contract.test.js" || true
+  echo
+  echo "  ↑ contract failures are Debug_1 waves 3 (K6, H7–H14), not install defects."
+fi
+
+echo
+echo "✅ empty-database install verified on PostgreSQL $( "$PGBIN/psql" --version | awk '{print $3}' )"

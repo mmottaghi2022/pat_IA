@@ -9,6 +9,11 @@
 CREATE SCHEMA IF NOT EXISTS ledger;
 CREATE SCHEMA IF NOT EXISTS core;
 
+-- Debug_1 K5: ledger.compute_event_hash() calls digest(), which ships in pgcrypto.
+-- The extension was never created, so on a database without it every posted event
+-- failed. Installed explicitly rather than assumed.
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 -- ============================================================================
 -- 1. CHART OF ACCOUNTS (hierarchical reference data — Section 2 of design doc)
 -- ============================================================================
@@ -24,17 +29,35 @@ CREATE TABLE ledger.accounts (
     parent_id       UUID REFERENCES ledger.accounts(account_id),
     account_type    ledger.account_type NOT NULL,
     normal_balance  ledger.normal_balance NOT NULL,
+    -- Contra accounts (accumulated depreciation, ECL allowance, accumulated
+    -- impairment) sit in their type but carry the opposite normal balance.
+    is_contra       BOOLEAN NOT NULL DEFAULT false,
     is_active       BOOLEAN NOT NULL DEFAULT true,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Enforce that normal_balance always matches account_type (the one hard rule)
+-- Enforce that normal_balance matches account_type, with one real exception:
+-- CONTRA accounts. Accumulated depreciation, the allowance for expected credit
+-- losses and accumulated impairment are assets that carry credit balances; calling
+-- that invalid (as the first version of this trigger did) made the chart of accounts
+-- impossible to load and would have forced the books into a wrong shape.
+-- A contra account must be the OPPOSITE of its type's normal side.
 CREATE OR REPLACE FUNCTION ledger.check_normal_balance() RETURNS TRIGGER AS $$
+DECLARE
+    expected ledger.normal_balance;
 BEGIN
-    IF NEW.account_type IN ('asset','expense') AND NEW.normal_balance <> 'debit' THEN
-        RAISE EXCEPTION 'Assets and expenses must have normal_balance = debit';
-    ELSIF NEW.account_type IN ('liability','equity','revenue') AND NEW.normal_balance <> 'credit' THEN
-        RAISE EXCEPTION 'Liabilities, equity, and revenue must have normal_balance = credit';
+    expected := CASE WHEN NEW.account_type IN ('asset','expense') THEN 'debit'::ledger.normal_balance
+                     ELSE 'credit'::ledger.normal_balance END;
+
+    IF NEW.is_contra THEN
+        IF NEW.normal_balance = expected THEN
+            RAISE EXCEPTION 'Contra account % must have the opposite normal_balance (% is not contra)', NEW.code, expected;
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    IF NEW.normal_balance <> expected THEN
+        RAISE EXCEPTION 'Account % of type % must have normal_balance = % (or is_contra = true)', NEW.code, NEW.account_type, expected;
     END IF;
     RETURN NEW;
 END;
@@ -186,7 +209,9 @@ CREATE TABLE core.items (
     item_type           core.item_type NOT NULL DEFAULT 'raw',
     inventory_account_id UUID REFERENCES ledger.accounts(account_id),  -- e.g. 1200
     cogs_account_id       UUID REFERENCES ledger.accounts(account_id),  -- e.g. 5000
-    default_supplier_id    UUID REFERENCES core.parties(party_id),
+    -- core.parties is created further down: the FK is added after it exists,
+    -- at the end of section 7 (Debug_1 K5).
+    default_supplier_id    UUID,
     is_active           BOOLEAN NOT NULL DEFAULT true
 );
 
@@ -303,6 +328,12 @@ CREATE TABLE core.parties (
     credit_limit        NUMERIC(18,2),
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Debug_1 K5: core.items.default_supplier_id could not be declared inline (that
+-- table is created earlier, and the FK failed on an empty database). Completed here.
+ALTER TABLE core.items
+    ADD CONSTRAINT items_default_supplier_fk
+    FOREIGN KEY (default_supplier_id) REFERENCES core.parties(party_id);
 
 CREATE TABLE core.org_nodes (
     node_id     UUID PRIMARY KEY DEFAULT gen_random_uuid(),

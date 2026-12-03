@@ -673,7 +673,7 @@ test status was obtained.
 | Area | Status | Evidence |
 |---|---|---|
 | PostgreSQL enterprise data foundation | **Implemented** | `schema.sql` (16 tables, 4 functions, 5 triggers) |
-| SQLite cognitive/workflow state | **Implemented** | 51 tables (+5 FTS5 shadow) at migration 17 |
+| SQLite cognitive/workflow state | **Implemented** | 53 tables (+5 FTS5 shadow) at migration 18 |
 | Double-entry accounting (balance, normal balance) | **Implemented** | Constraint triggers + `postJournalEntry` |
 | Immutable postings + reversal correction | **Implemented** | `block_mutation` triggers; reversal operation |
 | Multi-currency (per-currency, never summed) | **Implemented** | `entries.currency`, grouped trial balance |
@@ -735,7 +735,7 @@ pat_IA/
 │                              retention, audit export, house secretary, cost engine,
 │                              production reports, structured e-invoices
 ├── mail/                      Local SMTP + IMAP server and the intake that interprets mail
-├── migrations/                Forward-only SQLite migrations (17; 001–016 SQL, 017 JS)
+├── migrations/                Forward-only SQLite migrations (18; 001–016 SQL, 017 JS, 018 SQL)
 ├── scripts/                   Roster, start/stop/restart, Docling setup, registry sync,
 │                              mail seeding, retrieval evaluation, corpus generation
 ├── static                     A tracked 40×40 PNG with no extension, referenced nowhere (see Debug_1 N6)

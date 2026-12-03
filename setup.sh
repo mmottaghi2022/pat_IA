@@ -108,14 +108,36 @@ create_database() {
 # -------------------------------------------------------------------------
 # 3. Run schemas and seed data
 # -------------------------------------------------------------------------
+# Debug_1 K5: this printed "✓ done" no matter what.
+#   · psql without -v ON_ERROR_STOP=1 exits 0 on a SQL error, so $? proved nothing;
+#   · `... | grep -v "NOTICE\|already exists"` under `set -o pipefail` made grep's
+#     exit status the pipeline's: an EMPTY error output (a clean run) gave grep 1 and
+#     aborted the script, while a run full of errors produced output and passed.
+# Now: errors are fatal, output is not swallowed, and NOTICEs go to stderr separately.
 run_sql() {
-  echo "Running schema.sql..."
-  psql -d "$DB_NAME" -f "$ROOT/schema.sql" -q 2>&1 | grep -v "NOTICE\|already exists"
-  echo "  ✓ schema.sql done"
+  local file="$1" label="$2"
+  echo "Running $label..."
+  # ON_ERROR_STOP makes psql exit non-zero on the first SQL error. Fatal because a
+  # half-applied schema is worse than a failed install.
+  if ! psql -d "$DB_NAME" -q -v ON_ERROR_STOP=1 -f "$ROOT/$file"; then
+    echo "  ✗ $label failed — see the error above." >&2
+    echo "    Nothing was started. Fix the SQL and re-run; the database is left as-is." >&2
+    exit 1
+  fi
+  echo "  ✓ $label applied"
+}
 
-  echo "Running seed.sql..."
-  psql -d "$DB_NAME" -f "$ROOT/seed.sql" -q 2>&1 | grep -v "NOTICE\|already exists"
-  echo "  ✓ seed.sql done"
+# Verify the install actually produced a usable database, rather than trusting exit
+# codes. These are the things a half-applied schema silently lacks.
+verify_install() {
+  local accounts items
+  accounts="$(psql -d "$DB_NAME" -tAc "SELECT count(*) FROM ledger.accounts" 2>/dev/null || echo 0)"
+  items="$(psql -d "$DB_NAME" -tAc "SELECT count(*) FROM core.items" 2>/dev/null || echo 0)"
+  if [ "${accounts:-0}" -lt 40 ]; then
+    echo "  ✗ install incomplete: $accounts accounts (expected 48)" >&2
+    exit 1
+  fi
+  echo "  ✓ verified: $accounts accounts, $items items"
 }
 
 # -------------------------------------------------------------------------
@@ -142,7 +164,9 @@ echo ""
 
 install_postgres
 create_database
-run_sql
+run_sql schema.sql "schema.sql"
+run_sql seed.sql "seed.sql"
+verify_install
 install_deps
 
 echo ""
