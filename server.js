@@ -23,6 +23,7 @@ const documents = require("./documents");
 // The posting core lives in its own module (Debug_1 D-CORE-1b): it owns the posting
 // transaction and is the only code that turns an operation into journal lines.
 const posting = require("./ledger/posting");
+const proposals = require("./ledger/proposals");
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL || "postgres://localhost/core" });
 
@@ -872,7 +873,10 @@ app.post("/api/pat/decisions/evaluate", (req, res) => {
 });
 
 app.post("/api/pat/decisions/record", (req, res) => {
-  const { decision_point_id, workflow_instance_id, context = {}, decision, decided_by } = req.body;
+  // Debug_1 H2: `decided_by` used to come from the request body, so the register could
+  // name anyone. The decider is the session, full stop.
+  const { decision_point_id, workflow_instance_id, context = {}, decision } = req.body;
+  const decided_by = req.actor ? req.actor.name : null;
   const dp = pat.prepare("SELECT * FROM decision_points WHERE decision_point_id = ?").get(decision_point_id);
   if (!dp) return res.status(404).json({ error: "Decision point not found" });
   const temp = activeTemporaryDelegations(decision_point_id);
@@ -884,7 +888,16 @@ app.post("/api/pat/decisions/record", (req, res) => {
       return res.status(400).json({ error: "MUST approval — provide decision: 'approved' or 'rejected'", resolution: r });
     }
     finalDecision = decision;
-    finalDecidedBy = decided_by || r.decider;
+    // The person who actually decided. A delegate records themselves, with the authority
+    // they acted under, rather than the person they stood in for.
+    finalDecidedBy = decided_by;
+    if (r.decider && String(r.decider).toLowerCase() !== String(decided_by).toLowerCase()) {
+      return res.status(403).json({
+        error: `${decided_by} is not the resolved decider for this gate (${r.decider})`,
+        code: "NOT_THE_DECIDER",
+        resolution: r,
+      });
+    }
   } else {
     finalDecision = "auto_passed";
     finalDecidedBy = r.decider;
@@ -974,6 +987,42 @@ app.get("/api/ledger/accounts", async (_req, res) => {
     ORDER BY code
   `);
   res.json(r.rows);
+});
+
+// --- posting proposals (Debug_1 H1) ------------------------------------------
+// A tool proposes; a person approves. The approval executes exactly the operation that
+// was proposed, once, attributed to the approver.
+app.get("/api/pat/proposals", (req, res) => {
+  res.json({
+    proposals: proposals.list({
+      status: req.query.status || null,
+      proposedBy: req.query.proposed_by || null,
+      limit: Number(req.query.limit) || 50,
+    }),
+  });
+});
+
+app.get("/api/pat/proposals/:id", (req, res) => {
+  const proposal = proposals.get(req.params.id);
+  if (!proposal) return res.status(404).json({ error: "proposal not found", code: "NOT_FOUND" });
+  res.json(proposal);
+});
+
+app.post("/api/pat/proposals/:id/approve", requireScope("accounting", "finance"), async (req, res) => {
+  try {
+    const result = await proposals.approve(req.params.id, { actor: req.actor, note: req.body?.note || null });
+    res.status(result.already ? 200 : 201).json(result);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message, code: err.code || "APPROVAL_FAILED", proposal: err.proposal || null });
+  }
+});
+
+app.post("/api/pat/proposals/:id/reject", requireScope("accounting", "finance"), (req, res) => {
+  try {
+    res.json(proposals.reject(req.params.id, { actor: req.actor, note: req.body?.note || null }));
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message, code: err.code || "REJECT_FAILED" });
+  }
 });
 
 // Verify the ledger hash chain (Debug_1 H8). Before this there was no verifier at all:
@@ -1485,6 +1534,21 @@ const PAT_TOOLS = getToolSchemas(); // single source of truth: kernel/registry.j
 /**
  * Execute a tool call and return the result.
  */
+/**
+ * Resolve a party name to its id, tolerating an unreachable ledger.
+ * A proposal must be recordable even when PostgreSQL is down — the human still needs to
+ * see the request, and the approver is the one who finds out the master is missing.
+ */
+async function resolvePartyId(name) {
+  if (!name) return { partyId: null, warning: null };
+  try {
+    const r = await pool.query("SELECT party_id FROM core.parties WHERE LOWER(name) LIKE LOWER($1) LIMIT 1", [`%${name}%`]);
+    return { partyId: r.rows[0]?.party_id || null, warning: r.rows[0] ? null : `no party master entry for "${name}"` };
+  } catch (err) {
+    return { partyId: null, warning: `party master unreachable (${err.code || err.message}) — resolve before approving` };
+  }
+}
+
 async function executeTool(tool, persona) {
   const { name, args } = tool;
   try {
@@ -2120,11 +2184,7 @@ async function executeTool(tool, persona) {
       }
 
       case "record_invoice": {
-        const partyRes = await pool.query(
-          "SELECT party_id FROM core.parties WHERE LOWER(name) LIKE LOWER($1) LIMIT 1",
-          ["%" + args.party_name + "%"]
-        );
-        const partyId = partyRes.rows[0]?.party_id || null;
+        const { partyId, warning: partyWarning } = await resolvePartyId(args.party_name);
         const op = {
           operation_type: "invoice",
           direction: args.direction,
@@ -2141,16 +2201,24 @@ async function executeTool(tool, persona) {
             ? { expected_operation_type: "payment", trigger: "awaiting_external", note: "Awaiting vendor payment" }
             : { expected_operation_type: "payment", trigger: "awaiting_external", note: "Awaiting customer payment" },
         };
-        const result = await posting.apply(op);
-        return { success: true, invoice: result, party_name: args.party_name, total: args.total_amount };
+        // Debug_1 H1: a tool proposes; it does not post. The approval is a person, in
+        // their own session, releasing exactly this operation (POST /api/pat/proposals/:id/approve).
+        const proposal = proposals.propose(op, { actor: persona });
+        return {
+          success: true,
+          status: "proposed",
+          proposal_id: proposal.proposal_id,
+          summary: proposal.summary,
+          invoice: null,
+          party_name: args.party_name,
+          total: args.total_amount,
+          note: "Recorded as a proposal. Nothing was posted: an accountant must approve it.",
+          warnings: partyWarning ? [partyWarning] : [],
+        };
       }
 
       case "record_payment": {
-        const partyRes = await pool.query(
-          "SELECT party_id FROM core.parties WHERE LOWER(name) LIKE LOWER($1) LIMIT 1",
-          ["%" + args.party_name + "%"]
-        );
-        const partyId = partyRes.rows[0]?.party_id || null;
+        const { partyId, warning: partyWarning } = await resolvePartyId(args.party_name);
         const op = {
           operation_type: "payment",
           direction: args.direction,
@@ -2165,16 +2233,22 @@ async function executeTool(tool, persona) {
           status: "posted",
           next_move: { trigger: "none", note: "Payment recorded" },
         };
-        const result = await posting.apply(op);
-        return { success: true, payment: result, party_name: args.party_name, amount: args.amount };
+        const proposal = proposals.propose(op, { actor: persona });
+        return {
+          success: true,
+          status: "proposed",
+          proposal_id: proposal.proposal_id,
+          summary: proposal.summary,
+          payment: null,
+          party_name: args.party_name,
+          amount: args.amount,
+          note: "Recorded as a proposal. Nothing was posted: an accountant must approve it.",
+          warnings: partyWarning ? [partyWarning] : [],
+        };
       }
 
       case "record_pi": {
-        const partyRes = await pool.query(
-          "SELECT party_id FROM core.parties WHERE LOWER(name) LIKE LOWER($1) LIMIT 1",
-          ["%" + args.party_name + "%"]
-        );
-        const partyId = partyRes.rows[0]?.party_id || null;
+        const { partyId, warning: partyWarning } = await resolvePartyId(args.party_name);
         const total = (Number(args.quantity) || 0) * (Number(args.unit_price) || 0);
         const op = {
           operation_type: "proforma_invoice",
@@ -2360,6 +2434,31 @@ async function executeTool(tool, persona) {
       }
 
       case "confirm_object": {
+        // Debug_1 H3: the HIL role could pass `accounting_approved` and promote in one
+        // step, and nothing checked that a HIL approval came first. Each transition now
+        // requires the role that owns it AND the state it is allowed to start from.
+        {
+          const target = String(args.status || "");
+          const role = String(persona.role || "").toLowerCase();
+          const pendingObj = pat.prepare("SELECT promotion_status status FROM objects WHERE object_id = ?").get(args.item_id);
+          const pendingParty = pat.prepare("SELECT promotion_status status FROM pending_parties WHERE pending_id = ?").get(args.item_id);
+          const current = (pendingObj || pendingParty)?.status || "missing";
+          const required =
+            target === "accounting_approved" ? { role: "accounting", from: ["hil_approved"] } :
+            target === "hil_approved" ? { role: "hil", from: ["pending", "hil_pending"] } :
+            target === "rejected" ? { role, from: null } : null;
+          if (!required) return { success: false, code: "BAD_STATUS", error: `unknown status ${target}` };
+          if (role !== required.role) {
+            return { success: false, code: "WRONG_ROLE", error: `${target} requires the "${required.role}" role; ${persona.name} is "${role || "none"}"` };
+          }
+          if (required.from && !required.from.includes(current)) {
+            return {
+              success: false,
+              code: "WRONG_STAGE",
+              error: `${target} is only possible from ${required.from.join(" or ")}; ${args.item_id} is ${current}`,
+            };
+          }
+        }
         const { item_id, status } = args;
         const obj = pat.prepare("SELECT * FROM objects WHERE object_id = ?").get(item_id);
         const party = !obj ? pat.prepare("SELECT * FROM pending_parties WHERE pending_id = ?").get(item_id) : null;
@@ -2621,6 +2720,19 @@ app.post("/api/mcp", async (req, res) => {
  * Role gate for a route that is not a tool call. Same rule as the kernel: the role
  * comes from the session, never from the request.
  */
+/**
+ * Route-level scope guard. Uses the kernel's authority (role from the session, plus
+ * KERNEL_SCOPE_GRANTS) so a route and a tool cannot disagree about who may act.
+ */
+function requireScope(...scopes) {
+  return (req, res, next) => {
+    const actor = { name: req.actor?.name, role: req.actor?.role || null, identified: Boolean(req.actor?.name) };
+    const decision = authority.check({ name: "route", mode: "write", scope: scopes }, actor);
+    if (decision.allowed) return next();
+    return res.status(403).json({ error: decision.message, code: decision.code, actor: actor.name || null, role: actor.role });
+  };
+}
+
 function requireRole(...roles) {
   return (req, res, next) => {
     const role = req.actor && req.actor.role;

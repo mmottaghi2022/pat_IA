@@ -1,6 +1,6 @@
 # Debug_1 — external code-review remediation register
 
-> **Status: OPEN — waves 1–3b landed.** All 42 findings were reproduced against the code
+> **Status: OPEN — waves 1–3b and 4a landed.** All 42 findings were reproduced against the code
 > on 2026-12-01. **Wave 1 (access control)** is implemented and verified against the running
 > server (§1.1). **Wave 2 (installability + a PostgreSQL harness)** is implemented and
 > verified on an empty database (§1.2). Waves 3–5 remain open, and wave 3 now has an
@@ -198,6 +198,45 @@ warehouse), **H7** (the handler omits currency, so a EUR invoice posts in USD).
 Two fixture bugs of my own were caught by the new tests and fixed: `postEvent` returned a
 bare string where the API documents `{eventId}`, and the test fixture assumed
 `core.warehouses(code, name)` when the table is `(name, location)`.
+
+### 1.5 Wave 4a result — one posting path: propose, then approve
+
+**H1 was the claim the product rests on** ("the assistant cannot post"), and it was false:
+`record_invoice` wrote `status = 'posted'` with only a role check. A role check says a
+*category* of person may act; it does not say a person looked at these numbers.
+
+The posting is now two halves, and `ledger/proposals.js` owns the second:
+
+| Step | What happens |
+|---|---|
+| `record_invoice` / `record_payment` | records a **proposal** (`ledger_proposals`); no ledger connection is opened, and an unreachable party master becomes a warning on the proposal rather than a failure to record it |
+| `POST /api/pat/proposals/:id/approve` | requires the accounting scope **and a person different from the proposer** (`SELF_APPROVAL`) |
+| execution | `posting.apply()` on the **stored** operation — approval takes an id, never a payload — with `source_ref = proposal_id` |
+| failure | the approval is kept, the proposal becomes `failed` with the reason (`ledger database unreachable (ECONNREFUSED)`) |
+
+Idempotency is structural: `(source_ref, event_type)` is unique in the ledger (wave 3a), so
+a second execution is refused by the database even if the module is called twice.
+
+Verified live, three steps: Priya (accounting) proposes → Priya is refused with
+`SELF_APPROVAL` → Jane (finance) approves, the posting fails (no local PostgreSQL) and the
+proposal records `failed` with `approved_by: Jane Lee`. That last line is the point: the
+decision is evidence even when the posting is not.
+
+Also in this wave:
+
+| Finding | Fix |
+|---|---|
+| **H2** | `/api/pat/decisions/record` takes the decider from the session, not the body, and refuses a caller who is not the resolved decider (`NOT_THE_DECIDER`). A delegate records themselves, not the person they stood in for. |
+| **H3** | `confirm_object` is reachable by both roles, and each **transition** is role- and state-checked: `hil_approved` only from `pending` by `hil`; `accounting_approved` only from `hil_approved` by `accounting` (`WRONG_ROLE` / `WRONG_STAGE`). The HIL role can no longer perform the accounting step. |
+| **H5** | A document can no longer be approved before it is processed: it must be `converted`, have an extraction and a passed validation verdict. Blocking reviews are reported first, so the reviewer is told what to fix. |
+| **H6** | An empty `work_center_authority` list now **denies** instead of allowing anyone (`allowed.length &&` was the bug), and nobody validates their own production report (`SELF_VALIDATION`). |
+
+Three of my own fixtures had to change with the behaviour, which is the useful signal that
+the controls are real: a mail test asserted `NOT_A_VALIDATOR` where the reporter now gets
+`SELF_VALIDATION`; a kernel test asserted `FORBIDDEN_SCOPE` for `confirm_object` by
+accounting, which is now allowed at the gate and refused at the transition; and the
+pipeline test's expected error code moved to `BLOCKING_REVIEWS` only because the verdict
+check is deliberately ordered *after* it.
 
 ## 2. What could and could not be tested
 
@@ -421,7 +460,7 @@ Required before any posting code is called "traceable":
 | **1** | Access control | K1–K4, N7, N8, M8, M9, M13 | **✅ done (2026-12-02)** — loopback bind; session gate before every route; `public/` only; identity from the session; injection closed; no credentials printed; 23 tests in `tests/security-wave1.test.js` |
 | **2** | Install + tests | K5, H15 | **✅ done (2026-12-02)** — `setup.sh` fails on SQL errors and asserts the result; `scripts/ci-postgres.sh` reproduces an empty-database install on a throwaway cluster; `tests/pg-posting-contract.test.js` encodes the wave-3 backlog (7 failing invariants, 2 guards) |
 | **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | **3a ✅ done (2026-12-02)**: seven invariants are DDL, contract 9/9. **3b ✅ done (2026-12-02)**: `ledger/posting.js`, 11 handler tests against PostgreSQL. **3c open**: the Rust service, with criterion §6.5.3 (both implementations agree on a conformance corpus) unmet |
-| **4** | One posting path | H1–H6, M1–M5 | only proposals from tools/routes; approval binds the displayed values; one writer |
+| **4** | One posting path | H1–H6, M1–M5 | **4a ✅ done (2026-12-02)**: tools propose, a second person approves, the approval executes once (H1); decider from the session (H2); per-transition master-data approval (H3); document approval preconditions (H5); production/period controls fail closed (H6). **4b open**: H4 (model-supplied payload provenance) and M1–M5 |
 | **5** | Structure and truth | M6–M15, N1–N6 | `server.js` decomposed; every README claim backed by a test |
 
 Waves 1–3 are the gate for real data. The review's recommendation to treat a previously
@@ -521,6 +560,19 @@ examine them and this milestone does not claim to.
 | `server.js` | 3,815 → 3,311 lines; `withTransaction` and the posting handlers removed; `/api/operations` and the three ledger tools call `posting.apply()` |
 | `tests/pg-posting-core.test.js` | new: 11 handler-level tests against PostgreSQL + 4 `todo` entries for known gaps |
 | `scripts/ci-postgres.sh` | `--contract` now runs both Postgres suites; an invariant regression fails the gate, a core failure is reported |
+
+### Wave 4a files
+
+| File | Change |
+|---|---|
+| `migrations/019_ledger_proposals.sql` | `ledger_proposals` (proposed → approved → posted/failed, with the approver and the produced event ids) |
+| `ledger/proposals.js` | new: `propose` / `approve` / `reject` / `list`, self-approval refused, execution keyed to the proposal id |
+| `server.js` | the three ledger tools propose; `/api/pat/proposals` routes; `requireScope` uses the kernel authority; decisions take the session identity; `confirm_object` per-transition checks; party resolution degrades |
+| `ledger/posting.js` | a refused connection is named (`ledger database unreachable (ECONNREFUSED)`) instead of an empty error |
+| `documents/pipeline.js` | approval requires converted + extracted + validated, with blocking reviews reported first |
+| `mail/intake.js` | empty authority denies; self-validation refused |
+| `kernel/registry.js` | `confirm_object` admits both roles (each transition still role-checked) |
+| `tests/wave4-proposals.test.js` | new: 11 tests on the proposal gate |
 
 **Operator account.** An `admin` person (role `admin`) was created on demand with
 `scripts/set-credential.js --create --role admin`. The role has **no implicit scope**;

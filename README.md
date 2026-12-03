@@ -677,7 +677,7 @@ test status was obtained.
 | Area | Status | Evidence |
 |---|---|---|
 | PostgreSQL enterprise data foundation | **Implemented** | `schema.sql` (17 tables, 8 functions, 8 triggers) |
-| SQLite cognitive/workflow state | **Implemented** | 53 tables (+5 FTS5 shadow) at migration 18 |
+| SQLite cognitive/workflow state | **Implemented** | 54 tables (+5 FTS5 shadow) at migration 19 |
 | Double-entry accounting (balance, normal balance) | **Implemented** | Constraint triggers + `postJournalEntry` |
 | Immutable postings + reversal correction | **Implemented** | `block_mutation` triggers; reversal operation |
 | Multi-currency (per-currency, never summed) | **Implemented** | `entries.currency`, grouped trial balance |
@@ -739,12 +739,13 @@ pat_IA/
 │                              retention, audit export, house secretary, cost engine,
 │                              production reports, structured e-invoices
 ├── mail/                      Local SMTP + IMAP server and the intake that interprets mail
-├── migrations/                Forward-only SQLite migrations (18; 001–016 SQL, 017 JS, 018 SQL)
+├── migrations/                Forward-only SQLite migrations (19)
 ├── scripts/                   Roster, start/stop/restart, Docling setup, registry sync,
 │                              mail seeding, retrieval evaluation, corpus generation
 ├── static                     A tracked 40×40 PNG with no extension, referenced nowhere (see Debug_1 N6)
-├── ledger/                    Posting core: apply / postEvent / reverse / balance
-├── tests/                     30 test files (node:test)
+├── ledger/                    Posting core (apply/postEvent/reverse/balance) + proposals
+│                              (propose → approve: posting stays a human act)
+├── tests/                     31 test files (node:test)
 ├── test_doc/                  Sample documents for the extraction/validation benches
 ├── documents/*.md             Design and milestone documentation (see below)
 └── var/                       Runtime storage for document originals + artifacts (not served)

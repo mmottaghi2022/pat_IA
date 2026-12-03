@@ -38,15 +38,15 @@ The reference state is:
 | Fact | Value |
 |---|---|
 | Milestone | **M11** — movement family, per-line assembly, register views |
-| SQLite schema version | **17** (`PRAGMA user_version`) |
+| SQLite schema version | **19** (`PRAGMA user_version`) |
 | Kernel tools | **56** |
 | Internal document types (Xdocs) | **95** |
 | Standards registry documents | **95** (78 covered, 13 partial, 0 missing, 4 n/a → **92.9 %**) |
-| SQLite tables | **53** logical (+5 FTS5 shadow tables = 58 in `sqlite_master`) |
+| SQLite tables | **54** logical (+5 FTS5 shadow tables = 59 in `sqlite_master`) |
 | PostgreSQL tables | **17** (8 functions, 8 triggers; requires the `pgcrypto` extension) |
 | Chart-of-accounts codes | **48** |
 | Declared source document types | **16** (+ `unknown`) |
-| Test suite | **30 files, 462 tests** (437 pass, 0 fail, 21 gated) |
+| Test suite | **31 files, 473 tests** (448 pass, 0 fail, 21 gated) |
 
 Maintenance rule: when a count or interface changes, it changes here in the same commit as
 the code. This document carries no roadmap claims — §13 separates implemented from
@@ -130,7 +130,7 @@ behaviour is data in `movement_account_mapping`.
 
 ### 2.2 SQLite (`pat.db`) — cognitive and workflow layer
 
-53 logical tables (58 in `sqlite_master`; the extra five are FTS5 shadow tables for the
+54 logical tables (59 in `sqlite_master`; the extra five are FTS5 shadow tables for the
 document-chunk index). Grouped by concern:
 
 | Concern | Tables |
@@ -155,7 +155,7 @@ Forward-only, `PRAGMA user_version`, one transaction per migration
 `006` reporting · `007` retention · `008` source types · `009` purchase types ·
 `010` house secretary · `011` HS place FK · `012` work centres · `013` mail ·
 `014` mail intake log · `015` warehouses · `016` document actions ·
-`017` `doc_type` constraint · `018` sessions, credentials, auth events.
+`017` `doc_type` constraint · `018` sessions, credentials, auth events · `019` ledger proposals.
 
 Two lessons are encoded in the tooling:
 
@@ -540,8 +540,26 @@ posting transaction and is the only code that turns an operation into journal li
 | `balance({accountCode, currency, asOf})` | net of one account in one currency |
 | `trialBalance({asOf})` | every account, **per currency**, never summed across them |
 
-`server.js` keeps only the HTTP and tool layers: `/api/operations` and the three ledger
-tools call `posting.apply()`, so both reach the same code path. Every invariant in §2.1
+`server.js` keeps only the HTTP and tool layers: `/api/operations` and the ledger tools
+reach the same module.
+
+**Posting is two halves** (`ledger/proposals.js`, Debug_1 H1):
+
+```mermaid
+flowchart LR
+  T["tool: record_invoice<br/>(accounting scope)"] --> P["proposal<br/>status=proposed"]
+  P --> D{"a second person<br/>approves?"}
+  D -->|reject| R["status=rejected<br/>nothing posted"]
+  D -->|"approve (≠ proposer)"| A["status=approved"]
+  A --> X["posting.apply()<br/>source_ref = proposal_id"]
+  X -->|ok| S["status=posted"]
+  X -->|fail| F["status=failed<br/>approval kept as evidence"]
+```
+
+A proposal opens no ledger connection. Approval requires the accounting scope *and* a
+different person from the proposer, executes exactly the stored operation, and is keyed to
+the proposal id — so a second approval is refused by the database's unique
+`(source_ref, event_type)`, not by a flag. Every invariant in §2.1
 is enforced by the database underneath, so a handler bug becomes a refused posting rather
 than a wrong entry.
 

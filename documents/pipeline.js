@@ -538,11 +538,41 @@ function approveDocument(documentId, { actor, note = "" } = {}) {
   if (doc.status === "failed") throw new intake.IntakeError("INVALID_STATE", "A failed document cannot be approved", 409);
   if (doc.status === "validated") return { document: doc, already: true };
 
+  // Debug_1 H5: approval only refused `failed` and open blocking reviews — and a freshly
+  // uploaded document has neither, so it could be marked `validated` before anything had
+  // been converted or read. Approval is the END of the pipeline: converted, extracted, and
+  // with a validation verdict on record.
+  if (!["needs_review", "converted"].includes(doc.status)) {
+    throw new intake.IntakeError(
+      "NOT_READY",
+      `A document must be converted before it is approved (status is "${doc.status}")`,
+      409
+    );
+  }
+  const extraction = db()
+    .prepare("SELECT extraction_id FROM document_extractions WHERE document_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .get(documentId);
+  if (!extraction) {
+    throw new intake.IntakeError("NO_EXTRACTION", "Nothing was extracted from this document — approve after conversion", 409);
+  }
+
   const blocking = db()
     .prepare("SELECT review_id, code, reason FROM document_reviews WHERE document_id = ? AND status = 'open' AND severity = 'blocking'")
     .all(documentId);
   if (blocking.length) {
     throw new intake.IntakeError("BLOCKING_REVIEWS", `Cannot approve: ${blocking.length} blocking review item(s) open (${blocking.map((b) => b.code).join(", ")})`, 409);
+  }
+
+  // H5 (continued): a passed verdict is required as well. Ordered after the blocking
+  // reviews so a reviewer is told what to fix, not merely that something is wrong.
+  const verdict = db()
+    .prepare("SELECT passed FROM document_validations WHERE document_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .get(documentId);
+  if (!verdict) {
+    throw new intake.IntakeError("NO_VALIDATION", "No validation verdict on record — approve after validation", 409);
+  }
+  if (Number(verdict.passed) !== 1) {
+    throw new intake.IntakeError("VALIDATION_FAILED", "The latest validation did not pass; resolve the findings first", 409);
   }
 
   setStatus(documentId, "validated");

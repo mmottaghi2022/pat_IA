@@ -539,7 +539,7 @@ const TOOLS = [
   {
     name: "confirm_object",
     description: "Confirm a pending object or party. HIL (Ink) sets it to 'hil_approved'. Accounting (Priya) sets to 'accounting_approved' which also promotes to PostgreSQL.",
-    mode: "write", scope: ["hil"], category: "decision",
+    mode: "write", scope: ["hil", "accounting"], category: "decision",
     required: ["item_id", "status"],
     properties: {
       item_id: { type: "string", description: "The object_id or pending_id to confirm" },

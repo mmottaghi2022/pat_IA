@@ -519,7 +519,17 @@ async function withTransaction(fn, { client = null } = {}) {
   if (client) return fn(client); // caller already owns a transaction (nested call)
   const pool = pg();
   if (!pool) throw new Error("ledger posting core is not configured — call documents.configure({ pool }) first");
-  const conn = await pool.connect();
+
+  let conn;
+  try {
+    conn = await pool.connect();
+  } catch (err) {
+    // node-postgres surfaces a refused connection as an AggregateError with an EMPTY
+    // message, which reached the operator as `{"error":""}`. Name the failure instead.
+    const wrapped = new Error(`ledger database unreachable${err.code ? ` (${err.code})` : ""}: ${err.message || "connection refused"}`);
+    wrapped.code = err.code || "DB_UNAVAILABLE";
+    throw wrapped;
+  }
   try {
     await conn.query("BEGIN");
     const result = await fn(conn);

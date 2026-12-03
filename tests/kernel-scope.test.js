@@ -112,7 +112,10 @@ test("HIL persona cannot record invoices or payments", async () => {
 });
 
 test("accounting persona cannot use HIL-only tools", async () => {
-  for (const tool of ["hil_approve_all", "confirm_object", "approve_amendment"]) {
+  // confirm_object is deliberately NOT in this list any more (Debug_1 H3): the tool is
+  // reachable by both roles, and the *transition* is what is role-checked inside the
+  // handler (accounting may set accounting_approved, only hil may set hil_approved).
+  for (const tool of ["hil_approve_all", "approve_amendment"]) {
     const { result, ran } = await call(tool, priya);
     assert.equal(result.success, false);
     assert.equal(result.code, "FORBIDDEN_SCOPE");

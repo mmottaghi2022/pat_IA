@@ -227,7 +227,10 @@ test("only a provisioned validator can accept a report", async () => {
   const report = pat.prepare("SELECT * FROM mail_reports WHERE status = 'pending_validation'").get();
   assert.ok(report);
 
-  assert.throws(() => intake.validateReport(report.report_id, { validator: "Lee Park" }), (e) => e.code === "NOT_A_VALIDATOR");
+  // Debug_1 H6: the reporter cannot sign their own report...
+  assert.throws(() => intake.validateReport(report.report_id, { validator: "Lee Park" }), (e) => e.code === "SELF_VALIDATION");
+  // ...and someone without a validator grant is refused.
+  assert.throws(() => intake.validateReport(report.report_id, { validator: "Sam Okafor" }), (e) => e.code === "NOT_A_VALIDATOR");
   assert.throws(() => intake.validateReport(report.report_id, {}), (e) => e.code === "VALIDATOR_REQUIRED");
 });
 

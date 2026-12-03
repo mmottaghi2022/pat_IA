@@ -122,8 +122,11 @@ async function processMessage(messageId) {
       return { message_id: messageId, kind: "production_report", status: "unknown_station", reason };
     }
 
+    // Debug_1 H6: `allowed.length &&` meant an EMPTY authority list allowed ANYONE to
+    // report. An unprovisioned station is a configuration gap, and the safe reading of a
+    // missing allowlist is "nobody", not "everybody".
     const allowed = reportersFor(station);
-    if (allowed.length && !allowed.includes(sender.name)) {
+    if (!allowed.includes(sender.name)) {
       const reason = `${sender.name} is not provisioned to report on ${station} (reporters: ${allowed.join(", ")})`;
       logDecision({ messageId, decision: "not_authorised", detail: reason, sender });
       return { message_id: messageId, kind: "production_report", status: "not_authorised", reason };
@@ -204,7 +207,15 @@ function validateReport(reportId, { validator, decision = "validated", note = nu
     err.status = 400;
     throw err;
   }
-  if (allowed.length && !allowed.includes(validator)) {
+  // Nobody signs their own report (Debug_1 H6): the control the milestone describes is
+  // that the person who claims the numbers is not the person who accepts them.
+  if (String(validator).toLowerCase() === String(report.sender_name || "").toLowerCase()) {
+    const err = new Error(`${validator} reported this shift and cannot also validate it`);
+    err.code = "SELF_VALIDATION";
+    err.status = 403;
+    throw err;
+  }
+  if (!allowed.includes(validator)) {
     const err = new Error(`${validator} is not a validator for ${report.work_center_code} (validators: ${allowed.join(", ")})`);
     err.code = "NOT_A_VALIDATOR";
     err.status = 403;
