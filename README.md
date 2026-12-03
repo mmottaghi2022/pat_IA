@@ -142,7 +142,7 @@ flowchart TB
 
 ### 3.1 PostgreSQL — enterprise data foundation
 
-The authoritative, transactional layer. 16 tables across two schemas:
+The authoritative, transactional layer. 17 tables across two schemas:
 
 | Schema | Tables | Role |
 |---|---|---|
@@ -369,7 +369,7 @@ schematron conformance checking is **not** implemented.
 
 - **Double-entry ledger** with an event per business fact and journal lines per event;
   amounts are `NUMERIC(18,2)`; every event is checked to balance **per currency** by a
-  deferred constraint trigger.
+  deferred constraint trigger — a cross-currency "balance" is refused.
 - **Normal-balance enforcement** at account creation (asset/expense debit-normal,
   liability/equity/revenue credit-normal).
 - **Immutable postings**: triggers reject `UPDATE`/`DELETE` on entries, and on posted
@@ -384,8 +384,12 @@ schematron conformance checking is **not** implemented.
 - **48 accounts** are seeded in `seed.sql` and mirrored in `documents/xdoc-catalog.js`
   (`ACCOUNT_CODES`), so an internal document's legs can never reference an account the
   books do not have — a divergence is a test failure, not a runtime surprise.
-- **Event hash chain**: each event records `prev_hash` and a SHA-256 hash of the previous
-  hash plus its identity fields.
+- **Hash chain over content**: `ledger.chain` links each posted event by a SHA-256 over its
+  identity *and every line*, appended after the entries exist and under an advisory lock;
+  `GET /api/ledger/verify-chain` recomputes the hashes and reports any break or any posted
+  event that never reached the chain.
+- **Idempotency**: one posting per `(source_ref, event_type)`, so a client retrying after a
+  timeout cannot double-post — while an invoice and its price variance remain two events.
 - **Derived reporting**: trial balance, P&L, balance sheet and cash-flow extracts are
   computed views over entries; the repository also contains statement documents (FS-01…)
   that articulate with them.
@@ -672,7 +676,7 @@ test status was obtained.
 
 | Area | Status | Evidence |
 |---|---|---|
-| PostgreSQL enterprise data foundation | **Implemented** | `schema.sql` (16 tables, 4 functions, 5 triggers) |
+| PostgreSQL enterprise data foundation | **Implemented** | `schema.sql` (17 tables, 8 functions, 8 triggers) |
 | SQLite cognitive/workflow state | **Implemented** | 53 tables (+5 FTS5 shadow) at migration 18 |
 | Double-entry accounting (balance, normal balance) | **Implemented** | Constraint triggers + `postJournalEntry` |
 | Immutable postings + reversal correction | **Implemented** | `block_mutation` triggers; reversal operation |

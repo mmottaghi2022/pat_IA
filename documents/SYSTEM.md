@@ -43,7 +43,7 @@ The reference state is:
 | Internal document types (Xdocs) | **95** |
 | Standards registry documents | **95** (78 covered, 13 partial, 0 missing, 4 n/a → **92.9 %**) |
 | SQLite tables | **53** logical (+5 FTS5 shadow tables = 58 in `sqlite_master`) |
-| PostgreSQL tables | **16** (4 functions, 5 triggers; requires the `pgcrypto` extension) |
+| PostgreSQL tables | **17** (8 functions, 8 triggers; requires the `pgcrypto` extension) |
 | Chart-of-accounts codes | **48** |
 | Declared source document types | **16** (+ `unknown`) |
 | Test suite | **27 files, 415 tests** (414 pass, 0 fail, 1 skipped) |
@@ -103,11 +103,11 @@ Why the split is load-bearing:
 
 ### 2.1 PostgreSQL — enterprise data foundation
 
-16 tables across two schemas:
+17 tables across two schemas:
 
 | Schema | Tables | Role |
 |---|---|---|
-| `ledger` | `accounts`, `events`, `entries`, `price_index_readings` | Chart of accounts, business events, journal lines |
+| `ledger` | `accounts`, `events`, `entries`, `chain`, `price_index_readings` | Chart of accounts, business events, journal lines, the hash chain |
 | `core` | `warehouses`, `items`, `batches`, `boms`, `bom_lines`, `stock_movements`, `movement_batch_consumption`, `movement_account_mapping`, `parties`, `org_nodes`, `documents`, `followups` | Masters, BOM structure, inventory movements, parties |
 
 `schema.sql` installs **`pgcrypto`** explicitly: `ledger.compute_event_hash()` calls

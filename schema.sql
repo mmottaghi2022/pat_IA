@@ -88,6 +88,14 @@ CREATE TABLE ledger.events (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Debug_1 H10: `source_ref` was not unique and there were no idempotency keys, so a
+-- client retrying after a timeout could post the same invoice twice. Scoped to
+-- (source_ref, event_type) so one reference may carry several DIFFERENT events — an
+-- invoice and its price variance — while a repeat of the same event is refused.
+CREATE UNIQUE INDEX uq_events_source_ref_type
+    ON ledger.events (source_ref, event_type)
+    WHERE source_ref IS NOT NULL;
+
 CREATE TABLE ledger.entries (
     entry_id        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     event_id        UUID NOT NULL REFERENCES ledger.events(event_id),
@@ -106,20 +114,55 @@ CREATE INDEX idx_entries_tags ON ledger.entries USING GIN (tags);
 
 -- Enforce double-entry balance: every event's entries must net to zero.
 -- Deferred so multi-statement inserts within a transaction can complete first.
+-- Debug_1 H7: the comparison summed debits and credits ACROSS currencies, so
+-- "100 USD debit against 100 EUR credit" was accepted as balanced. An event must
+-- balance within each currency it touches; currencies are never netted against
+-- each other (they are translated only for presentation).
 CREATE OR REPLACE FUNCTION ledger.check_event_balance() RETURNS TRIGGER AS $$
 DECLARE
-    total_debit NUMERIC(18,2);
-    total_credit NUMERIC(18,2);
+    r RECORD;
+    checked BOOLEAN := false;
 BEGIN
-    SELECT COALESCE(SUM(debit_amount),0), COALESCE(SUM(credit_amount),0)
-      INTO total_debit, total_credit
-      FROM ledger.entries WHERE event_id = NEW.event_id;
-    IF total_debit <> total_credit THEN
-        RAISE EXCEPTION 'Event % does not balance: debit % <> credit %', NEW.event_id, total_debit, total_credit;
+    FOR r IN
+        SELECT currency,
+               COALESCE(SUM(debit_amount),0)  AS total_debit,
+               COALESCE(SUM(credit_amount),0) AS total_credit
+          FROM ledger.entries
+         WHERE event_id = NEW.event_id
+         GROUP BY currency
+    LOOP
+        checked := true;
+        IF r.total_debit <> r.total_credit THEN
+            RAISE EXCEPTION 'Event % does not balance in %: debit % <> credit %',
+                NEW.event_id, r.currency, r.total_debit, r.total_credit;
+        END IF;
+    END LOOP;
+
+    IF NOT checked THEN
+        RAISE EXCEPTION 'Event % has no entries — a posted event must carry at least one line', NEW.event_id;
     END IF;
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
+-- A posted event with NO entries is invisible to the balance check (which only runs when
+-- a line is inserted) and to the chain (which is appended by a line). It is therefore a
+-- hole in the books that nothing reports. Deferred to commit, by which time any entries
+-- for the event exist. Found while testing wave 3: an event committed alone left
+-- "posted but never chained" in verify_chain().
+CREATE OR REPLACE FUNCTION ledger.assert_event_has_entries() RETURNS TRIGGER AS $$
+BEGIN
+    IF NEW.status = 'posted' AND NOT EXISTS (SELECT 1 FROM ledger.entries WHERE event_id = NEW.event_id) THEN
+        RAISE EXCEPTION 'Event % is posted but has no entries — a posting is at least two lines', NEW.event_id;
+    END IF;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER trg_assert_event_has_entries
+    AFTER INSERT OR UPDATE ON ledger.events
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION ledger.assert_event_has_entries();
 
 CREATE CONSTRAINT TRIGGER trg_check_event_balance
     AFTER INSERT ON ledger.entries
@@ -142,21 +185,144 @@ CREATE TRIGGER trg_block_events_mutation
     FOR EACH ROW WHEN (OLD.status = 'posted')
     EXECUTE FUNCTION ledger.block_mutation();
 
--- Hash chain: each event's hash includes the previous event's hash.
-CREATE OR REPLACE FUNCTION ledger.compute_event_hash() RETURNS TRIGGER AS $$
+-- ============================================================================
+-- Hash chain over CONTENT (Debug_1 H8)
+--
+-- The first version hashed (prev_hash, event_id, type, timestamp) — no amounts, no
+-- accounts, no actor. A changed figure left the chain perfectly valid, and the
+-- predecessor was chosen by `ORDER BY created_at DESC LIMIT 1` with no lock and no
+-- tiebreaker, so two events in one transaction could fork it.
+--
+-- The chain is now a separate append-only table, written when the event's entries
+-- already exist (deferred to commit), over a monotonic sequence, under an advisory
+-- lock. `ledger.events.prev_hash/hash` are legacy columns and stay empty for new
+-- events; the authoritative chain is ledger.chain.
+-- ============================================================================
+
+CREATE TABLE ledger.chain (
+    seq          BIGSERIAL PRIMARY KEY,
+    event_id     UUID NOT NULL UNIQUE REFERENCES ledger.events(event_id),
+    content_hash TEXT NOT NULL,
+    prev_hash    TEXT NOT NULL,
+    hash         TEXT NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+/**
+ * Canonical content hash of an event: its identity plus every line, ordered so that
+ * the same event always hashes the same way and a changed amount changes the hash.
+ */
+CREATE OR REPLACE FUNCTION ledger.compute_event_hash(p_event_id UUID) RETURNS TEXT AS $$
+DECLARE
+    e RECORD;
+    body TEXT;
+BEGIN
+    SELECT event_id, event_type, source_ref, created_by, event_timestamp
+      INTO e FROM ledger.events WHERE event_id = p_event_id;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT coalesce(string_agg(
+             a.code || '|' || en.debit_amount::TEXT || '|' || en.credit_amount::TEXT || '|' || en.currency,
+             E'\n' ORDER BY a.code, en.debit_amount, en.credit_amount, en.currency, en.entry_id
+           ), '')
+      INTO body
+      FROM ledger.entries en JOIN ledger.accounts a USING (account_id)
+     WHERE en.event_id = p_event_id;
+
+    RETURN encode(digest(
+        e.event_id::TEXT || '|' || e.event_type || '|' || coalesce(e.source_ref,'') || '|' ||
+        e.created_by || '|' || e.event_timestamp::TEXT || E'\n' || body, 'sha256'), 'hex');
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+/**
+ * Append the event to the chain, once. Deferred to commit so the entries exist.
+ * The advisory lock serialises concurrent posters: without it two transactions can
+ * read the same predecessor and fork the chain.
+ */
+CREATE OR REPLACE FUNCTION ledger.append_chain() RETURNS TRIGGER AS $$
 DECLARE
     last_hash TEXT;
+    content   TEXT;
 BEGIN
-    SELECT hash INTO last_hash FROM ledger.events ORDER BY created_at DESC LIMIT 1;
-    NEW.prev_hash := COALESCE(last_hash, 'GENESIS');
-    NEW.hash := encode(digest(NEW.prev_hash || NEW.event_id::TEXT || NEW.event_type || NEW.event_timestamp::TEXT, 'sha256'), 'hex');
+    PERFORM pg_advisory_xact_lock(hashtext('ledger.chain'));
+
+    -- Already appended (several entry rows can arrive for one event).
+    IF EXISTS (SELECT 1 FROM ledger.chain WHERE event_id = NEW.event_id) THEN
+        RETURN NULL;
+    END IF;
+    IF (SELECT status FROM ledger.events WHERE event_id = NEW.event_id) <> 'posted' THEN
+        RETURN NULL;                       -- drafts are not chained
+    END IF;
+
+    content   := ledger.compute_event_hash(NEW.event_id);
+    SELECT hash INTO last_hash FROM ledger.chain ORDER BY seq DESC LIMIT 1;
+
+    INSERT INTO ledger.chain (event_id, content_hash, prev_hash, hash)
+    VALUES (NEW.event_id, content, COALESCE(last_hash, 'GENESIS'),
+            encode(digest(COALESCE(last_hash, 'GENESIS') || content, 'sha256'), 'hex'));
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER trg_append_chain
+    AFTER INSERT ON ledger.entries
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION ledger.append_chain();
+
+/**
+ * Verify the chain: recompute every content hash from the current rows and check the
+ * linkage. A row with ok = false means the entry content changed after posting, or the
+ * chain was forked. Debug_1 H8: there was no verifier at all.
+ */
+CREATE OR REPLACE FUNCTION ledger.verify_chain() RETURNS TABLE (seq BIGINT, event_id UUID, ok BOOLEAN, reason TEXT) AS $$
+DECLARE
+    r RECORD;
+    expected_prev TEXT := 'GENESIS';
+    recomputed TEXT;
+BEGIN
+    -- A posted event with no chain row is a hole: report it before checking linkage.
+    FOR r IN
+        SELECT e.event_id FROM ledger.events e
+         WHERE e.status = 'posted'
+           AND NOT EXISTS (SELECT 1 FROM ledger.chain c2 WHERE c2.event_id = e.event_id)
+    LOOP
+        RETURN QUERY SELECT NULL::BIGINT, r.event_id, false, 'posted but never chained'::TEXT;
+    END LOOP;
+
+    FOR r IN SELECT c.seq, c.event_id, c.content_hash, c.prev_hash, c.hash FROM ledger.chain c ORDER BY c.seq LOOP
+        IF r.prev_hash <> expected_prev THEN
+            RETURN QUERY SELECT r.seq, r.event_id, false, 'prev_hash does not link to the previous row'::TEXT;
+        ELSE
+            recomputed := ledger.compute_event_hash(r.event_id);
+            IF recomputed IS DISTINCT FROM r.content_hash THEN
+                RETURN QUERY SELECT r.seq, r.event_id, false, 'entry content changed after posting'::TEXT;
+            ELSIF encode(digest(r.prev_hash || r.content_hash, 'sha256'), 'hex') <> r.hash THEN
+                RETURN QUERY SELECT r.seq, r.event_id, false, 'hash does not match prev_hash + content'::TEXT;
+            ELSE
+                RETURN QUERY SELECT r.seq, r.event_id, true, NULL::TEXT;
+            END IF;
+        END IF;
+        expected_prev := r.hash;
+    END LOOP;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+-- An event is CLOSED once it is in the chain: a correction is a new, offsetting event.
+CREATE OR REPLACE FUNCTION ledger.block_closed_event_entries() RETURNS TRIGGER AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM ledger.chain WHERE event_id = NEW.event_id) THEN
+        RAISE EXCEPTION 'Event % is closed — a correction is a new offsetting event, never an extra line', NEW.event_id;
+    END IF;
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trg_compute_event_hash
-    BEFORE INSERT ON ledger.events
-    FOR EACH ROW EXECUTE FUNCTION ledger.compute_event_hash();
+CREATE TRIGGER trg_block_closed_event_entries
+    BEFORE INSERT ON ledger.entries
+    FOR EACH ROW EXECUTE FUNCTION ledger.block_closed_event_entries();
 
 -- ============================================================================
 -- 3. PROJECTIONS / SMART REPORTS (Section 4 of design doc)
@@ -218,6 +384,10 @@ CREATE TABLE core.items (
 CREATE TABLE core.batches (
     batch_id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     item_id             UUID NOT NULL REFERENCES core.items(item_id),
+    -- Debug_1 H13: stock was tracked per item only, so an issue against warehouse A
+    -- could consume warehouse B's batch. Nullable so existing rows stay valid; every
+    -- new batch must name its location (enforced by the posting code from wave 4).
+    warehouse_id        UUID REFERENCES core.warehouses(warehouse_id),
     receipt_movement_id UUID,  -- FK added after stock_movements is created
     unit_cost           NUMERIC(18,4) NOT NULL,
     quantity_received   NUMERIC(18,4) NOT NULL,
@@ -269,6 +439,13 @@ ALTER TABLE core.batches
     FOREIGN KEY (receipt_movement_id) REFERENCES core.stock_movements(movement_id);
 
 -- Junction table: which batch(es) an Issue/Sale/Transfer movement consumed
+-- Debug_1 K6: recording a consumption row did not reduce the batch, and nothing in the
+-- database noticed. The weighted-average branch posted cost while stock stayed put, so
+-- the ledger and the warehouse drifted apart permanently. The trigger makes the batch
+-- the single place stock moves — a handler can no longer "forget" — and the existing
+-- CHECK (quantity_remaining >= 0) turns an over-issue into a database error.
+-- Receipts write a provenance row for the batch they create, and must not decrement it;
+-- that distinction is the movement's type, not a flag the caller could get wrong.
 CREATE TABLE core.movement_batch_consumption (
     movement_id         UUID NOT NULL REFERENCES core.stock_movements(movement_id),
     batch_id            UUID NOT NULL REFERENCES core.batches(batch_id),
@@ -276,6 +453,35 @@ CREATE TABLE core.movement_batch_consumption (
     unit_cost_used      NUMERIC(18,4) NOT NULL,
     PRIMARY KEY (movement_id, batch_id)
 );
+
+CREATE OR REPLACE FUNCTION core.apply_batch_consumption() RETURNS TRIGGER AS $$
+DECLARE
+    kind core.movement_type;
+BEGIN
+    SELECT movement_type INTO kind FROM core.stock_movements WHERE movement_id = NEW.movement_id;
+
+    -- A receipt CREATES the batch: its provenance row records what arrived, and
+    -- decrementing here would zero the stock it just brought in.
+    IF kind = 'receipt' THEN
+        RETURN NEW;
+    END IF;
+
+    UPDATE core.batches
+       SET quantity_remaining = quantity_remaining - NEW.quantity_consumed
+     WHERE batch_id = NEW.batch_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Batch % not found while consuming for movement %', NEW.batch_id, NEW.movement_id;
+    END IF;
+    -- quantity_remaining >= 0 is a CHECK on the table: an over-issue raises there,
+    -- with the batch id in the message, and the whole movement rolls back.
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_apply_batch_consumption
+    AFTER INSERT ON core.movement_batch_consumption
+    FOR EACH ROW EXECUTE FUNCTION core.apply_batch_consumption();
 
 -- Movement-type -> debit/credit account mapping (Section 7), versioned like a skill.
 CREATE TABLE core.movement_account_mapping (

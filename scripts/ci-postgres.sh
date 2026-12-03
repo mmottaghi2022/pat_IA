@@ -76,21 +76,27 @@ say "4/5  the invariants the DDL claims"
 "${PSQL[@]}" -d core -tAc "SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto'" | grep -q 1 \
   || { echo "✗ pgcrypto missing — compute_event_hash() cannot work" >&2; exit 1; }
 # a balanced event posts
-EV=$("${PSQL[@]}" -d core -tAc "INSERT INTO ledger.events (event_type, description, created_by, status) VALUES ('test','ci','ci','posted') RETURNING event_id")
-# Both legs in ONE statement: the balance check is a DEFERRED constraint trigger, so it
-# fires at the end of the transaction that closes the event. Two separate psql calls are
-# two transactions, and the first one legitimately fails.
-"${PSQL[@]}" -d core -tAc "INSERT INTO ledger.entries (event_id, account_id, debit_amount, credit_amount)
-  SELECT '$EV', account_id,
-         CASE WHEN code = '1200' THEN 10 ELSE 0 END,
-         CASE WHEN code = '2100' THEN 10 ELSE 0 END
-    FROM ledger.accounts WHERE code IN ('1200','2100')" >/dev/null
+# The event and both legs in ONE statement: the balance check, the "a posted event must
+# have entries" check and the chain append are all DEFERRED constraint triggers, so they
+# fire at the end of the transaction that closes the event. Separate psql calls are
+# separate transactions, and an event alone is (correctly) refused.
+EV=$("${PSQL[@]}" -d core -tAc "WITH ev AS (
+    INSERT INTO ledger.events (event_type, description, created_by, status)
+    VALUES ('test','ci','ci','posted') RETURNING event_id
+  ), lines AS (
+    INSERT INTO ledger.entries (event_id, account_id, debit_amount, credit_amount)
+    SELECT ev.event_id, account_id,
+           CASE WHEN code = '1200' THEN 10 ELSE 0 END,
+           CASE WHEN code = '2100' THEN 10 ELSE 0 END
+      FROM ev, ledger.accounts WHERE code IN ('1200','2100')
+  ) SELECT event_id FROM ev")
 echo "  ✓ a balanced event posts and is hashed"
 # an unbalanced one is refused by the deferred constraint trigger
-EV2=$("${PSQL[@]}" -d core -tAc "INSERT INTO ledger.events (event_type, description, created_by, status) VALUES ('test','unbalanced','ci','posted') RETURNING event_id")
 if "${PSQL[@]}" -d core -c "BEGIN;
+  WITH ev AS (INSERT INTO ledger.events (event_type, description, created_by, status)
+              VALUES ('test','unbalanced','ci','posted') RETURNING event_id)
   INSERT INTO ledger.entries (event_id, account_id, debit_amount, credit_amount)
-    SELECT '$EV2', account_id, 10, 0 FROM ledger.accounts WHERE code='1200';
+    SELECT ev.event_id, account_id, 10, 0 FROM ev, ledger.accounts WHERE code='1200';
   COMMIT;" >/dev/null 2>&1; then
   echo "✗ an unbalanced event was accepted" >&2
   exit 1
@@ -102,6 +108,30 @@ if "${PSQL[@]}" -d core -c "UPDATE ledger.entries SET debit_amount = 99 WHERE ev
   exit 1
 fi
 echo "  ✓ posted entries are immutable"
+# the chain covers content and verifies (Debug_1 H8)
+CHAIN_OK=$("${PSQL[@]}" -d core -tAc "SELECT bool_and(ok) FROM ledger.verify_chain()")
+[ "$CHAIN_OK" = "t" ] || { echo "✗ ledger.verify_chain() reports a broken chain" >&2; exit 1; }
+# a posted event with no entries cannot be committed at all
+if "${PSQL[@]}" -d core -c "INSERT INTO ledger.events (event_type, description, created_by, status) VALUES ('orphan','orphan','ci','posted')" >/dev/null 2>&1; then
+  echo "✗ a posted event with no entries was accepted" >&2
+  exit 1
+fi
+echo "  ✓ a posted event with no entries is refused"
+# a cross-currency event is refused (Debug_1 H7)
+if "${PSQL[@]}" -d core -c "WITH ev AS (
+    INSERT INTO ledger.events (event_type, description, created_by, status)
+    VALUES ('fx','cross','ci','posted') RETURNING event_id
+  ), lines AS (
+    INSERT INTO ledger.entries (event_id, account_id, debit_amount, credit_amount, currency)
+    SELECT ev.event_id, account_id, 100, 0, 'USD' FROM ev, ledger.accounts WHERE code='1200'
+    UNION ALL
+    SELECT ev.event_id, account_id, 0, 100, 'EUR' FROM ev, ledger.accounts WHERE code='2100'
+  ) SELECT 1" >/dev/null 2>&1; then
+  echo "✗ a cross-currency event was accepted" >&2
+  exit 1
+fi
+echo "  ✓ a cross-currency event is refused"
+
 # a contra account with the type's own normal balance is refused
 if "${PSQL[@]}" -d core -c "INSERT INTO ledger.accounts (code,name,level,account_type,normal_balance,is_contra) VALUES ('9999','bad',4,'asset','debit',true)" >/dev/null 2>&1; then
   echo "✗ a mis-flagged contra account was accepted" >&2

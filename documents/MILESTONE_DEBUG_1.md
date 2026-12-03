@@ -1,6 +1,6 @@
 # Debug_1 — external code-review remediation register
 
-> **Status: OPEN — waves 1 and 2 landed.** All 42 findings were reproduced against the code
+> **Status: OPEN — waves 1–3a landed.** All 42 findings were reproduced against the code
 > on 2026-12-01. **Wave 1 (access control)** is implemented and verified against the running
 > server (§1.1). **Wave 2 (installability + a PostgreSQL harness)** is implemented and
 > verified on an empty database (§1.2). Waves 3–5 remain open, and wave 3 now has an
@@ -117,6 +117,42 @@ refused, posted entries are immutable, a mis-flagged contra account is refused.
 The first draft of that file "passed" 7 of 11 tests because it executed the correct SQL
 itself — a test that proves the test. It was rewritten to assert only what must hold
 whatever code writes the rows: a constraint, a trigger or a verifier.
+
+### 1.3 Wave 3a result — the invariants are in the database
+
+D-CORE-1a was "make PostgreSQL enforce what must never break, before any rewrite". The
+seven failing contracts from §1.2 are now green, and the fixes are DDL:
+
+| Contract | Was | Now |
+|---|---|---|
+| H7 cross-currency balance | `SUM(debit) <> SUM(credit)` across currencies | per-currency comparison (a note in EUR and a note in USD never net) |
+| H8 hash covers content | id/type/timestamp only | `ledger.compute_event_hash(event_id)` hashes the identity **and every line** (account, debit, credit, currency) |
+| H8 verifier | none existed | `ledger.verify_chain()` recomputes every hash, checks linkage, and reports posted events that never reached the chain |
+| H9 lines added to a posted event | triggers covered UPDATE/DELETE only | the chain row closes the event: `block_closed_event_entries` refuses any later line |
+| H10 retry double-post | `source_ref` not unique | unique `(source_ref, event_type)` — a retry collides, an invoice and its price variance do not |
+| K6 consumption moved no stock | nothing tied consumption to `quantity_remaining` | `apply_batch_consumption` decrements the batch (a receipt's provenance row is skipped, by movement type) |
+| H13 batches had no location | — | `core.batches.warehouse_id` |
+
+Two findings came out of building this, both recorded rather than smoothed over:
+
+1. **A posted event with zero entries could be committed.** The balance check only runs
+   when a line is inserted, so an event inserted alone was invisible to it *and* to the
+   chain. Found because the CI fixture inserted the event and the lines in two separate
+   `psql` calls; `assert_event_has_entries` (deferred) now refuses it, and the CI asserts
+   the refusal.
+2. **The FIFO branch decremented stock itself.** With the trigger in place that would have
+   decremented twice, so the explicit `UPDATE core.batches` was removed: the database is
+   now the single place stock moves, and the weighted-average branch inherits the
+   behaviour it never had.
+
+The upgrade path for an existing database is `migrations/upgrades/001_wave3_invariants.sql`
+(create-or-replace + a backfill that chains the postings already there). Verified on a
+simulated pre-wave-3 database: the legacy event was chained, `verify_chain()` returned
+true, a re-run was a no-op, and a new posting afterwards chained correctly.
+
+Still open in §6 (D-CORE-1b/1c): the posting core is **not** extracted yet, and there is no
+Rust service. H13 is a column, not yet a rule the posting code enforces; the handler still
+does not require a warehouse on a movement.
 
 ## 2. What could and could not be tested
 
@@ -339,7 +375,7 @@ Required before any posting code is called "traceable":
 | **0** | Verify | all 42 | **done** — this document |
 | **1** | Access control | K1–K4, N7, N8, M8, M9, M13 | **✅ done (2026-12-02)** — loopback bind; session gate before every route; `public/` only; identity from the session; injection closed; no credentials printed; 23 tests in `tests/security-wave1.test.js` |
 | **2** | Install + tests | K5, H15 | **✅ done (2026-12-02)** — `setup.sh` fails on SQL errors and asserts the result; `scripts/ci-postgres.sh` reproduces an empty-database install on a throwaway cluster; `tests/pg-posting-contract.test.js` encodes the wave-3 backlog (7 failing invariants, 2 guards) |
-| **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | §6.5 criteria 1–3 |
+| **3** | Core invariants + extraction (+ Rust) | K6, H7–H14; D-CORE-1 | **3a ✅ done (2026-12-02)**: all seven invariants are DDL and the contract suite is 9/9. **3b/3c open**: extract the core behind post/reverse/balance, then the Rust service, with criterion §6.5.3 (both implementations agree) still unmet |
 | **4** | One posting path | H1–H6, M1–M5 | only proposals from tools/routes; approval binds the displayed values; one writer |
 | **5** | Structure and truth | M6–M15, N1–N6 | `server.js` decomposed; every README claim backed by a test |
 
@@ -421,6 +457,16 @@ examine them and this milestone does not claim to.
 | `scripts/ci-postgres.sh` | new: throwaway cluster + empty-database install gate + DDL invariant checks |
 | `tests/pg-posting-contract.test.js` | new: 9 database-level contracts, gated by `PAT_TEST_PG` |
 | `package.json` | `ci:postgres`, `test:postgres` scripts |
+
+### Wave 3a files
+
+| File | Change |
+|---|---|
+| `schema.sql` | per-currency balance + "posted must have entries"; `ledger.chain`; content hash; `append_chain` under an advisory lock; `verify_chain`; closed-event guard; idempotency index; `apply_batch_consumption`; `core.batches.warehouse_id` |
+| `migrations/upgrades/001_wave3_invariants.sql` | upgrade-only path for existing databases, with a backfill of the chain |
+| `server.js` | FIFO branch no longer decrements stock (the trigger owns it); `GET /api/ledger/verify-chain` |
+| `scripts/ci-postgres.sh` | asserts the chain and the cross-currency refusal; fixtures post event + lines atomically |
+| `tests/pg-posting-contract.test.js` | fixtures corrected (a line cannot be both debit and credit; `created_by` is required; an event cannot commit alone) |
 
 **Operator account.** An `admin` person (role `admin`) was created on demand with
 `scripts/set-credential.js --create --role admin`. The role has **no implicit scope**;

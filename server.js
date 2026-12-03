@@ -1098,7 +1098,9 @@ async function handleStockMovement(client, op) {
         const take = Math.min(remaining, Number(b.quantity_remaining));
         totalCost += take * Number(b.unit_cost);
         remaining -= take;
-      await client.query(`UPDATE core.batches SET quantity_remaining = quantity_remaining - $1 WHERE batch_id = $2`, [take, b.batch_id]);
+      // Stock moves in the database trigger, not here (Debug_1 K6): the FIFO branch
+      // and the weighted-average branch must not each own a copy of that arithmetic,
+      // and the weighted one had forgotten it entirely.
       await client.query(
         `INSERT INTO core.movement_batch_consumption (movement_id, batch_id, quantity_consumed, unit_cost_used) VALUES ($1,$2,$3,$4)`,
         [movementId, b.batch_id, take, b.unit_cost]
@@ -1516,6 +1518,23 @@ app.get("/api/ledger/accounts", async (_req, res) => {
     ORDER BY code
   `);
   res.json(r.rows);
+});
+
+// Verify the ledger hash chain (Debug_1 H8). Before this there was no verifier at all:
+// the chain could be broken and nothing would say so.
+app.get("/api/ledger/verify-chain", async (_req, res) => {
+  try {
+    const rows = (await pool.query("SELECT seq, event_id, ok, reason FROM ledger.verify_chain()")).rows;
+    const bad = rows.filter((r) => !r.ok);
+    return res.status(bad.length ? 409 : 200).json({
+      ok: bad.length === 0,
+      checked: rows.length,
+      failures: bad,
+      note: "content hashes are recomputed from the current entries, so a changed amount breaks the chain",
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 app.get("/api/ledger/trial-balance", async (_req, res) => {
