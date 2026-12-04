@@ -1,0 +1,24 @@
+{
+  "dataset_version": 1,
+  "purpose": "Reproducible multilingual semantic-similarity set for evaluating Apple NaturalLanguage embeddings in Pat_IA",
+  "languages": ["en", "es", "fa"],
+  "notes": [
+    "Each pair declares langA/langB. A model is only scored on a pair whose languages it covers; otherwise the pair is reported as not_supported, never scored.",
+    "Persian is included deliberately: if an embedding backend cannot represent fa, it cannot serve Pat_IA."
+  ],
+  "pairs": [
+    {"id": "en-para-1", "group": "same_language_paraphrase", "langA": "en", "langB": "en", "a": "Unpaid supplier invoices", "b": "Outstanding vendor bills"},
+    {"id": "en-para-2", "group": "same_language_paraphrase", "langA": "en", "langB": "en", "a": "Unpaid supplier invoices", "b": "Invoices from suppliers that have not been paid yet"},
+    {"id": "en-unrel-1", "group": "unrelated", "langA": "en", "langB": "en", "a": "Unpaid supplier invoices", "b": "The weather in the mountains is cold in winter"},
+    {"id": "en-unrel-2", "group": "unrelated", "langA": "en", "langB": "en", "a": "Customer payment overdue", "b": "Quarterly marketing budget for social media"},
+    {"id": "es-para-1", "group": "same_language_paraphrase", "langA": "es", "langB": "es", "a": "Facturas pendientes de proveedores", "b": "Facturas de proveedores sin pagar"},
+    {"id": "es-unrel-1", "group": "unrelated", "langA": "es", "langB": "es", "a": "Facturas pendientes de proveedores", "b": "El clima en las montañas es frío en invierno"},
+    {"id": "fa-para-1", "group": "same_language_paraphrase", "langA": "fa", "langB": "fa", "a": "فاکتورهای پرداخت‌نشده تأمین‌کنندگان", "b": "بدهی‌های پرداخت‌نشده به فروشندگان"},
+    {"id": "fa-unrel-1", "group": "unrelated", "langA": "fa", "langB": "fa", "a": "فاکتورهای پرداخت‌نشده تأمین‌کنندگان", "b": "هوا در کوهستان در زمستان سرد است"},
+    {"id": "x-en-es", "group": "cross_language", "langA": "en", "langB": "es", "a": "Unpaid supplier invoices", "b": "Facturas pendientes de proveedores"},
+    {"id": "x-en-fa", "group": "cross_language", "langA": "en", "langB": "fa", "a": "Unpaid supplier invoices", "b": "فاکتورهای پرداخت‌نشده تأمین‌کنندگان"},
+    {"id": "x-es-fa", "group": "cross_language", "langA": "es", "langB": "fa", "a": "Facturas pendientes de proveedores", "b": "فاکتورهای پرداخت‌نشده تأمین‌کنندگان"},
+    {"id": "x-en-es-overdue", "group": "cross_language", "langA": "en", "langB": "es", "a": "Customer payment overdue", "b": "Pago del cliente vencido"},
+    {"id": "x-en-fa-overdue", "group": "cross_language", "langA": "en", "langB": "fa", "a": "Customer payment overdue", "b": "پرداخت معوق مشتری"}
+  ]
+}

@@ -1,0 +1,1236 @@
+{
+  "backends_tested" : [
+    {
+      "dimension" : 640,
+      "name" : "NLEmbedding.sentence[es]",
+      "verdict" : "partial"
+    },
+    {
+      "dimension" : 640,
+      "name" : "NLEmbedding.sentence[it]",
+      "verdict" : "partial"
+    },
+    {
+      "dimension" : 512,
+      "name" : "NLEmbedding.sentence[en]",
+      "verdict" : "partial"
+    },
+    {
+      "dimension" : 512,
+      "name" : "NLContextualEmbedding[12784592-5D67-4F4C-83D6-A346519146AE]",
+      "verdict" : "partial"
+    },
+    {
+      "dimension" : 512,
+      "name" : "NLContextualEmbedding[5C45D94E-BAB4-4927-94B6-8B5745C46289]",
+      "verdict" : "partial"
+    }
+  ],
+  "contextual_models" : [
+    {
+      "dimension" : 512,
+      "hasAvailableAssets" : true,
+      "inference_ok" : true,
+      "languages" : [
+        "cs",
+        "da",
+        "de",
+        "en",
+        "es",
+        "fi",
+        "fr",
+        "hr",
+        "hu",
+        "id",
+        "it",
+        "nb",
+        "nl",
+        "pl",
+        "pt",
+        "ro",
+        "sk",
+        "sv",
+        "tr",
+        "vi"
+      ],
+      "loaded" : true,
+      "maximumSequenceLength" : 256,
+      "modelIdentifier" : "5C45D94E-BAB4-4927-94B6-8B5745C46289",
+      "probe" : "language:en",
+      "revision" : 1,
+      "scripts" : [
+        "NLScript(_rawValue: Latn)"
+      ],
+      "token_count" : 9
+    },
+    {
+      "assets_required_download" : true,
+      "dimension" : 512,
+      "hasAvailableAssets" : false,
+      "languages" : [
+        "bg",
+        "uk",
+        "ru",
+        "kk"
+      ],
+      "loaded" : false,
+      "maximumSequenceLength" : 256,
+      "modelIdentifier" : "FCDCF262-68F6-4446-8C4E-371491BC04A2",
+      "probe" : "language:ru",
+      "revision" : 1,
+      "scripts" : [
+        "NLScript(_rawValue: Cyrl)"
+      ]
+    },
+    {
+      "assets_required_download" : true,
+      "dimension" : 512,
+      "hasAvailableAssets" : false,
+      "languages" : [
+        "ar",
+        "ars"
+      ],
+      "loaded" : false,
+      "maximumSequenceLength" : 256,
+      "modelIdentifier" : "8D8CD1B6-1D0E-4ADF-8D75-B5FD5F125186",
+      "probe" : "language:ar",
+      "revision" : 1,
+      "scripts" : [
+        "NLScript(_rawValue: Arab)"
+      ]
+    },
+    {
+      "assets_required_download" : true,
+      "dimension" : 512,
+      "hasAvailableAssets" : false,
+      "languages" : [
+        "hi",
+        "mr",
+        "bn",
+        "ur",
+        "pa-Guru",
+        "ta",
+        "te",
+        "gu",
+        "kn",
+        "ml"
+      ],
+      "loaded" : false,
+      "maximumSequenceLength" : 256,
+      "modelIdentifier" : "FC4A7469-2001-45D6-9AD7-A7110800DBCA",
+      "probe" : "language:hi",
+      "revision" : 1,
+      "scripts" : [
+        "NLScript(_rawValue: Beng)",
+        "NLScript(_rawValue: Deva)",
+        "NLScript(_rawValue: Gujr)",
+        "NLScript(_rawValue: Knda)",
+        "NLScript(_rawValue: Mlym)",
+        "NLScript(_rawValue: Taml)",
+        "NLScript(_rawValue: Telu)",
+        "NLScript(_rawValue: Guru)"
+      ]
+    },
+    {
+      "dimension" : 512,
+      "hasAvailableAssets" : true,
+      "inference_ok" : true,
+      "languages" : [
+        "ja",
+        "ko",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "loaded" : true,
+      "maximumSequenceLength" : 256,
+      "modelIdentifier" : "12784592-5D67-4F4C-83D6-A346519146AE",
+      "probe" : "language:zh",
+      "revision" : 1,
+      "scripts" : [
+        "NLScript(_rawValue: Hans)",
+        "NLScript(_rawValue: Hant)",
+        "NLScript(_rawValue: Jpan)",
+        "NLScript(_rawValue: Kore)"
+      ],
+      "token_count" : 13
+    },
+    {
+      "assets_required_download" : true,
+      "dimension" : 512,
+      "hasAvailableAssets" : false,
+      "languages" : [
+        "th"
+      ],
+      "loaded" : false,
+      "maximumSequenceLength" : 256,
+      "modelIdentifier" : "54877656-5B75-40D8-95C8-75759FCBEF2F",
+      "probe" : "language:th",
+      "revision" : 1,
+      "scripts" : [
+        "NLScript(_rawValue: Thai)"
+      ]
+    }
+  ],
+  "contextual_supported_languages" : [
+    "en",
+    "es",
+    "fr",
+    "de",
+    "it",
+    "pt",
+    "ru",
+    "tr",
+    "ar",
+    "hi",
+    "nl",
+    "zh-Hans",
+    "ja",
+    "ko",
+    "th"
+  ],
+  "edge_cases" : {
+    "NLEmbedding.sentence[en]" : [
+      {
+        "case" : "empty",
+        "error" : "Error Domain=emb Code=1 \"(null)\"",
+        "latency_ms" : 0.25320053100585938,
+        "status" : "threw"
+      },
+      {
+        "case" : "spaces",
+        "error" : "Error Domain=emb Code=1 \"(null)\"",
+        "latency_ms" : 0.23293495178222656,
+        "status" : "threw"
+      },
+      {
+        "case" : "nul",
+        "error" : "Error Domain=emb Code=1 \"(null)\"",
+        "latency_ms" : 0.20194053649902344,
+        "status" : "threw"
+      },
+      {
+        "case" : "single_char",
+        "dim" : 512,
+        "finite" : true,
+        "latency_ms" : 1.45721435546875,
+        "norm" : 8.4285038723832386,
+        "status" : "ok"
+      },
+      {
+        "case" : "emoji_only",
+        "dim" : 512,
+        "finite" : true,
+        "latency_ms" : 1.9369125366210938,
+        "norm" : 11.522628967889943,
+        "status" : "ok"
+      },
+      {
+        "case" : "rtl_mixed",
+        "dim" : 512,
+        "finite" : true,
+        "latency_ms" : 1.8999576568603516,
+        "norm" : 11.670164950652767,
+        "status" : "ok"
+      },
+      {
+        "case" : "long_10k",
+        "dim" : 512,
+        "finite" : true,
+        "latency_ms" : 301.43284797668457,
+        "norm" : 12.983408088230052,
+        "status" : "ok"
+      },
+      {
+        "case" : "punctuation",
+        "dim" : 512,
+        "finite" : true,
+        "latency_ms" : 1.5199184417724609,
+        "norm" : 11.641715217573019,
+        "status" : "ok"
+      }
+    ],
+    "NLEmbedding.sentence[es]" : [
+      {
+        "case" : "empty",
+        "error" : "Error Domain=emb Code=1 \"(null)\"",
+        "latency_ms" : 0.32591819763183594,
+        "status" : "threw"
+      },
+      {
+        "case" : "spaces",
+        "error" : "Error Domain=emb Code=1 \"(null)\"",
+        "latency_ms" : 0.22792816162109375,
+        "status" : "threw"
+      },
+      {
+        "case" : "nul",
+        "error" : "Error Domain=emb Code=1 \"(null)\"",
+        "latency_ms" : 0.21004676818847656,
+        "status" : "threw"
+      },
+      {
+        "case" : "single_char",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 1.4259815216064453,
+        "norm" : 0.058318022230336795,
+        "status" : "ok"
+      },
+      {
+        "case" : "emoji_only",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 3.1669139862060547,
+        "norm" : 0.045403684887605308,
+        "status" : "ok"
+      },
+      {
+        "case" : "rtl_mixed",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 4.0600299835205078,
+        "norm" : 0.043577002365165235,
+        "status" : "ok"
+      },
+      {
+        "case" : "long_10k",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 296.11611366271973,
+        "norm" : 0.044035104801689554,
+        "status" : "ok"
+      },
+      {
+        "case" : "punctuation",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 1.4448165893554688,
+        "norm" : 0.035981869172488835,
+        "status" : "ok"
+      }
+    ],
+    "NLEmbedding.sentence[it]" : [
+      {
+        "case" : "empty",
+        "error" : "Error Domain=emb Code=1 \"(null)\"",
+        "latency_ms" : 0.25415420532226562,
+        "status" : "threw"
+      },
+      {
+        "case" : "spaces",
+        "error" : "Error Domain=emb Code=1 \"(null)\"",
+        "latency_ms" : 0.225067138671875,
+        "status" : "threw"
+      },
+      {
+        "case" : "nul",
+        "error" : "Error Domain=emb Code=1 \"(null)\"",
+        "latency_ms" : 0.20074844360351562,
+        "status" : "threw"
+      },
+      {
+        "case" : "single_char",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 1.7211437225341797,
+        "norm" : 0.042306173099762007,
+        "status" : "ok"
+      },
+      {
+        "case" : "emoji_only",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 2.2807121276855469,
+        "norm" : 0.038231519611327605,
+        "status" : "ok"
+      },
+      {
+        "case" : "rtl_mixed",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 2.2318363189697266,
+        "norm" : 0.045818527984047883,
+        "status" : "ok"
+      },
+      {
+        "case" : "long_10k",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 390.98215103149414,
+        "norm" : 0.038436690029403656,
+        "status" : "ok"
+      },
+      {
+        "case" : "punctuation",
+        "dim" : 640,
+        "finite" : true,
+        "latency_ms" : 1.8022060394287109,
+        "norm" : 0.041175927112205434,
+        "status" : "ok"
+      }
+    ]
+  },
+  "environment" : {
+    "arch" : "arm64",
+    "os" : "Version 27.0 (Build 26A428)",
+    "physical_memory_gb" : 8,
+    "swift" : "6.4",
+    "timestamp" : "2026-12-04T10:09:37Z"
+  },
+  "latency_ms" : {
+    "NLContextualEmbedding[12784592-5D67-4F4C-83D6-A346519146AE]" : {
+      "max" : 15.202045440673828,
+      "mean" : 11.855566501617432,
+      "median" : 11.703014373779297,
+      "min" : 11.465072631835938
+    },
+    "NLEmbedding.sentence[en]" : {
+      "max" : 3.6151409149169922,
+      "mean" : 3.4727811813354492,
+      "median" : 3.4658908843994141,
+      "min" : 3.3991336822509766
+    },
+    "NLEmbedding.sentence[es]" : {
+      "max" : 3.6902427673339844,
+      "mean" : 3.3054113388061523,
+      "median" : 3.2548904418945312,
+      "min" : 3.2010078430175781
+    },
+    "NLEmbedding.sentence[it]" : {
+      "max" : 4.3401718139648438,
+      "mean" : 4.1089057922363281,
+      "median" : 4.0903091430664062,
+      "min" : 4.0338039398193359
+    }
+  },
+  "nle_sentence_embeddings" : {
+    "ar" : {
+      "available" : false
+    },
+    "de" : {
+      "available" : false
+    },
+    "en" : {
+      "available" : true,
+      "dimension" : 512,
+      "inference_ok" : true,
+      "revision" : 1,
+      "vector_norm" : 8.0412050463517701
+    },
+    "es" : {
+      "available" : true,
+      "dimension" : 640,
+      "inference_ok" : true,
+      "revision" : 1,
+      "vector_norm" : 0.065953427042930723
+    },
+    "fa" : {
+      "available" : false
+    },
+    "fr" : {
+      "available" : false
+    },
+    "he" : {
+      "available" : false
+    },
+    "hi" : {
+      "available" : false
+    },
+    "it" : {
+      "available" : true,
+      "dimension" : 640,
+      "inference_ok" : true,
+      "revision" : 1,
+      "vector_norm" : 0.046128193645354747
+    },
+    "ja" : {
+      "available" : false
+    },
+    "ko" : {
+      "available" : false
+    },
+    "nl" : {
+      "available" : false
+    },
+    "pt" : {
+      "available" : false
+    },
+    "ru" : {
+      "available" : false
+    },
+    "th" : {
+      "available" : false
+    },
+    "tr" : {
+      "available" : false
+    },
+    "zh" : {
+      "available" : false
+    }
+  },
+  "nle_word_embeddings" : {
+    "ar" : {
+      "available" : false
+    },
+    "de" : {
+      "available" : false
+    },
+    "en" : {
+      "available" : true,
+      "dimension" : 300,
+      "revision" : 1,
+      "vocabularySize" : 57171
+    },
+    "es" : {
+      "available" : true,
+      "dimension" : 300,
+      "revision" : 1,
+      "vocabularySize" : 42337
+    },
+    "fa" : {
+      "available" : false
+    },
+    "fr" : {
+      "available" : false
+    },
+    "he" : {
+      "available" : false
+    },
+    "hi" : {
+      "available" : false
+    },
+    "it" : {
+      "available" : true,
+      "dimension" : 200,
+      "revision" : 1,
+      "vocabularySize" : 49620
+    },
+    "ja" : {
+      "available" : false
+    },
+    "ko" : {
+      "available" : false
+    },
+    "nl" : {
+      "available" : false
+    },
+    "pt" : {
+      "available" : false
+    },
+    "ru" : {
+      "available" : false
+    },
+    "th" : {
+      "available" : false
+    },
+    "tr" : {
+      "available" : false
+    },
+    "zh" : {
+      "available" : false
+    }
+  },
+  "persian" : {
+    "NLContextualEmbedding" : false,
+    "NLEmbedding.sentence" : false,
+    "NLEmbedding.word" : false,
+    "statement" : "No Apple embedding API on this macOS provides a Persian model. Persian text cannot be embedded locally through NaturalLanguage; the closest script model (Arabic) declares only ar\/ars.",
+    "supported" : false
+  },
+  "privacy" : {
+    "assets_download_required_for" : [
+      "?",
+      "?",
+      "?",
+      "?"
+    ],
+    "assets_found_on_disk" : [
+      "\/System\/Library\/AssetsV2\/com_apple_MobileAsset_UAF_Siri_PlatformAssets\/purpose_auto\/4dc61b1774b1ac0f5297f37386b98f47cfe50f49.asset\/AssetData\/27.0\/AssetSets\/com.apple.MobileAsset.UAF.AppleEmbeddingModel.plist",
+      "\/System\/Library\/AssetsV2\/com_apple_MobileAsset_UAF_Siri_PlatformAssets\/purpose_auto\/4dc61b1774b1ac0f5297f37386b98f47cfe50f49.asset\/AssetData\/27.0\/UsageAliases\/com.apple.mediaanalysis.embeddingMigration.md7.plist",
+      "\/System\/Library\/AssetsV2\/com_apple_MobileAsset_UAF_Siri_PlatformAssets\/purpose_auto\/4dc61b1774b1ac0f5297f37386b98f47cfe50f49.asset\/AssetData\/27.0\/UsageAliases\/com.apple.mediaanalysis.embeddingMigration.md9.plist",
+      "\/System\/Library\/AssetsV2\/com_apple_MobileAsset_UAF_Siri_PlatformAssets\/purpose_auto\/4dc61b1774b1ac0f5297f37386b98f47cfe50f49.asset\/AssetData\/27.0\/UsageAliases\/com.apple.mediaanalysis.embeddingMigration.md8",
+      "\/System\/Library\/AssetsV2\/com_apple_MobileAsset_UAF_Siri_PlatformAssets\/purpose_auto\/4dc61b1774b1ac0f5297f37386b98f47cfe50f49.asset\/AssetData\/27.0\/UsageAliases\/com.apple.mediaanalysis.embeddingMigration.md8\/default.plist",
+      "\/System\/Library\/AssetsV2\/com_apple_MobileAsset_UAF_Siri_PlatformAssets\/purpose_auto\/4dc61b1774b1ac0f5297f37386b98f47cfe50f49.asset\/AssetData\/27.0\/UsageAliases\/com.apple.mediaanalysis.embeddingMigration.md8.plist",
+      "\/System\/Library\/AssetsV2\/com_apple_MobileAsset_UAF_Siri_PlatformAssets\/purpose_auto\/4dc61b1774b1ac0f5297f37386b98f47cfe50f49.asset\/AssetData\/27.0\/UsageAliases\/com.apple.mediaanalysis.embeddingMigration.md9"
+    ],
+    "probe_makes_no_network_calls" : true
+  },
+  "probe" : "apple-natural-language-embeddings",
+  "separation" : {
+    "NLContextualEmbedding[5C45D94E-BAB4-4927-94B6-8B5745C46289]" : {
+      "computable" : true,
+      "margin" : 0.082296735871021709,
+      "max_unrelated" : 0.8186176279347378,
+      "min_paraphrase" : 0.90091436380575951,
+      "separates" : true
+    },
+    "NLContextualEmbedding[12784592-5D67-4F4C-83D6-A346519146AE]" : {
+      "computable" : false
+    },
+    "NLEmbedding.sentence[en]" : {
+      "computable" : true,
+      "margin" : -0.14911579454631646,
+      "max_unrelated" : 0.55699446386416684,
+      "min_paraphrase" : 0.40787866931785038,
+      "separates" : false
+    },
+    "NLEmbedding.sentence[es]" : {
+      "computable" : true,
+      "margin" : 0.58227669358617706,
+      "max_unrelated" : 0.27469044114009589,
+      "min_paraphrase" : 0.85696713472627295,
+      "separates" : true
+    },
+    "NLEmbedding.sentence[it]" : {
+      "computable" : false
+    }
+  },
+  "similarity" : {
+    "NLContextualEmbedding[5C45D94E-BAB4-4927-94B6-8B5745C46289]" : {
+      "dimension" : 512,
+      "groups" : {
+        "cross_language" : {
+          "cosine" : {
+            "max" : 0.80724476005221757,
+            "mean" : 0.79692745557488021,
+            "median" : 0.80724476005221757,
+            "min" : 0.78661015109754284
+          },
+          "n" : 2,
+          "unsupported_pairs" : 3
+        },
+        "same_language_paraphrase" : {
+          "cosine" : {
+            "max" : 0.97225947583237848,
+            "mean" : 0.92861425666143838,
+            "median" : 0.91266893034617724,
+            "min" : 0.90091436380575951
+          },
+          "n" : 3,
+          "unsupported_pairs" : 1
+        },
+        "unrelated" : {
+          "cosine" : {
+            "max" : 0.8186176279347378,
+            "mean" : 0.79283817605956897,
+            "median" : 0.79747551868428013,
+            "min" : 0.76242138155968908
+          },
+          "n" : 3,
+          "unsupported_pairs" : 1
+        }
+      },
+      "pairs" : [
+        {
+          "cosine" : 0.90091436380575951,
+          "dim" : 512,
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-1",
+          "norm_a" : 2.3563701699422404,
+          "norm_b" : 2.3189708772443236,
+          "status" : "ok"
+        },
+        {
+          "cosine" : 0.91266893034617724,
+          "dim" : 512,
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-2",
+          "norm_a" : 2.3563701699422404,
+          "norm_b" : 2.4325067021116018,
+          "status" : "ok"
+        },
+        {
+          "cosine" : 0.76242138155968908,
+          "dim" : 512,
+          "group" : "unrelated",
+          "id" : "en-unrel-1",
+          "norm_a" : 2.3563701699422404,
+          "norm_b" : 2.5771709784494599,
+          "status" : "ok"
+        },
+        {
+          "cosine" : 0.8186176279347378,
+          "dim" : 512,
+          "group" : "unrelated",
+          "id" : "en-unrel-2",
+          "norm_a" : 2.2927079207192342,
+          "norm_b" : 2.2709394987339917,
+          "status" : "ok"
+        },
+        {
+          "cosine" : 0.97225947583237848,
+          "dim" : 512,
+          "group" : "same_language_paraphrase",
+          "id" : "es-para-1",
+          "norm_a" : 2.4088893137611196,
+          "norm_b" : 2.4074580098838716,
+          "status" : "ok"
+        },
+        {
+          "cosine" : 0.79747551868428013,
+          "dim" : 512,
+          "group" : "unrelated",
+          "id" : "es-unrel-1",
+          "norm_a" : 2.4088893137611196,
+          "norm_b" : 2.539943822324942,
+          "status" : "ok"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "fa-para-1",
+          "reason" : "model languages [\"cs\", \"da\", \"de\", \"en\", \"es\", \"fi\", \"fr\", \"hr\", \"hu\", \"id\", \"it\", \"nb\", \"nl\", \"pl\", \"pt\", \"ro\", \"sk\", \"sv\", \"tr\", \"vi\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "fa-unrel-1",
+          "reason" : "model languages [\"cs\", \"da\", \"de\", \"en\", \"es\", \"fi\", \"fr\", \"hr\", \"hu\", \"id\", \"it\", \"nb\", \"nl\", \"pl\", \"pt\", \"ro\", \"sk\", \"sv\", \"tr\", \"vi\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "cosine" : 0.78661015109754284,
+          "dim" : 512,
+          "group" : "cross_language",
+          "id" : "x-en-es",
+          "norm_a" : 2.3563701699422404,
+          "norm_b" : 2.4088893137611196,
+          "status" : "ok"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa",
+          "reason" : "model languages [\"cs\", \"da\", \"de\", \"en\", \"es\", \"fi\", \"fr\", \"hr\", \"hu\", \"id\", \"it\", \"nb\", \"nl\", \"pl\", \"pt\", \"ro\", \"sk\", \"sv\", \"tr\", \"vi\"] do not cover en\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-es-fa",
+          "reason" : "model languages [\"cs\", \"da\", \"de\", \"en\", \"es\", \"fi\", \"fr\", \"hr\", \"hu\", \"id\", \"it\", \"nb\", \"nl\", \"pl\", \"pt\", \"ro\", \"sk\", \"sv\", \"tr\", \"vi\"] do not cover es\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "cosine" : 0.80724476005221757,
+          "dim" : 512,
+          "group" : "cross_language",
+          "id" : "x-en-es-overdue",
+          "norm_a" : 2.2927079207192342,
+          "norm_b" : 2.3629003148403731,
+          "status" : "ok"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa-overdue",
+          "reason" : "model languages [\"cs\", \"da\", \"de\", \"en\", \"es\", \"fi\", \"fr\", \"hr\", \"hu\", \"id\", \"it\", \"nb\", \"nl\", \"pl\", \"pt\", \"ro\", \"sk\", \"sv\", \"tr\", \"vi\"] do not cover en\/fa",
+          "status" : "not_supported"
+        }
+      ]
+    },
+    "NLContextualEmbedding[12784592-5D67-4F4C-83D6-A346519146AE]" : {
+      "dimension" : 512,
+      "groups" : {
+        "cross_language" : {
+          "cosine" : {
+
+          },
+          "n" : 0,
+          "unsupported_pairs" : 5
+        },
+        "same_language_paraphrase" : {
+          "cosine" : {
+
+          },
+          "n" : 0,
+          "unsupported_pairs" : 4
+        },
+        "unrelated" : {
+          "cosine" : {
+
+          },
+          "n" : 0,
+          "unsupported_pairs" : 4
+        }
+      },
+      "pairs" : [
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-1",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-2",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "en-unrel-1",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "en-unrel-2",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "es-para-1",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover es\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "es-unrel-1",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover es\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "fa-para-1",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "fa-unrel-1",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-es",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover en\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover en\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-es-fa",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover es\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-es-overdue",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover en\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa-overdue",
+          "reason" : "model languages [\"ja\", \"ko\", \"zh-Hans\", \"zh-Hant\"] do not cover en\/fa",
+          "status" : "not_supported"
+        }
+      ]
+    },
+    "NLEmbedding.sentence[en]" : {
+      "dimension" : 512,
+      "groups" : {
+        "cross_language" : {
+          "cosine" : {
+
+          },
+          "n" : 0,
+          "unsupported_pairs" : 5
+        },
+        "same_language_paraphrase" : {
+          "cosine" : {
+            "max" : 0.49855086536667154,
+            "mean" : 0.45321476734226096,
+            "median" : 0.49855086536667154,
+            "min" : 0.40787866931785038
+          },
+          "n" : 2,
+          "unsupported_pairs" : 2
+        },
+        "unrelated" : {
+          "cosine" : {
+            "max" : 0.55699446386416684,
+            "mean" : 0.2913299300641608,
+            "median" : 0.55699446386416684,
+            "min" : 0.025665396264154771
+          },
+          "n" : 2,
+          "unsupported_pairs" : 2
+        }
+      },
+      "pairs" : [
+        {
+          "cosine" : 0.49855086536667154,
+          "dim" : 512,
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-1",
+          "norm_a" : 8.0412050463517701,
+          "norm_b" : 10.672023898931696,
+          "status" : "ok"
+        },
+        {
+          "cosine" : 0.40787866931785038,
+          "dim" : 512,
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-2",
+          "norm_a" : 8.0412050463517701,
+          "norm_b" : 6.5292388458861641,
+          "status" : "ok"
+        },
+        {
+          "cosine" : 0.025665396264154771,
+          "dim" : 512,
+          "group" : "unrelated",
+          "id" : "en-unrel-1",
+          "norm_a" : 8.0412050463517701,
+          "norm_b" : 7.256843992088907,
+          "status" : "ok"
+        },
+        {
+          "cosine" : 0.55699446386416684,
+          "dim" : 512,
+          "group" : "unrelated",
+          "id" : "en-unrel-2",
+          "norm_a" : 9.1594787004560523,
+          "norm_b" : 7.9226660994342861,
+          "status" : "ok"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "es-para-1",
+          "reason" : "model languages [\"en\"] do not cover es\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "es-unrel-1",
+          "reason" : "model languages [\"en\"] do not cover es\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "fa-para-1",
+          "reason" : "model languages [\"en\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "fa-unrel-1",
+          "reason" : "model languages [\"en\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-es",
+          "reason" : "model languages [\"en\"] do not cover en\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa",
+          "reason" : "model languages [\"en\"] do not cover en\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-es-fa",
+          "reason" : "model languages [\"en\"] do not cover es\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-es-overdue",
+          "reason" : "model languages [\"en\"] do not cover en\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa-overdue",
+          "reason" : "model languages [\"en\"] do not cover en\/fa",
+          "status" : "not_supported"
+        }
+      ]
+    },
+    "NLEmbedding.sentence[es]" : {
+      "dimension" : 640,
+      "groups" : {
+        "cross_language" : {
+          "cosine" : {
+
+          },
+          "n" : 0,
+          "unsupported_pairs" : 5
+        },
+        "same_language_paraphrase" : {
+          "cosine" : {
+            "max" : 0.85696713472627295,
+            "mean" : 0.85696713472627295,
+            "median" : 0.85696713472627295,
+            "min" : 0.85696713472627295
+          },
+          "n" : 1,
+          "unsupported_pairs" : 3
+        },
+        "unrelated" : {
+          "cosine" : {
+            "max" : 0.27469044114009589,
+            "mean" : 0.27469044114009589,
+            "median" : 0.27469044114009589,
+            "min" : 0.27469044114009589
+          },
+          "n" : 1,
+          "unsupported_pairs" : 3
+        }
+      },
+      "pairs" : [
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-1",
+          "reason" : "model languages [\"es\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-2",
+          "reason" : "model languages [\"es\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "en-unrel-1",
+          "reason" : "model languages [\"es\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "en-unrel-2",
+          "reason" : "model languages [\"es\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "cosine" : 0.85696713472627295,
+          "dim" : 640,
+          "group" : "same_language_paraphrase",
+          "id" : "es-para-1",
+          "norm_a" : 0.065953427042930723,
+          "norm_b" : 0.072050469915155096,
+          "status" : "ok"
+        },
+        {
+          "cosine" : 0.27469044114009589,
+          "dim" : 640,
+          "group" : "unrelated",
+          "id" : "es-unrel-1",
+          "norm_a" : 0.065953427042930723,
+          "norm_b" : 0.06758421204847409,
+          "status" : "ok"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "fa-para-1",
+          "reason" : "model languages [\"es\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "fa-unrel-1",
+          "reason" : "model languages [\"es\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-es",
+          "reason" : "model languages [\"es\"] do not cover en\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa",
+          "reason" : "model languages [\"es\"] do not cover en\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-es-fa",
+          "reason" : "model languages [\"es\"] do not cover es\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-es-overdue",
+          "reason" : "model languages [\"es\"] do not cover en\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa-overdue",
+          "reason" : "model languages [\"es\"] do not cover en\/fa",
+          "status" : "not_supported"
+        }
+      ]
+    },
+    "NLEmbedding.sentence[it]" : {
+      "dimension" : 640,
+      "groups" : {
+        "cross_language" : {
+          "cosine" : {
+
+          },
+          "n" : 0,
+          "unsupported_pairs" : 5
+        },
+        "same_language_paraphrase" : {
+          "cosine" : {
+
+          },
+          "n" : 0,
+          "unsupported_pairs" : 4
+        },
+        "unrelated" : {
+          "cosine" : {
+
+          },
+          "n" : 0,
+          "unsupported_pairs" : 4
+        }
+      },
+      "pairs" : [
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-1",
+          "reason" : "model languages [\"it\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "en-para-2",
+          "reason" : "model languages [\"it\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "en-unrel-1",
+          "reason" : "model languages [\"it\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "en-unrel-2",
+          "reason" : "model languages [\"it\"] do not cover en\/en",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "es-para-1",
+          "reason" : "model languages [\"it\"] do not cover es\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "es-unrel-1",
+          "reason" : "model languages [\"it\"] do not cover es\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "same_language_paraphrase",
+          "id" : "fa-para-1",
+          "reason" : "model languages [\"it\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "unrelated",
+          "id" : "fa-unrel-1",
+          "reason" : "model languages [\"it\"] do not cover fa\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-es",
+          "reason" : "model languages [\"it\"] do not cover en\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa",
+          "reason" : "model languages [\"it\"] do not cover en\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-es-fa",
+          "reason" : "model languages [\"it\"] do not cover es\/fa",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-es-overdue",
+          "reason" : "model languages [\"it\"] do not cover en\/es",
+          "status" : "not_supported"
+        },
+        {
+          "group" : "cross_language",
+          "id" : "x-en-fa-overdue",
+          "reason" : "model languages [\"it\"] do not cover en\/fa",
+          "status" : "not_supported"
+        }
+      ]
+    }
+  },
+  "vector_fingerprint" : {
+    "NLContextualEmbedding[5C45D94E-BAB4-4927-94B6-8B5745C46289]" : {
+      "abs_sum" : 24.776028672854117,
+      "dim" : 512,
+      "first3" : [
+        -0.005149417453342014,
+        0.047407574123806424,
+        -0.002953423394097222
+      ],
+      "sum" : 4.3807286024093575
+    },
+    "NLContextualEmbedding[12784592-5D67-4F4C-83D6-A346519146AE]" : {
+      "abs_sum" : 45.344028211556939,
+      "dim" : 512,
+      "first3" : [
+        0.17410454383263221,
+        0.083647507887620196,
+        -0.12910842895507812
+      ],
+      "sum" : -2.3790982182209284
+    },
+    "NLEmbedding.sentence[en]" : {
+      "abs_sum" : 146.76898375002202,
+      "dim" : 512,
+      "first3" : [
+        0.26800823211669922,
+        -0.22015790641307831,
+        -0.0088113658130168915
+      ],
+      "sum" : 0.63507623819168657
+    },
+    "NLEmbedding.sentence[es]" : {
+      "abs_sum" : 1.1541871219333188,
+      "dim" : 640,
+      "first3" : [
+        -0.001160537707619369,
+        -0.00065295182866975665,
+        -0.00064558209851384163
+      ],
+      "sum" : 0.03152058172145189
+    },
+    "NLEmbedding.sentence[it]" : {
+      "abs_sum" : 0.87256997912140832,
+      "dim" : 640,
+      "first3" : [
+        0.00011568205081857741,
+        -0.0043105860240757465,
+        -0.001597121823579073
+      ],
+      "sum" : 0.09041401217996281
+    }
+  },
+  "version" : 1
+}
