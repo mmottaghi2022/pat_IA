@@ -39,8 +39,8 @@ const ok = (res) => Boolean(res && (res.success === true || (res.result && res.r
   await login();
   const supplier = "Presumption Steel Co";
   const customer = "Presumption Assemblies Ltd";
-  const raw = { name: "Presumption Steel Sheet", type: "material", sku: "PRE-STL-2MM" };
-  const finished = { name: "Presumption Bracket Assembly", type: "product", sku: "PRE-BRK-ASM" };
+  const raw = { name: "Cold Rolled Steel Coil", type: "material", sku: "PRE-STL-2MM" };
+  const finished = { name: "Assembled Bracket Kit", type: "product", sku: "PRE-BRK-ASM" };
   const seedLog = [];
 
   // ---- seed master data (idempotent: check first) -------------------------------------------------
@@ -52,7 +52,12 @@ const ok = (res) => Boolean(res && (res.success === true || (res.result && res.r
     else seedLog.push({ step: `create_party:${name}`, result: "exists" });
   }
   for (const o of [raw, finished]) {
-    if (!findObject(o.sku)) seedLog.push({ step: `create_object:${o.sku}`, result: await callTool("create_object", { name: o.name, object_type: o.type, sku: o.sku, created_by: "presumption" }) });
+    if (!findObject(o.sku)) {
+      const res = await callTool("create_object", { name: o.name, object_type: o.type, sku: o.sku, created_by: "presumption" });
+      const deduped = Boolean(res && (res.deduped || res.result?.deduped));
+      if (deduped) throw new Error(`create_object deduped "${o.name}" onto an existing object instead of creating it: ${JSON.stringify(res).slice(0, 200)}`);
+      seedLog.push({ step: `create_object:${o.sku}`, result: res });
+    }
     else seedLog.push({ step: `create_object:${o.sku}`, result: "exists" });
   }
   const rawId = findObject(raw.sku)?.object_id, finId = findObject(finished.sku)?.object_id;
@@ -84,15 +89,22 @@ const ok = (res) => Boolean(res && (res.success === true || (res.result && res.r
     // unit_price is typed number by the schema; a string is rejected with "must be a number".
     steps.push(["record_pi", await callTool("record_pi", { party_name: supplier, item_name: raw.name, quantity: qty, unit_price: Number(buyPrice), source_ref: `${ref}-PI` })]);
     steps.push(["record_invoice:purchase", await callTool("record_invoice", { direction: "payable", party_name: supplier, total_amount: (qty * Number(buyPrice)).toFixed(2), source_ref: ref })]);
-    // The handler validates more than the schema declares: work centre, date and minutes are mandatory.
+    // The tool takes a REPORT TEXT and parses it — structured fields are ignored, which is why every earlier
+    // call failed with "incomplete". The format is the one the parser documents (see tests/m7-cost.test.js).
     const wc = pat.prepare("SELECT code FROM work_centers ORDER BY code LIMIT 1").get();
-    steps.push(["record_production_report", await callTool("record_production_report", {
-      text: `Produced ${qty} units of ${finished.name} from ${raw.name}`,
-      item_id: finId, lot_size: qty,
-      work_center_code: wc ? wc.code : "WC-1",
-      report_date: new Date().toISOString().slice(0, 10),
-      units_produced: qty, machine_minutes: qty * 2, labor_minutes: qty,
-    })]);
+    const reportText = [
+      `Workstation: ${wc ? wc.code : "LASER-01"}`,
+      `Date: ${new Date().toISOString().slice(0, 10)}`,
+      `Work order: ${ref}`,
+      `Item: ${raw.sku}`,
+      `Produced: ${qty}`,
+      "Scrapped: 0",
+      `Machine minutes: ${qty * 2}`,
+      `Labour minutes: ${qty}`,
+      "Operator: presumption",
+      `Notes: cycle ${i}`,
+    ].join("\n");
+    steps.push(["record_production_report", await callTool("record_production_report", { text: reportText, item_id: finId, lot_size: qty })]);
     steps.push(["record_invoice:sales", await callTool("record_invoice", { direction: "receivable", party_name: customer, total_amount: (qty * Number(sellPrice)).toFixed(2), source_ref: sref })]);
     steps.push(["record_payment:outgoing", await callTool("record_payment", { direction: "outgoing", party_name: supplier, amount: (qty * Number(buyPrice)).toFixed(2), method: "wire" })]);
     steps.push(["record_payment:incoming", await callTool("record_payment", { direction: "incoming", party_name: customer, amount: (qty * Number(sellPrice)).toFixed(2), method: "wire" })]);

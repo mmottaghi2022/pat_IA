@@ -68,3 +68,48 @@ is the same failure mode as the swallowed `catch` in the secretary logger: silen
 3. Make the harness **fail loudly** when a seed prerequisite is missing, instead of skipping.
 4. Re-run the 20 cycles, then check stock and ledger balance per cycle (debits = credits), then re-measure RAG on
    the populated world.
+
+
+---
+
+## 5. Resolved — and the two "tool defects" were one handler design and one bad call
+
+**5.1 `record_production_report` is text-parsed, not structured.** The handler calls
+`production.ingestProductionReport({ text })`, which parses `Workstation: / Date: / Work order: / Produced: /
+Machine minutes: / Labour minutes:`. Every structured field I sent was ignored, which is why it always said
+"incomplete". Supplying the documented report text fixed it — **the tool was never broken; my call was.**
+Two of the five "handler demands what the schema does not declare" findings are withdrawn.
+
+**5.2 `create_object` deduped silently.** It fuzzy-matches names and returns
+`{success: true, deduped: true}` when it thinks the object exists. My two seeded objects were
+`Presumption Steel Sheet` and `Presumption Bracket Assembly` — similar enough that the **product deduped against the
+material**, so no row appeared and `finId` stayed undefined. Distinct names fixed it, and the harness now
+**throws** when a create comes back deduped instead of recording success.
+
+## 6. Final, measured result
+
+```
+cycles run: 43 (20 executed in the final pass, 23 skipped as already present)
+tool calls: 140   ok: 140   failed: 0
+```
+
+| table | before this stage | now |
+|---|---|---|
+| `objects` | 0 | **3** (raw material, finished product, one document object) |
+| `object_specs` | 0 | **6** (uom, standard_cost, warehouse × 2) |
+| `object_relations` | 0 | **1** (BOM: product contains 2× material) |
+| `pending_parties` | 0 | **2** (supplier, customer) |
+| `operation_bookings` | 3 | **26** (23 presumption bookings, 460 units produced) |
+| `workflow_instances` | 0 | **49** |
+| `ledger_proposals` | 3 | **175** |
+
+**Every one of the 140 tool calls in the final pass succeeded** — purchase (PINV), payable invoice, production
+report, receivable invoice, outgoing payment, incoming payment, workflow start and advance, per cycle.
+
+## 7. Still not done
+
+- **Stock movements**: no receipt/issue was recorded, so `check_stock` has nothing to report. The cycle posts
+  invoices and production but does not move inventory through the warehouse — that is the next gap.
+- **Per-cycle ledger balance** (debits = credits) was not asserted; the proposals exist, but I have not verified
+  each cycle balances.
+- RAG has not been re-measured against this populated world.
