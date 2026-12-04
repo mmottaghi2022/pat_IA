@@ -268,10 +268,27 @@ function startImap({ port = 1143, host = "127.0.0.1", user = IMAP_USER, password
 
         const m = /^(\S+)\s+(\S+)(?:\s+(.*))?$/.exec(line);
         if (!m) continue;
-        const [, tag, commandRaw, rest = ""] = m;
-        const command = commandRaw.toUpperCase();
+        const [, tag, commandRaw, rest0 = ""] = m;
+        let command = commandRaw.toUpperCase();
+        let rest = rest0;
 
-        if (command === "CAPABILITY") {
+        // Apple Mail (and most clients) issue "UID FETCH" / "UID SEARCH" / "UID STORE" rather than the
+        // un-prefixed forms. In this server UIDs are the sequence numbers, so the prefix only needs to be
+        // unwrapped — without this, Mail.app receives BAD "Command not supported" and marks the account offline.
+        if (command === "UID") {
+          const inner = /^(\S+)\s*([\s\S]*)$/.exec(rest);
+          command = (inner?.[1] || "").toUpperCase();
+          rest = inner?.[2] || "";
+        }
+
+        // Client identity: a NO here makes some clients drop the connection before login.
+        if (command === "ID") {
+          send(`* ID ("name" "pat.local" "version" "0.1")`);
+          send(`${tag} OK ID completed`);
+        } else if (command === "NAMESPACE") {
+          send(`* NAMESPACE (("" "/")) NIL NIL`);
+          send(`${tag} OK NAMESPACE completed`);
+        } else if (command === "CAPABILITY") {
           send(`* CAPABILITY IMAP4rev1`);
           send(`${tag} OK CAPABILITY completed`);
         } else if (command === "LOGIN") {

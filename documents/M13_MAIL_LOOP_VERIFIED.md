@@ -77,3 +77,28 @@ npm test → 715 tests, 621 pass, 0 fail
 | reply sent over SMTP and visible in the mailbox (IMAP) | verified |
 | mail → **followup** creation | **does not exist** |
 | workflow transition → mail notification | **does not exist** |
+
+---
+
+## 7. Why Mail.app said "unable to verify account name or password"
+
+The credentials were never the problem — `LOGIN pat patia-local-2026` returns `OK`. The client failed **after**
+login, on commands the minimal server did not implement:
+
+| command (as Mail.app sends it) | before | after |
+|---|---|---|
+| `ID ("name" "Mac OS X" …)` before auth | `NO Not authenticated` | `OK` |
+| `NAMESPACE` | `BAD No mailbox selected` | `OK` with `(("" "/"))` |
+| **`UID FETCH 1:* (FLAGS)`** | **`BAD Command not supported`** | `OK FETCH completed` |
+
+`UID FETCH` is fatal: without it no message can be listed, so the account appears offline. Fixed by unwrapping the
+`UID` prefix onto the existing FETCH/SEARCH/STORE handlers (UIDs are the sequence numbers in this store), and by
+answering `ID` and `NAMESPACE`.
+
+Verified with the exact sequence a client sends — all eight commands now return OK.
+
+## 8. Still not implemented (may still upset Mail.app)
+
+`STATUS`, `CLOSE`, `UID STORE` (flag changes), `IDLE` (push), `STARTTLS`, additional mailboxes, `SEARCH`
+extensions, and **RFC 2047 encoding of non-ASCII headers** — an em-dash subject is stored as `"Mail loop test â
+Pat speaking"`. If Mail.app still misbehaves, these are the next candidates rather than the password.
