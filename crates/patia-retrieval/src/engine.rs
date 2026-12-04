@@ -135,13 +135,23 @@ const NODE_COLUMNS: &str =
 pub struct Engine<'a> {
     embedder: &'a dyn Embedder,
     config: RetrievalConfig,
+    /// Evaluation mode: vector candidates only. Never the production default; it exists so configuration B
+    /// (semantic-only) can be measured against the same harness as A and C.
+    semantic_only: bool,
 }
 
 impl<'a> Engine<'a> {
     pub fn new(embedder: &'a dyn Embedder) -> Self {
         let mut config = RetrievalConfig::default();
         config.embedder = Some(embedder.model_id().to_string()).filter(|m| m != "none");
-        Engine { embedder, config }
+        Engine { embedder, config, semantic_only: false }
+    }
+
+    /// Measure configuration B: no exact, lexical or graph candidates. Evidence sufficiency, conflict
+    /// detection, citation and security are unchanged — only the candidate source changes.
+    pub fn semantic_only(mut self) -> Self {
+        self.semantic_only = true;
+        self
     }
 
     pub fn with_config(mut self, config: RetrievalConfig) -> Self {
@@ -222,7 +232,17 @@ impl<'a> Engine<'a> {
 
             // 1. exact: an id, a SKU, a document number. Weighed as a first-class method rather than a
             //    boost, so its rank participates in the fusion like any other.
-            let exact = exact_hits(tx, index_version, &request.query, self.config.exact_limit)?;
+            let declared_model: Option<String> = tx
+                .query("SELECT embedding_model_id FROM rag.index_version WHERE index_version = $1", &[&index_version])
+                .map_err(|e| RetrievalError::Database(e.to_string()))?
+                .first()
+                .and_then(|r| r.get::<_, Option<String>>(0));
+            let semantic_only = self.semantic_only;
+            let exact = if semantic_only {
+                RankedList::new(Method::Exact)
+            } else {
+                exact_hits(tx, index_version, &request.query, self.config.exact_limit)?
+            };
             if !exact.is_empty() {
                 methods.push(Method::Exact);
                 lists.push(exact);
@@ -230,14 +250,26 @@ impl<'a> Engine<'a> {
 
             // 2. lexical: PostgreSQL FTS over label + text. Strict AND first; a broader OR pass is appended
             //    only when the strict pass cannot support a ranking on its own (`MIN_STRICT_RESULTS`).
-            let (lexical, lexical_strategy) = lexical_hits(tx, index_version, &request.query, self.config.lexical_limit)?;
+            let (lexical, lexical_strategy) = if semantic_only {
+                (RankedList::new(Method::Lexical), LexicalStrategy::None)
+            } else {
+                lexical_hits(tx, index_version, &request.query, self.config.lexical_limit)?
+            };
             if !lexical.is_empty() {
                 methods.push(Method::Lexical);
                 lists.push(lexical);
             }
 
             // 3. vector: only if a provider exists. Its absence is recorded, never silently ignored.
-            match vector_hits(tx, index_version, &request.query, self.embedder, self.config.vector_limit) {
+            // Only use vectors when the version actually declares this embedder's model. An unbound version
+            // is lexical-only, and pretending otherwise would mix spaces or return "no evidence" for the
+            // wrong reason.
+            let vector_ready = declared_model.as_deref() == Some(self.embedder.model_id());
+            match if vector_ready {
+                vector_hits(tx, index_version, &request.query, self.embedder, self.config.vector_limit)
+            } else {
+                Err(EmbedError::Unavailable)
+            } {
                 Ok(list) => {
                     if !list.items.is_empty() {
                         methods.push(Method::Vector);
@@ -253,7 +285,7 @@ impl<'a> Engine<'a> {
 
             // 4. graph expansion from the seeds, bounded by depth and rows. Its results join the fusion as
             //    one more ranked list, so a neighbour never outranks a direct hit.
-            let seeds: Vec<String> = top(fused.clone(), 3).into_iter().map(|f| f.node_id).collect();
+            let seeds: Vec<String> = if self.semantic_only { Vec::new() } else { top(fused.clone(), 3).into_iter().map(|f| f.node_id).collect() };
             if !seeds.is_empty() && self.config.max_depth > 0 {
                 let mut graph = graph_expand(tx, index_version, &seeds, self.config.max_depth, self.config.graph_limit)?;
                 // Deduplicate before fusion: evidence a direct pass already returned is not *graph* evidence.
@@ -372,6 +404,18 @@ impl<'a> Engine<'a> {
 }
 
 /// The tenant's active index version, preferring one owned by the caller's organisation.
+/// Public so an evaluation or indexing tool can resolve the same version the engine would read, rather than
+/// re-implementing the rule (which is how a tool ends up measuring a different index than the service uses).
+pub fn active_version_for(
+    database: &mut Database,
+    tenant: TenantId,
+    organisation: OrganisationId,
+) -> Result<Option<i64>, RetrievalError> {
+    database
+        .scoped(&Scope::organisation(tenant, organisation), |tx| active_version(tx, tenant, organisation))
+        .map_err(|e: RetrievalError| e)
+}
+
 fn active_version(tx: &mut ScopedTransaction<'_>, tenant: TenantId, organisation: OrganisationId) -> Result<Option<i64>, RetrievalError> {
     let row = tx
         .query_opt(
@@ -592,8 +636,20 @@ fn vector_hits(
     let query_vector = embedder.embed(&[query])?.into_iter().next().ok_or(EmbedError::Unavailable)?;
     let rows = tx
         .query(
-            "SELECT e.node_id, e.vector FROM rag.embedding e WHERE e.index_version = $1 ORDER BY e.node_id LIMIT $2",
-            &[&version, &(limit as i64 * 20)],
+            // Scoped to *this* model: an index version is bound to one embedding model, and a vector from
+            // another model is not comparable even when the dimensions happen to match.
+            // The join is the isolation: `rag.node` is organisation-scoped, so a vector that belongs to
+            // another organisation's node simply does not appear here. Reading `rag.embedding` alone was a
+            // measured leak (one forbidden node id in the adversarial group) because the embedding policy
+            // only knew about the version, and a version is shared across organisations.
+            "SELECT e.node_id, e.vector FROM rag.embedding e
+               JOIN rag.node n ON n.index_version = e.index_version AND n.node_id = e.node_id
+              WHERE e.index_version = $1 AND e.model_id = $2
+                -- Superseded evidence is excluded for the same reason lexical excludes it: an old revision is
+                -- not current evidence. Without this the vector list reintroduced superseded rows (measured:
+                -- one forbidden node in the adversarial group), which lexical had already stopped doing.
+                AND coalesce(n.meta->>'superseded', 'false') <> 'true'",
+            &[&version, &embedder.model_id()],
         )
         .map_err(|e| EmbedError::Failed(e.to_string()))?;
 
@@ -601,6 +657,8 @@ fn vector_hits(
     // must not become evidence. 0.15 is a starting value, recorded in the configuration and therefore
     // visible in every packet; it is a parameter to calibrate, not a truth.
     const VECTOR_FLOOR: f64 = 0.15;
+    // No ANN index is available (REAL[], not pgvector), so this is a full scan of the version's vectors:
+    // correct, and O(N) per query. Recorded as a limitation rather than hidden behind an arbitrary LIMIT.
     let mut scored: Vec<(String, f64)> = Vec::new();
     for row in &rows {
         let node_id: String = row.get(0);

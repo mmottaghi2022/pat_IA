@@ -318,3 +318,150 @@ fn decode_chunked(body: &str) -> Result<String, EmbedError> {
         rest = tail[size..].strip_prefix("\r\n").unwrap_or(&tail[size..]);
     }
 }
+
+// ============================================================================
+// Model identity and vector validation.
+//
+// A vector without its producing model is not evidence: 1024 numbers from bge-m3 and 1024 numbers from
+// something else are both "valid" and incomparable. The identity travels with the vectors, is written to
+// `rag.embedding_model`, and is enforced per index version by a database trigger as well as here.
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelIdentity {
+    pub provider: String,
+    /// The stable model id written to the index (e.g. `bge-m3:latest`).
+    pub model_id: String,
+    /// The resolved content digest where the provider exposes one. `latest` is a *tag*, not an identity.
+    pub revision: String,
+    pub dims: usize,
+    /// `l2` when the provider returns unit vectors; `none` otherwise.
+    pub normalization: String,
+}
+
+impl ModelIdentity {
+    /// Typed as JSON, not a String: `jsonb` parameters must be bound as `serde_json::Value`, and a String
+    /// here fails at runtime with "cannot convert between String and jsonb" — which is how this was found.
+    pub fn preprocessing_value(&self) -> serde_json::Value {
+        serde_json::json!({
+            "normalization": self.normalization,
+            "truncation": "provider-default",
+            "prefixes": "none"
+        })
+    }
+
+    pub fn preprocessing_json(&self) -> String {
+        format!(
+            r#"{{"normalization":"{}","truncation":"provider-default","prefixes":"none"}}"#,
+            self.normalization
+        )
+    }
+
+    /// Validate a batch before it can be persisted. Rejects what would otherwise become silent corruption:
+    /// wrong dimension, non-finite values, a zero vector, or a vector that claims L2 normalisation and is not.
+    pub fn validate(&self, vectors: &[Vec<f32>]) -> Result<(), EmbedError> {
+        if self.dims == 0 {
+            return Err(EmbedError::Failed("model identity declares no dimension".into()));
+        }
+        for (i, v) in vectors.iter().enumerate() {
+            if v.len() != self.dims {
+                return Err(EmbedError::Failed(format!(
+                    "vector {i} has {} dimensions, model {} declares {}",
+                    v.len(),
+                    self.model_id,
+                    self.dims
+                )));
+            }
+            let mut norm_sq = 0f64;
+            for x in v {
+                if !x.is_finite() {
+                    return Err(EmbedError::Failed(format!("vector {i} contains a non-finite component")));
+                }
+                norm_sq += f64::from(*x) * f64::from(*x);
+            }
+            let norm = norm_sq.sqrt();
+            if norm == 0.0 {
+                return Err(EmbedError::Failed(format!("vector {i} is all zeros")));
+            }
+            if self.normalization == "l2" && (norm - 1.0).abs() > 1e-3 {
+                return Err(EmbedError::Failed(format!(
+                    "vector {i} is not L2-normalised (norm {norm:.6}) but model {} declares l2",
+                    self.model_id
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl OllamaEmbedder {
+    /// Resolve the model's content digest from `/api/tags`. `latest` is a mutable tag, so the digest is what
+    /// identifies the vectors; a missing model is an explicit failure, never a silently different model.
+    pub fn resolve_identity(&self) -> Result<ModelIdentity, EmbedError> {
+        let raw = http_get(&self.addr, "/api/tags", &self.host_header)?;
+        let parsed: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|e| EmbedError::Failed(format!("unparseable /api/tags response: {e}")))?;
+        let models = parsed
+            .get("models")
+            .and_then(|m| m.as_array())
+            .ok_or_else(|| EmbedError::Failed("/api/tags has no models array".into()))?;
+        let wanted = &self.model;
+        let without_tag = wanted.split(':').next().unwrap_or(wanted);
+        let found = models.iter().find(|m| {
+            m.get("name").and_then(|n| n.as_str()).map(|n| n == wanted).unwrap_or(false)
+                || m.get("model").and_then(|n| n.as_str()).map(|n| n == wanted).unwrap_or(false)
+                || m.get("name").and_then(|n| n.as_str()).map(|n| n.split(':').next() == Some(without_tag)).unwrap_or(false)
+        });
+        let entry = found.ok_or_else(|| {
+            EmbedError::Failed(format!(
+                "model {} is not present in the local provider; refusing to substitute another model",
+                wanted
+            ))
+        })?;
+        let digest = entry
+            .get("digest")
+            .and_then(|d| d.as_str())
+            .ok_or_else(|| EmbedError::Failed(format!("provider reports no digest for {}", wanted)))?;
+        Ok(ModelIdentity {
+            provider: "ollama".to_string(),
+            model_id: wanted.clone(),
+            revision: digest.to_string(),
+            dims: self.dims,
+            normalization: "l2".to_string(),
+        })
+    }
+}
+
+fn http_get(addr: &str, path: &str, host_header: &str) -> Result<String, EmbedError> {
+    use std::io::{Read, Write};
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+    let target = addr
+        .to_socket_addrs()
+        .map_err(|e| EmbedError::Failed(format!("cannot resolve {addr}: {e}")))?
+        .next()
+        .ok_or_else(|| EmbedError::Failed(format!("{addr} resolved to nothing")))?;
+    let mut stream = TcpStream::connect_timeout(&target, Duration::from_secs(5))
+        .map_err(|e| EmbedError::Failed(format!("cannot reach the local provider at {addr}: {e}")))?;
+    stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| EmbedError::Failed(format!("cannot send the request: {e}")))?;
+    let mut buf = Vec::new();
+    stream
+        .read_to_end(&mut buf)
+        .map_err(|e| EmbedError::Failed(format!("cannot read the response: {e}")))?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let (head, rest) = text
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| EmbedError::Failed("malformed HTTP response".into()))?;
+    if !head.lines().next().unwrap_or_default().contains(" 200") {
+        return Err(EmbedError::Failed(format!("provider returned {}", head.lines().next().unwrap_or_default())));
+    }
+    if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        decode_chunked(rest)
+    } else {
+        Ok(rest.to_string())
+    }
+}

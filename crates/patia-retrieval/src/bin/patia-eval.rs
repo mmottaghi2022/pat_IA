@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use patia_domain::{OrganisationId, TenantId, UserId};
 use patia_persistence::Database;
-use patia_retrieval::embed::NoEmbedder;
+use patia_retrieval::embed::{Embedder, ModelIdentity, NoEmbedder, OllamaEmbedder};
 use patia_retrieval::engine::Engine;
 use patia_retrieval::eval::{accepted_baseline, run_corpus, store, Corpus, RunContext, Split, Thresholds};
 
@@ -104,9 +104,96 @@ fn main() {
         .unwrap_or_default();
 
     let context = RunContext { tenant, organisation, actor, memberships, configuration_version: 0 };
-    let embedder = NoEmbedder;
-    let engine = Engine::new(&embedder);
+    // Configuration A (lexical), B (semantic-only) and C (hybrid) are chosen here, never by the engine
+    // guessing. `--embedder none` is the accepted-baseline configuration and stays the default.
+    let choice = arg("--embedder").unwrap_or_else(|| "none".to_string());
+    let semantic_only = flag("--semantic-only");
+    let mut ollama: Option<OllamaEmbedder> = None;
+    let mut identity: Option<ModelIdentity> = None;
+    match choice.as_str() {
+        "none" => {}
+        "ollama" => {
+            let model = arg("--embed-model").unwrap_or_else(|| "bge-m3:latest".to_string());
+            let dims: usize = arg("--embed-dims").and_then(|d| d.parse().ok()).unwrap_or(1024);
+            let url = arg("--ollama-url").unwrap_or_else(|| "http://127.0.0.1:11434".to_string());
+            let e = match OllamaEmbedder::new(&url, &model, dims) {
+                Ok(e) => e,
+                Err(err) => {
+                    eprintln!("cannot construct the embedder: {err}");
+                    std::process::exit(2);
+                }
+            };
+            match e.resolve_identity() {
+                Ok(id) => identity = Some(id),
+                Err(err) => {
+                    eprintln!("embedding model unavailable: {err}");
+                    std::process::exit(2);
+                }
+            }
+            ollama = Some(e);
+        }
+        other => {
+            eprintln!("--embedder must be none or ollama, got {other:?}");
+            std::process::exit(2);
+        }
+    }
+
+    // Populate the version's vectors once, before measuring, so B and C have something to retrieve from.
+    let mut embedded_nodes = 0usize;
+    if let (Some(e), Some(id)) = (ollama.as_ref(), identity.as_ref()) {
+        let version = patia_retrieval::engine::active_version_for(&mut database, tenant, organisation);
+        match version {
+            Ok(Some(version)) => {
+                let report = database.scoped(&patia_persistence::scoped::Scope::organisation(tenant, organisation), |tx| {
+                    patia_retrieval::index::embed_version_nodes(
+                        tx,
+                        version,
+                        e,
+                        id,
+                        arg("--embed-batch").and_then(|b| b.parse().ok()).unwrap_or(32),
+                        arg("--embed-max").and_then(|b| b.parse().ok()).unwrap_or(4096),
+                    )
+                });
+                match report {
+                    Ok(r) => {
+                        embedded_nodes = r.embedded;
+                        eprintln!(
+                            "embedded {} node(s) with {} ({} remaining, revision {})",
+                            r.embedded,
+                            id.model_id,
+                            r.remaining,
+                            &id.revision[..id.revision.len().min(12)]
+                        );
+                    }
+                    Err(err) => {
+                        eprintln!("index embedding failed: {err}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            Ok(None) => {
+                eprintln!("no active index version: nothing to embed");
+                std::process::exit(2);
+            }
+            Err(err) => {
+                eprintln!("cannot read the active index version: {err}");
+                std::process::exit(2);
+            }
+        }
+    }
+
+    let no: NoEmbedder = NoEmbedder;
+    let embedder: &dyn Embedder = match ollama.as_ref() {
+        Some(e) => e,
+        None => &no,
+    };
+    let engine = if semantic_only { Engine::new(embedder).semantic_only() } else { Engine::new(embedder) };
+    let engine = &engine;
     let thresholds = Thresholds::default();
+    if let Some(id) = identity.as_ref() {
+        eprintln!("embedding identity: {} rev {} dims {} norm {} (nodes embedded now: {})",
+                  id.model_id, &id.revision[..id.revision.len().min(12)], id.dims, id.normalization, embedded_nodes);
+    }
 
     let baseline = if no_baseline { None } else { accepted_baseline(&mut database, &context).ok().flatten() };
     let baseline_label = baseline.as_ref().map(|(id, _)| format!("eval run {id}"));

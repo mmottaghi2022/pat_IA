@@ -17,6 +17,7 @@ use patia_domain::{OrganisationId, TenantId};
 use patia_persistence::scoped::Scope;
 use patia_persistence::Database;
 
+use patia_retrieval::embed;
 use patia_retrieval::index::{self, ClaimBundle};
 use patia_retrieval::jobs::{
     self, ClaimedJob, FailureClass, IndexDocumentJob, JobState, RetryPolicy, TOPIC_INDEX_DOCUMENT,
@@ -111,6 +112,23 @@ fn process(database: &mut Database, root: &Path, opts: &Options, job: &ClaimedJo
         return Err((FailureClass::Permanent, "job belongs to another scope".to_string()));
     }
     let bundle = load_bundle(root, &job.payload)?;
+    // Embedding is opt-in per worker process: an unset model means lexical-only indexing, which is a
+    // configuration, not a failure.
+    let embed_model = std::env::var("PAT_EMBED_MODEL").unwrap_or_default();
+    let embed_identity = if embed_model.is_empty() {
+        None
+    } else {
+        let url = std::env::var("PAT_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".to_string());
+        let dims: usize = std::env::var("PAT_EMBED_DIMS").ok().and_then(|d| d.parse().ok()).unwrap_or(1024);
+        // Configuration and availability are checked once per job, and both are explicit failures: a
+        // misconfigured worker must not silently index lexically and then claim success.
+        let embedder = embed::OllamaEmbedder::new(&url, &embed_model, dims)
+            .map_err(|e| (FailureClass::Authorisation, format!("embedding configuration refused: {e}")))?;
+        let identity = embedder
+            .resolve_identity()
+            .map_err(|e| (FailureClass::Transient, format!("embedding model unavailable: {e}")))?;
+        Some((embedder, identity))
+    };
     // Fault-injection seam, off unless a test sets it: lets a test take a process down between claim, index and
     // completion. It changes no production behaviour and is never set in the service environment.
     if let Ok(ms) = std::env::var("PAT_INDEX_TEST_HOLD_MS") {
@@ -128,8 +146,36 @@ fn process(database: &mut Database, root: &Path, opts: &Options, job: &ClaimedJo
         // A permissions/config refusal is not an outage. It is abandoned immediately and labelled, so the
         // operator sees "grant or configure this" instead of a job that retries until it gives up.
         index::IndexError::Authorisation(why) => (FailureClass::Authorisation, why),
+        // Provider down / unreachable is an outage: retry with backoff.
+        index::IndexError::Provider(why) => (FailureClass::Transient, why),
+        // Bad vectors (dimension, non-finite, not normalised, catalogue contradiction) will reproduce.
+        index::IndexError::Embedding(why) => (FailureClass::Permanent, why),
         index::IndexError::Database(err) => (FailureClass::Transient, format!("database: {err}")),
     })?;
+
+    // Embedding, in its own scoped transaction, after the claims are durable. A failure here fails the job:
+    // "delivered" must mean "claims and (when configured) vectors are both present", never "the first half
+    // worked". The step is idempotent, so a retry resumes at the nodes that still lack a vector.
+    if let Some((embedder, identity)) = embed_identity.as_ref() {
+        let batch = std::env::var("PAT_EMBED_BATCH").ok().and_then(|b| b.parse().ok()).unwrap_or(32);
+        let budget = std::env::var("PAT_EMBED_MAX_NODES").ok().and_then(|b| b.parse().ok()).unwrap_or(2048);
+        let embedded = database
+            .scoped(&scope, |tx| {
+                index::embed_version_nodes(tx, report.index_version, embedder, identity, batch, budget)
+            })
+            .map_err(|e| match e {
+                index::IndexError::Provider(why) => (FailureClass::Transient, why),
+                index::IndexError::Embedding(why) => (FailureClass::Permanent, why),
+                index::IndexError::Authorisation(why) => (FailureClass::Authorisation, why),
+                other => (FailureClass::Transient, format!("embedding step failed: {other}")),
+            })?;
+        if embedded.embedded > 0 || embedded.remaining > 0 {
+            println!(
+                "  {} embedded {} node(s) with {} ({} remaining)",
+                job.payload.document_id, embedded.embedded, embedded.model_id, embedded.remaining
+            );
+        }
+    }
 
     // Verification: the index must now hold exactly the claims the bundle carries. Completion is only claimed
     // after this read-back, so "delivered" means "verified", not "we did not see an error".

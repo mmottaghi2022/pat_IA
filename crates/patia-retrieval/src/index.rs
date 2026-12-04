@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use patia_domain::{OrganisationId, TenantId};
+use crate::embed::{Embedder, ModelIdentity};
 use patia_persistence::scoped::{Scope, ScopedTransaction};
 use patia_persistence::{Database, DbError};
 
@@ -121,6 +122,11 @@ pub enum IndexError {
     Invalid(String),
     /// No active index version for the scope: nothing to write into.
     NoIndex,
+    /// The embedding provider failed or is unreachable: transient, retryable, never a completed job.
+    Provider(String),
+    /// The vectors were unusable (wrong dimension, non-finite, not normalised, model mismatch in the
+    /// catalogue): permanent, because the same input will produce the same bad vectors.
+    Embedding(String),
     /// The database refused the operation for a permission or configuration reason (RLS, a missing grant, a
     /// missing table, an invalid role). Retrying this produces the same refusal for ever, so it is its own
     /// category rather than a `Database` error.
@@ -138,6 +144,8 @@ impl std::fmt::Display for IndexError {
                 write!(f, "claim bundle digest {actual} does not match the recorded {expected}")
             }
             IndexError::Invalid(why) => write!(f, "invalid claim bundle: {why}"),
+            IndexError::Provider(why) => write!(f, "embedding provider failed: {why}"),
+            IndexError::Embedding(why) => write!(f, "embedding rejected: {why}"),
             IndexError::Authorisation(why) => write!(f, "refused by database permissions: {why}"),
             IndexError::NoIndex => write!(f, "no active index version for this scope"),
             IndexError::Database(err) => write!(f, "database: {err}"),
@@ -508,4 +516,218 @@ mod tests {
         c.document.document_id = "INV-2".into();
         assert_ne!(bundle_digest(&a), bundle_digest(&c), "a changed document changes the digest");
     }
+}
+
+// ============================================================================
+// Embedding persistence, inside the same index version.
+//
+// The rule the schema already encodes — one embedding model per index version — is enforced by a trigger.
+// This module is what makes it true from the application side: it registers the model, refuses to attach a
+// second model to a version that already has one, and only ever fills in nodes that have no vector yet, so a
+// retried job adds rows instead of duplicating them.
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EmbedReport {
+    pub model_id: String,
+    pub embedded: usize,
+    pub remaining: usize,
+    pub dims: usize,
+    pub batches: usize,
+}
+
+/// Register the provider's model in the catalogue, and refuse a contradictory re-registration.
+///
+/// `model_id` is a primary key, so re-registering the same model with a different dimension or provider means
+/// the catalogue lies about what is in the index. That is a hard error, not an update.
+pub fn register_embedding_model(
+    tx: &mut ScopedTransaction<'_>,
+    identity: &ModelIdentity,
+) -> Result<(), IndexError> {
+    let rows = tx
+        .query(
+            "INSERT INTO rag.embedding_model (model_id, revision, dims, provider, preprocessing, is_local)
+             VALUES ($1, $2, $3, $4, $5::jsonb, true)
+             ON CONFLICT (model_id) DO NOTHING
+             RETURNING model_id",
+            &[
+                &identity.model_id,
+                &identity.revision,
+                &(identity.dims as i32),
+                &identity.provider,
+                &identity.preprocessing_value(),
+            ],
+        )
+        .map_err(classify_postgres)?;
+    if !rows.is_empty() {
+        return Ok(());
+    }
+    let existing = tx
+        .query(
+            "SELECT dims, provider, revision FROM rag.embedding_model WHERE model_id = $1",
+            &[&identity.model_id],
+        )
+        .map_err(classify_postgres)?;
+    let Some(row) = existing.first() else {
+        return Err(IndexError::Embedding(format!("model {} vanished during registration", identity.model_id)));
+    };
+    let dims: i32 = row.get(0);
+    let provider: String = row.get(1);
+    if dims as usize != identity.dims || provider != identity.provider {
+        return Err(IndexError::Embedding(format!(
+            "model {} is already registered as {provider}/{dims}-d but is now {} / {}-d: refusing to redefine a model in place",
+            identity.model_id, identity.provider, identity.dims
+        )));
+    }
+    Ok(())
+}
+
+/// Attach a model to an index version. A version that already declares a different model cannot be reused:
+/// its vectors were produced by another model, and mixing them is the corruption this whole path prevents.
+pub fn attach_embedding_model(
+    tx: &mut ScopedTransaction<'_>,
+    index_version: i64,
+    identity: &ModelIdentity,
+) -> Result<(), IndexError> {
+    let rows = tx
+        .query(
+            "SELECT embedding_model_id, vector_count FROM rag.index_version WHERE index_version = $1",
+            &[&index_version],
+        )
+        .map_err(classify_postgres)?;
+    let Some(row) = rows.first() else {
+        return Err(IndexError::Embedding(format!("index version {index_version} does not exist")));
+    };
+    let declared: Option<String> = row.get(0);
+    match declared.as_deref() {
+        Some(m) if m == identity.model_id => Ok(()),
+        Some(m) => Err(IndexError::Embedding(format!(
+            "index version {index_version} is bound to embedding model {m}; create a new index version for {}",
+            identity.model_id
+        ))),
+        None => {
+            tx.execute(
+                "UPDATE rag.index_version SET embedding_model_id = $1 WHERE index_version = $2 AND embedding_model_id IS NULL",
+                &[&identity.model_id, &index_version],
+            )
+            .map_err(classify_postgres)?;
+            Ok(())
+        }
+    }
+}
+
+/// Embed every node in the version that does not yet have a vector for this model.
+///
+/// Idempotent by construction: the selection excludes nodes that already have a row for `model_id`, and the
+/// insert upserts. A crashed or expired-lease run therefore resumes rather than duplicating.
+pub fn embed_version_nodes(
+    tx: &mut ScopedTransaction<'_>,
+    index_version: i64,
+    embedder: &dyn Embedder,
+    identity: &ModelIdentity,
+    batch: usize,
+    max_nodes: usize,
+) -> Result<EmbedReport, IndexError> {
+    if embedder.model_id() != identity.model_id {
+        return Err(IndexError::Embedding(format!(
+            "embedder reports model {} but identity says {}",
+            embedder.model_id(),
+            identity.model_id
+        )));
+    }
+    if embedder.dims() != identity.dims {
+        return Err(IndexError::Embedding(format!(
+            "embedder reports {} dimensions but identity says {}",
+            embedder.dims(),
+            identity.dims
+        )));
+    }
+    register_embedding_model(tx, identity)?;
+    attach_embedding_model(tx, index_version, identity)?;
+
+    let mut report = EmbedReport { model_id: identity.model_id.clone(), dims: identity.dims, ..Default::default() };
+    let batch = batch.clamp(1, 128);
+    loop {
+        let remaining_budget = max_nodes.saturating_sub(report.embedded);
+        if remaining_budget == 0 {
+            break;
+        }
+        let rows = tx
+            .query(
+                "SELECT n.node_id, n.text
+                   FROM rag.node n
+                  WHERE n.index_version = $1
+                    AND length(btrim(n.text)) > 0
+                    AND NOT EXISTS (
+                        SELECT 1 FROM rag.embedding e
+                         WHERE e.index_version = n.index_version
+                           AND e.node_id = n.node_id
+                           AND e.model_id = $2)
+                  ORDER BY n.node_id
+                  LIMIT $3",
+                &[&index_version, &identity.model_id, &(batch.min(remaining_budget) as i64)],
+            )
+            .map_err(classify_postgres)?;
+        if rows.is_empty() {
+            break;
+        }
+        let ids: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
+        let texts: Vec<String> = rows.iter().map(|r| r.get(1)).collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let vectors = embedder.embed(&refs).map_err(|e| IndexError::Provider(e.to_string()))?;
+        if vectors.len() != refs.len() {
+            return Err(IndexError::Embedding(format!(
+                "provider returned {} vectors for {} nodes",
+                vectors.len(),
+                refs.len()
+            )));
+        }
+        identity.validate(&vectors).map_err(|e| IndexError::Embedding(e.to_string()))?;
+        for (node_id, vector) in ids.iter().zip(vectors.iter()) {
+            tx.execute(
+                "INSERT INTO rag.embedding (index_version, node_id, model_id, dims, vector)
+                 VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (index_version, node_id, model_id)
+                 DO UPDATE SET dims = EXCLUDED.dims, vector = EXCLUDED.vector",
+                &[&index_version, node_id, &identity.model_id, &(identity.dims as i32), vector],
+            )
+            .map_err(classify_postgres)?;
+        }
+        report.embedded += ids.len();
+        report.batches += 1;
+    }
+    tx.execute(
+        "UPDATE rag.index_version
+            SET vector_count = (SELECT count(*) FROM rag.embedding WHERE index_version = $1)
+          WHERE index_version = $1",
+        &[&index_version],
+    )
+    .map_err(classify_postgres)?;
+    let left = tx
+        .query(
+            "SELECT count(*) FROM rag.node n
+              WHERE n.index_version = $1 AND length(btrim(n.text)) > 0
+                AND NOT EXISTS (SELECT 1 FROM rag.embedding e
+                                 WHERE e.index_version = n.index_version AND e.node_id = n.node_id
+                                   AND e.model_id = $2)",
+            &[&index_version, &identity.model_id],
+        )
+        .map_err(classify_postgres)?;
+    report.remaining = left.first().map(|r| r.get::<_, i64>(0) as usize).unwrap_or(0);
+    Ok(report)
+}
+
+/// How many nodes in the version carry a vector from this model.
+pub fn embedded_count(
+    tx: &mut ScopedTransaction<'_>,
+    index_version: i64,
+    model_id: &str,
+) -> Result<usize, IndexError> {
+    let rows = tx
+        .query(
+            "SELECT count(*) FROM rag.embedding WHERE index_version = $1 AND model_id = $2",
+            &[&index_version, &model_id],
+        )
+        .map_err(classify_postgres)?;
+    Ok(rows.first().map(|r| r.get::<_, i64>(0) as usize).unwrap_or(0))
 }

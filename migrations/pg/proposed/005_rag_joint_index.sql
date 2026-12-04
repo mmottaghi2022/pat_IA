@@ -265,8 +265,16 @@ CREATE POLICY rag_tenant_isolation ON rag.feedback USING (
 CREATE POLICY rag_version_isolation ON rag.edge USING (
     EXISTS (SELECT 1 FROM rag.index_version v WHERE v.index_version = rag.edge.index_version)
 );
+-- An index version is shared by all organisations of a tenant, so "belongs to this version" is not an
+-- isolation boundary. The embedding is reachable only through the node it describes, and that node's policy is
+-- organisation-aware — so a vector can never be scored on behalf of another organisation. Without this clause
+-- hybrid retrieval can return another organisation's node id (measured: one isolation violation).
 CREATE POLICY rag_version_isolation ON rag.embedding USING (
-    EXISTS (SELECT 1 FROM rag.index_version v WHERE v.index_version = rag.embedding.index_version)
+    EXISTS (
+        SELECT 1 FROM rag.node n
+         WHERE n.index_version = rag.embedding.index_version
+           AND n.node_id = rag.embedding.node_id
+    )
 );
 CREATE POLICY rag_version_isolation ON rag.feedback_consumption USING (
     EXISTS (SELECT 1 FROM rag.index_version v WHERE v.index_version = rag.feedback_consumption.index_version)
