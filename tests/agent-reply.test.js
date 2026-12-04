@@ -76,3 +76,24 @@ test("no model at all still yields an honest reply", async () => {
   assert.match(r.reply_error, /no chat function/);
   assert.equal(r.uncertain, true);
 });
+
+// --- duplicate-workflow check: Pat must not start a second workflow; HIL decides duplication -------------
+test("related workflows are listed and nothing is created while they exist", async () => {
+  const pat = db();
+  pat.prepare("INSERT INTO workflow_instances (instance_id,status,current_step,context) VALUES ('w-existing','running',2,?)").run(JSON.stringify({ reference: "INV-7777" }));
+  const calls = [];
+  const r = await replyTo({ pat, text: "Start a workflow for INV-7777", chat: chatOk, callTool: async (n) => { calls.push(n); return { success: true }; } });
+  assert.equal(calls.includes("start_workflow"), false, "must not start a duplicate workflow");
+  assert.equal(r.duplicateChecks.length, 1);
+  assert.deepEqual(r.duplicateChecks[0].related, ["w-existing"]);
+  assert.ok(r.hil_duplicate, "HIL case created for the duplicate decision");
+  const row = pat.prepare("SELECT notes FROM document_failures WHERE failure_id = ?").get(r.hil_duplicate);
+  assert.match(row.notes, /duplicate/);
+});
+
+test("the proposed workflow name identifies the reference, so HIL can judge duplication", async () => {
+  const pat = db();
+  pat.prepare("INSERT INTO workflow_instances (instance_id,status,current_step,context) VALUES ('w1','running',1,?)").run(JSON.stringify({ reference: "INV-8888" }));
+  const r = await replyTo({ pat, text: "INV-8888 please", chat: chatOk });
+  assert.equal(r.duplicateChecks[0].proposedName, "custody:INV-8888");
+});

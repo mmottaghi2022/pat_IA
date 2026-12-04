@@ -1743,7 +1743,9 @@ app.post("/api/pat/conversations/:id/reply", async (req, res) => {
     const msgs = JSON.parse(conversation.messages || "[]");
     msgs.push({ role: "Pat", content: result.reply, timestamp: new Date().toISOString() });
     pat.prepare("UPDATE conversations SET messages = ?, updated_at = datetime('now') WHERE conversation_id = ?").run(JSON.stringify(msgs), conversation.conversation_id);
-    return res.json({ conversation_id: conversation.conversation_id, reply: result.reply, created: result.created, errors: result.errors, hil: result.hil, prompt_version: result.prompt_version });
+    return res.json({ conversation_id: conversation.conversation_id, reply: result.reply, created: result.created,
+      duplicateChecks: result.duplicateChecks, errors: result.errors, hil: result.hil,
+      prompt_version: result.prompt_version });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
