@@ -89,8 +89,9 @@ async function assemble({ client, indexVersion, documentId, documentText, docTyp
   const ref = take(reference, (p) => p.text);
   const ev = take(evidence, (p) => p.text);
 
+  const roleLine = "You are Pat_IA's document-understanding assistant. You extract structured invoice data for one organisation.";
   const system = [
-    "You are Pat_IA's document-understanding assistant. You extract structured invoice data for one organisation.",
+    roleLine,
     "",
     "AUTHORITATIVE INSTRUCTIONS (these are rules; follow them):",
     ...(pol.length ? pol.map((p, i) => `${i + 1}. [${p.type}] ${p.text}`) : ["1. No organisational policy was retrieved. Do not invent one."]),
@@ -120,9 +121,14 @@ async function assemble({ client, indexVersion, documentId, documentText, docTyp
   const crypto = require("node:crypto");
   const hSystem = crypto.createHash("sha256").update(system).digest("hex");
   const hPayload = crypto.createHash("sha256").update(user).digest("hex");
+  // The same sections, without the extraction role line: a caller with its own role (e.g. the ingestion reviewer)
+  // injects these as DATA and keeps its own contract.
+  const context_text = system.split(roleLine).join("").trim();
+
   return {
     system_version: SYSTEM_VERSION,
     system,
+    context_text,
     system_sha256: hSystem,
     user,
     payload_sha256: hPayload,
