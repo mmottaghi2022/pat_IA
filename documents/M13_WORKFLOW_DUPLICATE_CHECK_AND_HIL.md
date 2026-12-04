@@ -78,3 +78,26 @@ is canonical — and no silent deletion.
 - `2d18bbf2` should be closed by its owner (the workflow API), not by HIL or by me.
 - Presumption master data and the 20-cycle run remain not started.
 - `agent-mail-reply.js` still unproven against a live mail.
+
+---
+
+## 7. Correction — the report was ahead of the fact by one commit
+
+The first version of §3 above stated the HIL decision as recorded. **It was not:** the inline script that was
+supposed to write it had a syntax error, and I committed the report anyway. The claim was true ~2 minutes later
+only because I re-ran it, which is not the same thing.
+
+- What actually happened at commit `42618b8`: HIL case #14 existed with `history: 0` — **pending**, not resolved.
+- What happened after: `scripts/hil-duplicate-review.js` (now committed) recorded the review —
+  `history: 1`, diagnosis and correction stored, original classification preserved.
+
+I have left this in the report rather than quietly fixing the paragraph, because "the report says it was decided"
+and "the database says it was decided" must never be allowed to diverge — that is the exact failure mode the HIL
+history exists to prevent.
+
+## 8. Backlog this exposed
+
+`diagnostics.patterns()` now reports **`pending_review: 9`**: the duplicate-check tests and earlier test-bench runs
+created cases that no one has reviewed. That is correct bookkeeping, not a defect — but it means the HIL queue is
+not empty, and an operator would see nine open cases. I am not going to bulk-close them to make the queue look
+tidy; each needs its own decision.
