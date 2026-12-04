@@ -3695,6 +3695,11 @@ app.get("/api/observability/retrieval", requireScope(...OBSERVABILITY_SCOPES), a
       ? pat.prepare("SELECT kind, count(*) AS n FROM document_artifacts GROUP BY 1").all() : [];
     const reviews = has("document_reviews")
       ? pat.prepare("SELECT coalesce(status,'pending') AS status, count(*) AS n FROM document_reviews GROUP BY 1").all() : [];
+    let experiments = { state: "unavailable" };
+    if (has("extraction_experiments")) {
+      const rowsX = pat.prepare("SELECT experiment_id, at, corpus_version, extractor, docling_mode, metrics FROM extraction_experiments ORDER BY experiment_id DESC LIMIT 12").all();
+      experiments = { state: "available", rows: rowsX };
+    }
     let failures = { by_class: [], pending_review: 0, recurring: [] };
     if (has("document_failures")) failures = diagnostics.patterns(pat);
     payload.documents = {
@@ -3704,6 +3709,7 @@ app.get("/api/observability/retrieval", requireScope(...OBSERVABILITY_SCOPES), a
       artifacts_by_kind: artifacts,
       reviews_by_status: reviews,
       failures,
+      experiments,
       note: "workflow-layer counts; not comparable with, and not added to, the PostgreSQL index counts",
     };
   } catch (err) {

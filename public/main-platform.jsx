@@ -3165,9 +3165,32 @@ function DocUnderstandingPanels({ documents }) {
           ) : <div className="text-slate-500 text-xs">No failures recorded. An empty table is not evidence that the pipeline is correct.</div>}
         </ObsPanel>
 
-        <ObsPanel title="Improvement experiments" state="not_measured"
-          note="Experiment records are produced by scripts/audit-documents.js today; they are not yet served by this API.">
-          <div className="text-xs text-slate-500">Not wired to the dashboard in this stage.</div>
+        <ObsPanel title="Extraction experiments" state={(d.experiments && d.experiments.state) || "unavailable"}
+          note="Measured against independently transcribed ground truth by scripts/audit-documents.js. Experimental rows are not active configuration.">
+          {d.experiments && d.experiments.state === "available" && d.experiments.rows.length ? (
+            <table className="w-full text-xs">
+              <thead className="text-slate-500 text-left">
+                <tr><th>Extractor</th><th>Vendor</th><th>Items</th><th>False</th><th>Tables</th><th>Mode</th></tr>
+              </thead>
+              <tbody>
+                {d.experiments.rows.slice(0, 4).map(function (r) {
+                  var m = {};
+                  try { m = JSON.parse(r.metrics); } catch (e) { m = {}; }
+                  var experimental = r.extractor !== "heuristic-v1";
+                  return (
+                    <tr key={r.experiment_id} className="border-t border-slate-100">
+                      <td className="py-1">{r.extractor}{experimental ? <span className="ml-1 text-[9px] text-amber-700">experimental</span> : null}</td>
+                      <td>{m.vendor_correct}/{m.vendor_total}</td>
+                      <td>{m.item_completeness === null || m.item_completeness === undefined ? "n/e" : Number(m.item_completeness).toFixed(3)}</td>
+                      <td>{m.false_items}</td>
+                      <td>{m.tables_detected}</td>
+                      <td>{r.docling_mode}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : <div className="text-xs text-slate-500">No experiment recorded yet.</div>}
         </ObsPanel>
       </div>
     </div>

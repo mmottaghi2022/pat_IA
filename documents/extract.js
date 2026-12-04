@@ -851,6 +851,116 @@ function heuristicV1({ markdown, doclingJson, filename, pageCount }) {
 
 registerExtractor("heuristic-v1", heuristicV1);
 
+// ============================================================================
+// heuristic-v2 — the two audit defects, corrected in a NEW extractor version.
+//
+// v1 stays registered and remains the default: a rule change becomes the default only after an independent
+// evaluation says it is better, and the caller selects it explicitly (`{ extractor: "heuristic-v2" }`).
+//
+// Defect 1 (vendor): the v1 rule captured to end-of-line, so when Docling merged "Vendor: Acme Metals Bill To:
+// Pat Industries" into one block the value absorbed the next label. v2 stops at the next known field boundary.
+// Defect 2 (line items): Docling emitted the whole item table as ONE text block on ONE line, so a per-line
+// parser could only ever see one row. v2 segments a merged row by arithmetic: a row is <description> <qty>
+// <unit price> <line amount> where qty × unit ≈ amount in exact cents. Nothing is inferred: a candidate row
+// that fails the arithmetic check is reported as ambiguous rather than emitted.
+// ============================================================================
+
+const FIELD_BOUNDARY = /\b(?:bill\s*to|sold\s*to|ship\s*to|deliver\s*to|customer|client|invoice\s*(?:no\.?|number|date)|due\s*date|document\s*date|vat\s*(?:no\.?|number|amount|rate)|total|subtotal|net\s*amount|po\s*(?:no\.?|number)|order\s*(?:no\.?|number)|payment\s*terms|iban|bank|currency|date)\b/i;
+
+function cutAtBoundary(value) {
+  const raw = String(value || "").trim();
+  const m = FIELD_BOUNDARY.exec(raw);
+  const cut = m && m.index > 0 ? raw.slice(0, m.index) : raw;
+  return cut.replace(/[\s,;:\-–—]+$/, "").trim();
+}
+
+function cents(str) {
+  const m = String(str || "").replace(/[,\s]/g, "").match(/^-?\d+(?:\.(\d{1,2}))?$/);
+  if (!m) return null;
+  const [whole, frac = ""] = m[0].split(".");
+  return Number(whole) * 100 + Number((frac + "00").slice(0, 2));
+}
+
+/**
+ * Segment Docling's merged item block into rows by exact arithmetic.
+ * Returns { items, ambiguous } — ambiguous candidates are reported, never invented into rows.
+ */
+function segmentMergedRows(rawText, units) {
+  const text = String(rawText || "");
+  // Locate the item block: from a Description/Qty/Unit/Amount header to the totals block.
+  const headerRe = /description[\s\S]{0,40}?(?:qty|quantity)[\s\S]{0,20}?(?:unit|price)[\s\S]{0,20}?(?:amount|total)/i;
+  const h = headerRe.exec(text);
+  if (!h) return { items: [], ambiguous: [] };
+  const after = text.slice(h.index + h[0].length);
+  const stop = /(?:^|\n)\s*(?:sub\s*total|total|tax|vat|amount\s*due|payment\s*terms)\b/i.exec(after);
+  const block = (stop ? after.slice(0, stop.index) : after).replace(/\s+/g, " ").trim();
+
+  const tokens = block.split(" ").filter(Boolean);
+  const items = [];
+  const ambiguous = [];
+  let desc = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const qtyRaw = tokens[i];
+    const unit = tokens[i + 1], amount = tokens[i + 2];
+    const qty = /^\d{1,6}$/.test(qtyRaw) ? Number(qtyRaw) : null;
+    const u = cents(unit), a = cents(amount);
+    if (qty != null && u != null && a != null && Math.abs(qty * u - a) <= 1) {
+      const description = desc.join(" ").trim();
+      if (!description) { i += 3; continue; }
+      const page = (() => {
+        const unitHit = (units || []).find((x) => (x.text || "").includes(description));
+        return unitHit ? unitHit.page : (units && units[0] ? units[0].page : null);
+      })();
+      items.push({
+        description, quantity: qty, unit_price: (u / 100).toFixed(2), line_total: (a / 100).toFixed(2),
+        currency: null, page, evidenceText: `${description} ${qtyRaw} ${unit} ${amount}`,
+      });
+      desc = [];
+      i += 3;
+      continue;
+    }
+    // Three numeric-ish tokens that do not satisfy qty × unit = amount: a broken row, not a description.
+    if (/^\d{1,6}$/.test(qtyRaw) && cents(unit) != null && cents(amount) != null) {
+      ambiguous.push({ tokens: tokens.slice(i, i + 3), reason: "qty x unit_price != line_total (exact cents)", page: null });
+      i += 3;
+      continue;
+    }
+    desc.push(qtyRaw);
+    i += 1;
+  }
+  return { items, ambiguous };
+}
+
+/** v2: v1's field scanning, with the vendor boundary corrected and merged rows segmented. */
+function heuristicV2(input) {
+  const base = heuristicV1(input);
+  const units = buildTextIndex(input.doclingJson);
+  const blockText = units.length ? units.map((u) => u.text).join("\n") : "";
+  const text = sanitizeText(blockText || input.markdown || "", 200000);
+
+  const baseVendor = base.fields.vendor_name;
+  if (baseVendor) {
+    const cut = cutAtBoundary(baseVendor.value);
+    if (cut && cut !== baseVendor.value) {
+      base.fields.vendor_name = { ...baseVendor, value: cut,
+        evidence: (baseVendor.evidence || []).map((e) => ({ ...e, text: e.text })) };
+      base.fields.vendor_name.trimmed_from = baseVendor.value;
+    } else if (!cut) {
+      delete base.fields.vendor_name;
+    }
+  }
+
+  const segmented = segmentMergedRows(text, units);
+  if (segmented.items.length) base.line_items = segmented.items;
+  base.ambiguous_line_items = segmented.ambiguous;
+  base.extractor = "heuristic-v2";
+  return base;
+}
+
+registerExtractor("heuristic-v2", heuristicV2);
+
+
 /**
  * Run the configured extractor. A future local model (docling-graph / Ollama)
  * registers itself here and returns the same shape — persistence, validation
@@ -868,6 +978,9 @@ module.exports = {
   scanLineItems,
   registerExtractor,
   heuristicV1,
+  heuristicV2,
+  segmentMergedRows,
+  cutAtBoundary,
   normalizeAmount,
   normalizeDate,
   classify,
