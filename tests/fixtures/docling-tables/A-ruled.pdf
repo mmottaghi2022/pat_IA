@@ -1,0 +1,69 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Length 1545 >>
+stream
+BT /F1 9 Tf 1 0 0 1 42 790 Tm (Acme Metals) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 776 Tm (INVOICE) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 776 Tm (Invoice No. INV-9001) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 762 Tm (Invoice Date: 2026-05-04) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 762 Tm (Due Date: 2026-06-03) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 748 Tm (Vendor: Acme Metals) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 748 Tm (Bill To: Pat Industries) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 712 Tm (Description) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 712 Tm (Qty) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 712 Tm (Unit) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 712 Tm (Amount) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 700 Tm (Steel bracket 40mm) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 700 Tm (100) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 700 Tm (4.00) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 700 Tm (400.00) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 684 Tm (Mounting plate) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 684 Tm (50) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 684 Tm (8.00) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 684 Tm (400.00) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 668 Tm (Fastener kit) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 668 Tm (50) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 668 Tm (2.50) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 668 Tm (125.00) Tj ET
+36 720 m 560 720 l S
+36 648 m 560 648 l S
+36 704 m 560 704 l S
+36 688 m 560 688 l S
+36 672 m 560 672 l S
+36 656 m 560 656 l S
+36 720 m 36 648 l S
+292 720 m 292 648 l S
+352 720 m 352 648 l S
+422 720 m 422 648 l S
+560 720 m 560 648 l S
+BT /F1 9 Tf 1 0 0 1 380 120 Tm (Subtotal: 925.00 USD) Tj ET
+BT /F1 9 Tf 1 0 0 1 380 108 Tm (Tax: 74.00 USD) Tj ET
+BT /F1 9 Tf 1 0 0 1 380 96 Tm (Total: 999.00 USD) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000185 00000 n 
+0000001782 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1908
+%%EOF

@@ -1,0 +1,76 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 7 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Length 717 >>
+stream
+BT /F1 9 Tf 1 0 0 1 42 790 Tm (Acme Metals) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 776 Tm (INVOICE) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 776 Tm (Invoice No. INV-9004) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 752 Tm (Description) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 752 Tm (Qty) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 752 Tm (Unit) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 752 Tm (Amount) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 736 Tm (Steel bracket 60mm) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 736 Tm (120) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 736 Tm (5.25) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 736 Tm (630.00) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 716 Tm (Reinforced hinge) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 716 Tm (40) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 716 Tm (12.50) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 716 Tm (500.00) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Length 901 >>
+stream
+BT /F1 9 Tf 1 0 0 1 42 790 Tm (Acme Metals) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 776 Tm (INVOICE \(continued\)) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 776 Tm (Invoice No. INV-9004) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 700 Tm (Description) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 700 Tm (Qty) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 700 Tm (Unit) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 700 Tm (Amount) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 680 Tm (Powder coat finish) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 680 Tm (160) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 680 Tm (1.75) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 680 Tm (280.00) Tj ET
+BT /F1 9 Tf 1 0 0 1 42 640 Tm (Assembly labour) Tj ET
+BT /F1 9 Tf 1 0 0 1 300 640 Tm (8) Tj ET
+BT /F1 9 Tf 1 0 0 1 360 640 Tm (45.00) Tj ET
+BT /F1 9 Tf 1 0 0 1 430 640 Tm (360.00) Tj ET
+BT /F1 9 Tf 1 0 0 1 380 100 Tm (Subtotal: 1770.00 USD) Tj ET
+BT /F1 9 Tf 1 0 0 1 380 88 Tm (Tax: 141.60 USD) Tj ET
+BT /F1 9 Tf 1 0 0 1 380 76 Tm (Total: 1911.60 USD) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000959 00000 n 
+0000001911 00000 n 
+0000002037 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+2163
+%%EOF

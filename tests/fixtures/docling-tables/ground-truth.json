@@ -1,0 +1,170 @@
+{
+ "synthetic": true,
+ "generator": "tests/fixtures/docling-tables/generate.py",
+ "note": "Ground truth transcribed by hand from the generator's own layout, not from Docling.",
+ "fixtures": {
+  "A-ruled": {
+   "pages": 1,
+   "columns": 4,
+   "header": [
+    "Description",
+    "Qty",
+    "Unit",
+    "Amount"
+   ],
+   "rows": [
+    [
+     "Steel bracket 40mm",
+     "100",
+     "4.00",
+     "400.00"
+    ],
+    [
+     "Mounting plate",
+     "50",
+     "8.00",
+     "400.00"
+    ],
+    [
+     "Fastener kit",
+     "50",
+     "2.50",
+     "125.00"
+    ]
+   ],
+   "row_pages": [
+    1,
+    1,
+    1
+   ],
+   "wrapped": false,
+   "repeated_header": false,
+   "geometry": "ruled",
+   "expected_tables": 1
+  },
+  "B-borderless": {
+   "pages": 1,
+   "columns": 4,
+   "header": [
+    "Description",
+    "Qty",
+    "Unit",
+    "Amount"
+   ],
+   "rows": [
+    [
+     "Steel bracket 40mm",
+     "100",
+     "4.00",
+     "400.00"
+    ],
+    [
+     "Mounting plate",
+     "50",
+     "8.00",
+     "400.00"
+    ],
+    [
+     "Fastener kit",
+     "50",
+     "2.50",
+     "125.00"
+    ]
+   ],
+   "row_pages": [
+    1,
+    1,
+    1
+   ],
+   "wrapped": false,
+   "repeated_header": false,
+   "geometry": "aligned",
+   "expected_tables": 1
+  },
+  "C-wrapped": {
+   "pages": 2,
+   "columns": 4,
+   "header": [
+    "Description",
+    "Qty",
+    "Unit",
+    "Amount"
+   ],
+   "rows": [
+    [
+     "Steel bracket 40mm with reinforcing flange",
+     "100",
+     "4.00",
+     "400.00"
+    ],
+    [
+     "Mounting plate",
+     "50",
+     "8.00",
+     "400.00"
+    ],
+    [
+     "Fastener kit",
+     "50",
+     "2.50",
+     "125.00"
+    ]
+   ],
+   "row_pages": [
+    1,
+    1,
+    2
+   ],
+   "wrapped": true,
+   "repeated_header": true,
+   "geometry": "aligned",
+   "expected_tables": 2
+  },
+  "D-multipage": {
+   "pages": 2,
+   "columns": 4,
+   "header": [
+    "Description",
+    "Qty",
+    "Unit",
+    "Amount"
+   ],
+   "rows": [
+    [
+     "Steel bracket 60mm",
+     "120",
+     "5.25",
+     "630.00"
+    ],
+    [
+     "Reinforced hinge",
+     "40",
+     "12.50",
+     "500.00"
+    ],
+    [
+     "Powder coat finish",
+     "160",
+     "1.75",
+     "280.00"
+    ],
+    [
+     "Assembly labour",
+     "8",
+     "45.00",
+     "360.00"
+    ]
+   ],
+   "row_pages": [
+    1,
+    1,
+    2,
+    2
+   ],
+   "wrapped": false,
+   "repeated_header": true,
+   "geometry": "aligned",
+   "expected_tables": 2
+  }
+ }
+}
