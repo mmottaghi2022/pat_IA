@@ -774,7 +774,7 @@ TOOLS.push({
   scope: ["warehouse", "production", "accounting", "operations", "ceo"],
   category: "inventory",
   description: "Record a stock movement (receipt, issue, adjustment or transfer) against an item and warehouse. Delegates to the Rust ledger core; refuses when the configured core cannot post stock. Quantity is a decimal string.",
-  required: ["movement_type", "item_sku", "warehouse_code", "quantity"],
+  required: ["movement_type", "item_sku", "warehouse_code", "quantity", "currency"],
   properties: {
     movement_type: { type: "string", enum: ["receipt", "issue", "adjustment", "transfer"], description: "Kind of movement" },
     item_sku: { type: "string", description: "SKU of the item (objects.sku)" },
@@ -782,7 +782,7 @@ TOOLS.push({
     from_warehouse_code: { type: "string", description: "Source warehouse — required for a transfer only" },
     quantity: { type: "string", description: "Decimal string, e.g. \"120.0000\"" },
     unit_cost: { type: "string", description: "Decimal string unit cost for a receipt" },
-    currency: { type: "string", description: "Currency of the cost, ISO code" },
+    currency: { type: "string", description: "ISO currency of the movement's value. Required: posting.js otherwise defaults to USD, which put a EUR cost into a USD ledger event (measured)." },
     source_ref: { type: "string", description: "Document or order this movement comes from" },
     context: { type: "string", description: "Accounting context used for the movement account mapping" },
   },

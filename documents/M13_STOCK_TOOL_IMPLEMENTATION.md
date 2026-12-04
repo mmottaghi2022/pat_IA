@@ -271,3 +271,34 @@ concurrency is not demonstrated.
 | Can two concurrent requests race past the application pre-check? | **yes** — and this is exactly why the index exists. What is *not* proven is that the loser fails gracefully rather than blocking (defect 8.2). |
 
 Status: **proposed and unapplied**; exercised only in disposable clusters.
+
+---
+
+## 9. Diagnosing 8.2 (concurrency) — the database and the service are both idle
+
+Two concurrent identical issues, with `pg_stat_activity` and `pg_locks` sampled **while they were stuck**:
+
+```
+non-idle sessions on core:      none
+ungranted locks:                none
+backends with wait_event:       50037 ClientRead · 50038 ClientRead · 50044 ClientRead
+```
+
+Every Postgres backend is waiting for its client — **nothing is blocked in the database**, and no lock is
+ungranted. `crates/patia-api/src/main.rs:67` spawns a thread per connection, so the service is not single-threaded
+either. The hang therefore sits in the **Node request path** (the `/api/mcp` handler or the app's pool), not in the
+Rust core and not in Postgres.
+
+**What is established:** the new unique index is not the cause; there is no lock wait to see. **What is not:**
+which part of the Node path blocks. That needs timestamps in the handler (pre-check → core.apply → response) to
+see where it stops, which I did not add. Recorded as `CONCURRENCY_ROOT_CAUSE_PARTIAL`.
+
+## 10. Fix applied — 8.1, currency is now mandatory
+
+`record_stock_movement` requires `currency` and validates ISO-4217 shape. Rationale is recorded in the tool
+description itself: **a batch stores a unit cost with no currency**, so the ledger event cannot inherit one, and
+`posting.js` would otherwise default to USD — which is exactly what posted a EUR cost as USD.
+
+This does not make batches currency-aware (they are not), it stops the silent wrong answer. The modelling gap is
+recorded: **inventory valuation is currency-less**, so a multi-currency stock ledger is not representable until
+batches carry a currency.

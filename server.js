@@ -1944,6 +1944,13 @@ async function executeTool(tool, persona) {
           return { success: false, code: "CORE_CANNOT_POST_STOCK",
             error: `stock movements require the Rust ledger core (PAT_LEDGER_CORE=rust); configured core is "${core.mode()}" — nothing was posted` };
         }
+        // A currency is mandatory: core batches store a unit cost without a currency, so the ledger event cannot
+        // inherit one. Defaulting to USD silently posted a EUR cost as USD.
+        const ccy = String(args.currency || "").toUpperCase();
+        if (!/^[A-Z]{3}$/.test(ccy)) {
+          return { success: false, code: "CURRENCY_REQUIRED",
+            error: "currency is required (ISO 4217): the batch store has no currency, so the ledger event cannot infer it and would default to USD" };
+        }
         const qty = String(args.quantity ?? "").trim();
         if (!/^\d+(\.\d{1,4})?$/.test(qty)) return { success: false, code: "QUANTITY_INVALID", error: "quantity must be a decimal string" };
         // The ledger keeps its own item master (core.items); an object from the workflow layer is not an item the
@@ -1986,7 +1993,7 @@ async function executeTool(tool, persona) {
           from_warehouse_id: from,
           quantity: qty,
           source_ref: args.source_ref || null,
-          currency: args.currency || null,
+          currency: ccy,
           context: args.context || args.movement_type,
           batch: args.unit_cost ? { unit_cost: String(args.unit_cost), reference: args.source_ref || null } : null,
         };
