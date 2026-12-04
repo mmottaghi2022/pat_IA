@@ -3678,6 +3678,29 @@ app.use("/api/ingest", documents.routes());
 // Mail log (read-only). The mailbox is the loop's transcript: what arrived, what Pat answered, and what intake
 // made of it. Shown in the dashboard so nobody needs a mail client to watch the pipeline.
 // ============================================================================
+// One message in full, for the click-through view. Body text is returned as stored (plain text), plus the
+// attachment list — never the raw MIME, which would leak headers into the UI for no reason.
+app.get("/api/mail/message/:id", async (req, res) => {
+  try {
+    const row = pat.prepare(
+      `SELECT message_id, from_addr, from_name, to_addr, subject, received_at, size_bytes, attachment_count,
+              seen, processed, classification, body_text
+         FROM mail_messages WHERE message_id = ?`).get(req.params.id);
+    if (!row) return res.status(404).json({ error: "message not found" });
+    let attachments = [];
+    try {
+      attachments = pat.prepare("SELECT filename, mime_type, size_bytes FROM mail_attachments WHERE message_id = ?").all(req.params.id);
+    } catch { /* attachments table optional */ }
+    let intake = [];
+    try {
+      intake = pat.prepare("SELECT decision, detail, created_at FROM mail_intake_log WHERE message_id = ? ORDER BY log_id").all(req.params.id);
+    } catch { /* intake log optional */ }
+    res.json({ read_only: true, message: { ...row, body_text: row.body_text || "" }, attachments, intake });
+  } catch (err) {
+    res.status(503).json({ state: "unavailable", reason: err.code || err.message });
+  }
+});
+
 app.get("/api/mail/log", async (req, res) => {
   // limit=0 means "everything": the operator asked to see the whole transcript.
   const raw = req.query.limit;

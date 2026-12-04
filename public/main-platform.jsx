@@ -3205,6 +3205,19 @@ function MailLogModule() {
   var [data, setData] = React.useState(null);
   var [error, setError] = React.useState(null);
   var [at, setAt] = React.useState(null);
+  var [openId, setOpenId] = React.useState(null);
+  var [detail, setDetail] = React.useState(null);
+  var [detailError, setDetailError] = React.useState(null);
+
+  // Clicking a row fetches the full message. The list only carries a snippet; the body is a separate read so the
+  // log stays cheap to poll.
+  function openMessage(id) {
+    if (openId === id) { setOpenId(null); setDetail(null); return; }
+    setOpenId(id); setDetail(null); setDetailError(null);
+    apiGet("/mail/message/" + encodeURIComponent(id), null)
+      .then(function (d) { if (d) setDetail(d); else setDetailError("could not load this message"); })
+      .catch(function () { setDetailError("could not load this message"); });
+  }
 
   React.useEffect(function () {
     var alive = true;
@@ -3252,7 +3265,9 @@ function MailLogModule() {
             {msgs.map(function (m) {
               var isPat = m.from_addr === "pat@pat.local";
               return (
-                <tr key={m.message_id} className={"border-t border-slate-100 " + (isPat ? "bg-emerald-50/40" : "")}>
+                <tr key={m.message_id} onClick={function () { openMessage(m.message_id); }}
+                    className={"border-t border-slate-100 cursor-pointer hover:bg-slate-50 " +
+                      (isPat ? "bg-emerald-50/40 " : "") + (openId === m.message_id ? "ring-1 ring-inset ring-slate-300" : "")}>
                   <td className="px-3 py-1 text-slate-500 whitespace-nowrap">{String(m.received_at || "").slice(0, 19)}</td>
                   <td className="px-3 py-1 font-mono">{m.from_addr}</td>
                   <td className="px-3 py-1 font-mono">{m.to_addr}</td>
@@ -3273,8 +3288,46 @@ function MailLogModule() {
           </tbody>
         </table>
       </div>
+      {openId ? (
+        <div className="mt-4 border border-slate-300 rounded-lg bg-white">
+          <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100">
+            <div className="text-sm font-semibold text-slate-800">
+              {detail ? (detail.message.subject || "(no subject)") : "Loading message…"}
+            </div>
+            <button onClick={function () { setOpenId(null); setDetail(null); }} className="text-xs text-slate-500 hover:text-slate-800">close ✕</button>
+          </div>
+          <div className="p-4">
+            {detailError ? <div className="text-xs text-rose-700">{detailError}</div> : null}
+            {detail ? (
+              <div>
+                <div className="text-[11px] text-slate-500 mb-2">
+                  <span className="font-mono">{detail.message.from_addr}</span> → <span className="font-mono">{detail.message.to_addr}</span>
+                  {" · "}{String(detail.message.received_at || "").slice(0, 19)}
+                  {" · "}{detail.message.classification || "—"}
+                  {" · "}{detail.message.processed ? "processed" : "pending"}
+                  {" · "}{detail.message.size_bytes} bytes
+                </div>
+                <pre className="text-xs text-slate-800 whitespace-pre-wrap bg-slate-50 border border-slate-100 rounded p-3 max-h-96 overflow-auto">
+{detail.message.body_text || "(no body)"}
+                </pre>
+                {detail.attachments && detail.attachments.length ? (
+                  <div className="mt-2 text-[11px] text-slate-600">
+                    attachments: {detail.attachments.map(function (a) { return a.filename + " (" + a.mime_type + ", " + a.size_bytes + " B)"; }).join(", ")}
+                  </div>
+                ) : null}
+                {detail.intake && detail.intake.length ? (
+                  <div className="mt-2 text-[11px] text-slate-600">
+                    intake: {detail.intake.map(function (i) { return (i.decision || "?") + " — " + String(i.detail || "").slice(0, 80); }).join(" | ")}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <div className="mt-2 text-[11px] text-slate-500">
-        Green rows are messages Pat sent. Nothing here can be edited or deleted from the dashboard.
+        Click a row to read the whole message. Green rows are messages Pat sent. Nothing here can be edited or deleted.
       </div>
     </Section>
   );
