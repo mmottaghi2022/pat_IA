@@ -1720,6 +1720,35 @@ app.post("/api/pat/conversations", (req, res) => {
   res.status(201).json(pat.prepare("SELECT * FROM conversations WHERE conversation_id = ?").get(id));
 });
 
+// --- agent reply -------------------------------------------------------------------------------------
+// Pat answers a colleague with RAG, and creates a missing object/workflow through the kernel gate so the request
+// is never blocked by absent master data. The reply is appended to the thread. Creation failures are recorded
+// and routed to HIL by documents/agent-reply.js; they do not prevent the answer.
+app.post("/api/pat/conversations/:id/reply", async (req, res) => {
+  const conversation = pat.prepare("SELECT * FROM conversations WHERE conversation_id = ?").get(req.params.id);
+  if (!conversation) return res.status(404).json({ error: "conversation not found" });
+  const text = String(req.body?.content || "").trim();
+  if (!text) return res.status(400).json({ error: "content required" });
+  try {
+    const agentReply = require("./documents/agent-reply.js");
+    const ai = require("./pat-ai.js");
+    const caller = { name: req.actor.name, title: req.actor.role || "Staff", dept: req.actor.role || "Unassigned" };
+    const callTool = async (name, args) =>
+      execute({ name, args }, caller, executeTool, (t) => traceStep({ ...t, conversationId: null, persona: caller, iteration: null, phase: t.blocked ? "blocked" : "act" }));
+    const result = await agentReply.replyTo({
+      pat, text, documentId: conversation.thread_label || null, actor: caller.name,
+      chat: async ({ system, user }) => (await ai.chat([{ role: "system", content: system }, { role: "user", content: user }])),
+      callTool,
+    });
+    const msgs = JSON.parse(conversation.messages || "[]");
+    msgs.push({ role: "Pat", content: result.reply, timestamp: new Date().toISOString() });
+    pat.prepare("UPDATE conversations SET messages = ?, updated_at = datetime('now') WHERE conversation_id = ?").run(JSON.stringify(msgs), conversation.conversation_id);
+    return res.json({ conversation_id: conversation.conversation_id, reply: result.reply, created: result.created, errors: result.errors, hil: result.hil, prompt_version: result.prompt_version });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 app.post("/api/pat/conversations/:id/messages", (req, res) => {
   const { role, content } = req.body;
   if (!role || !content) return res.status(400).json({ error: "role and content required" });
