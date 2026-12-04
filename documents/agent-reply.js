@@ -115,7 +115,9 @@ async function replyTo({ pat, text, documentId = null, chat = null, callTool = n
         duplicateChecks.push({ ident, proposedName, related: ids, statuses: related.map((w) => w.status) });
         try {
           const diag = require("./diagnostics.js");
-          hilDuplicate = diag.record(pat, {
+          // Idempotent: one duplicate-check case per document, not one per email.
+          const existing = pat.prepare("SELECT failure_id FROM document_failures WHERE document_id = ? AND requirement_id = 'workflow.duplicate_check' ORDER BY failure_id LIMIT 1").get(documentId || ident);
+          hilDuplicate = existing ? existing.failure_id : diag.record(pat, {
             document_id: documentId || ident, requirement_id: "workflow.duplicate_check",
             query: `start workflow ${proposedName}?`, query_lang: "en",
             match_result: "related_workflows_found", classification: diag.CLASSES.AMBIGUITY, classified_by: "system",

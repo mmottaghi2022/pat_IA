@@ -45,8 +45,21 @@ diag.ensure(pat);
     if (DRY) { console.log("  (dry run: not sent)"); continue; }
     execFileSync("node", [path.join(R, "scripts/mail-send.js"), "--from", "pat@pat.local", "--to", mail.from_addr,
       "--subject", subject, "--body", result.reply], { stdio: "inherit" });
-    pat.prepare("INSERT INTO mail_intake_log (message_id, action, detail, created_at) VALUES (?,?,?,datetime('now'))")
-      .run(mail.message_id, "agent_reply_sent", JSON.stringify({ prompt_version: result.prompt_version, errors: result.errors.length }).slice(0, 800));
+    // Log columns taken from the table, not guessed (the first attempt used "action" and threw).
+    const cols = pat.prepare("PRAGMA table_info(mail_intake_log)").all().map((c) => c.name);
+    const detail = JSON.stringify({ prompt_version: result.prompt_version, created: result.created.length,
+      duplicates: (result.duplicateChecks || []).length, errors: result.errors.length }).slice(0, 800);
+    if (cols.includes("detail")) {
+      const row = {};
+      if (cols.includes("message_id")) row.message_id = mail.message_id;
+      if (cols.includes("decision")) row.decision = "agent_reply_sent";
+      if (cols.includes("sender_addr")) row.sender_addr = mail.from_addr;
+      if (cols.includes("outcome")) row.outcome = "replied";
+      if (cols.includes("detail")) row.detail = detail;
+      if (cols.includes("created_at")) row.created_at = new Date().toISOString();
+      const keys = Object.keys(row);
+      pat.prepare(`INSERT INTO mail_intake_log (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(...keys.map((k) => row[k]));
+    }
     pat.prepare("UPDATE mail_messages SET processed = 1 WHERE message_id = ?").run(mail.message_id);
   }
   pat.close();
