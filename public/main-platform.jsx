@@ -2934,6 +2934,209 @@ function PeopleModule({ me }) {
   );
 }
 
+
+// ============================================================================
+// Retrieval & Indexing — read-only observability.
+//
+// Every value comes from /api/observability/retrieval. Nothing is fabricated: a section the API reports as
+// unavailable, not_measured, failed or stale is rendered as such, never as zero or as a green tick.
+// ============================================================================
+function ObsBadge({ state }) {
+  var map = {
+    available: "bg-emerald-100 text-emerald-800",
+    idle: "bg-slate-200 text-slate-700",
+    active: "bg-blue-100 text-blue-800",
+    not_measured: "bg-amber-100 text-amber-800",
+    unavailable: "bg-slate-200 text-slate-600",
+    failed: "bg-rose-100 text-rose-800",
+    stale: "bg-amber-100 text-amber-800",
+  };
+  return (
+    <span className={"px-2 py-0.5 rounded text-[10px] font-semibold uppercase " + (map[state] || "bg-slate-100 text-slate-600")}>
+      {String(state || "unknown").replace("_", " ")}
+    </span>
+  );
+}
+
+function ObsPanel({ title, state, children, note }) {
+  return (
+    <div className="border border-slate-200 rounded-lg bg-white">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100">
+        <div className="text-sm font-semibold text-slate-800">{title}</div>
+        <ObsBadge state={state} />
+      </div>
+      <div className="p-4 text-sm text-slate-700">{children}{note && <div className="mt-2 text-[11px] text-slate-500">{note}</div>}</div>
+    </div>
+  );
+}
+
+function Metric({ label, value, hint }) {
+  return (
+    <div className="border border-slate-100 rounded p-3">
+      <div className="text-[10px] uppercase tracking-wide text-slate-500">{label}</div>
+      <div className="text-lg font-semibold text-slate-900">{value === null || value === undefined ? "n/a" : value}</div>
+      {hint && <div className="text-[11px] text-slate-500">{hint}</div>}
+    </div>
+  );
+}
+
+function RetrievalIndexingModule() {
+  var [data, setData] = React.useState(null);
+  var [error, setError] = React.useState(null);
+  var [fetchedAt, setFetchedAt] = React.useState(null);
+  var [lang, setLang] = React.useState("en");
+  var [config, setConfig] = React.useState("hybrid");
+
+  React.useEffect(function () {
+    var alive = true;
+    function load() {
+      apiGet("/observability/retrieval", null)
+        .then(function (d) { if (alive) { setData(d); setError(null); setFetchedAt(Date.now()); } })
+        .catch(function (e) { if (alive) setError(e && e.message ? e.message : "request failed"); });
+    }
+    load();
+    var timer = setInterval(load, 5000);
+    return function () { alive = false; clearInterval(timer); };
+  }, []);
+
+  var ageSec = fetchedAt ? Math.round((Date.now() - fetchedAt) / 1000) : null;
+  var stale = ageSec !== null && ageSec > 15;
+  var idx = (data && data.index) || { state: "unavailable" };
+  var active = (idx.active && idx.active[0]) || null;
+  var candidate = (idx.candidate && idx.candidate[0]) || null;
+  var pop = (data && data.population) || { state: "unavailable" };
+  var jobs = (data && data.jobs) || { state: "unavailable" };
+  var worker = (data && data.worker) || { state: "unavailable" };
+  var evaluation = (data && data.evaluation) || { state: "unavailable" };
+
+  return (
+    <Section title="Retrieval & Indexing" subtitle="Live, read-only view of the indexing pipeline and retrieval evaluation">
+      <div className="flex items-center gap-3 mb-4">
+        <ObsBadge state={error ? "failed" : stale ? "stale" : "available"} />
+        <span className="text-xs text-slate-600">
+          {error ? ("Last request failed: " + error) : fetchedAt ? ("Updated " + ageSec + "s ago — refreshes every 5s") : "Loading…"}
+        </span>
+        <span className="text-xs text-slate-500">Environment: {data ? data.environment : "unknown"}</span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+        <ObsPanel title="Index" state={idx.state}
+          note={active ? ("Active version " + active.index_version + (candidate ? ", candidate " + candidate.index_version : ", no candidate")) : "No active index version"}>
+          <div className="grid grid-cols-2 gap-2">
+            <Metric label="Active version" value={active ? active.index_version : "none"} />
+            <Metric label="Candidate" value={candidate ? candidate.index_version : "none"} />
+            <Metric label="Embedding model" value={active ? (active.embedding_model_id || "lexical-only") : "n/a"} />
+            <Metric label="Vectors" value={active ? active.vector_count : null} />
+          </div>
+        </ObsPanel>
+
+        <ObsPanel title="Population" state={pop.state}>
+          {pop.state === "available" ? (
+            <div className="grid grid-cols-2 gap-2">
+              <Metric label="Nodes" value={pop.totals.nodes} />
+              <Metric label="Embedded" value={pop.totals.embedded} />
+              <Metric label="Missing" value={pop.totals.nodes - pop.totals.embedded} />
+              <Metric label="Superseded" value={pop.totals.superseded} />
+            </div>
+          ) : <div className="text-slate-500">Not available for this database.</div>}
+        </ObsPanel>
+
+        <ObsPanel title="Worker" state={worker.state}
+          note={worker.note}>
+          <div className="grid grid-cols-2 gap-2">
+            <Metric label="Status" value={worker.status || "unknown"} hint="idle ≠ stopped" />
+            <Metric label="Active jobs" value={worker.active_jobs} />
+            <Metric label="Queue depth" value={worker.queue_depth} />
+            <Metric label="Expired leases" value={worker.expired_leases} />
+          </div>
+        </ObsPanel>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+        <ObsPanel title="Live indexing activity" state={jobs.state}>
+          {jobs.inflight && jobs.inflight.length ? (
+            <table className="w-full text-xs">
+              <thead className="text-slate-500 text-left">
+                <tr><th>Document</th><th>State</th><th>Attempts</th><th>Organisation</th><th>Updated</th></tr>
+              </thead>
+              <tbody>
+                {jobs.inflight.map(function (j) {
+                  return (
+                    <tr key={j.id} className="border-t border-slate-100">
+                      <td className="py-1 font-mono">{j.document_id || "—"}</td>
+                      <td>{j.state}</td>
+                      <td>{j.attempts}</td>
+                      <td className="font-mono">{String(j.organisation_id || "shared").slice(0, 8)}</td>
+                      <td>{j.updated_at ? new Date(j.updated_at).toLocaleTimeString() : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : <div className="text-slate-500 text-xs">No pending or processing jobs.</div>}
+          <div className="mt-2 flex gap-3 text-[11px] text-slate-500">
+            {(jobs.by_state || []).map(function (r) { return <span key={r.state + r.error_class}>{r.state}: {r.n}</span>; })}
+          </div>
+        </ObsPanel>
+
+        <ObsPanel title="Retrieval performance" state={data ? data.retrieval.state : "unavailable"}
+          note="Query latency is not instrumented in this build; the panel states that rather than showing zero.">
+          <div className="flex gap-2 mb-2 text-xs">
+            <select value={lang} onChange={function (e) { setLang(e.target.value); }} className="border rounded px-2 py-1">
+              <option value="en">English</option>
+              <option value="es">Spanish</option>
+            </select>
+            <select value={config} onChange={function (e) { setConfig(e.target.value); }} className="border rounded px-2 py-1">
+              <option value="lexical">Lexical</option>
+              <option value="semantic">Semantic</option>
+              <option value="hybrid">Hybrid</option>
+            </select>
+            <span className="text-slate-400">filter: {lang}/{config}</span>
+          </div>
+          <MetricsUnavailable />
+        </ObsPanel>
+      </div>
+
+      <ObsPanel title="Evaluation history" state={evaluation.state} note="Persian is excluded from this stage's evaluation scope by authorisation.">
+        {evaluation.state === "available" && evaluation.runs && evaluation.runs.length ? (
+          <table className="w-full text-xs">
+            <thead className="text-slate-500 text-left">
+              <tr><th>Run</th><th>Dataset</th><th>Split</th><th>Embedder</th><th>hit@5</th><th>MRR</th><th>P@5</th><th>R@5</th><th>Passed</th></tr>
+            </thead>
+            <tbody>
+              {evaluation.runs.map(function (r) {
+                return (
+                  <tr key={r.eval_run_id} className="border-t border-slate-100">
+                    <td className="py-1">{r.eval_run_id}</td>
+                    <td>{r.dataset} {r.dataset_version || ""}</td>
+                    <td>{r.split}</td>
+                    <td className="font-mono">{r.embedder || "none"}</td>
+                    <td>{r.hit_rate_at_5 === null || r.hit_rate_at_5 === undefined ? "n/e" : Number(r.hit_rate_at_5).toFixed(3)}</td>
+                    <td>{r.mrr === null || r.mrr === undefined ? "n/e" : Number(r.mrr).toFixed(3)}</td>
+                    <td>{r.precision_at_5 === null || r.precision_at_5 === undefined ? "n/e" : Number(r.precision_at_5).toFixed(3)}</td>
+                    <td>{r.recall_at_5 === null || r.recall_at_5 === undefined ? "n/e" : Number(r.recall_at_5).toFixed(3)}</td>
+                    <td>{r.passed === null || r.passed === undefined ? "n/e" : (r.passed ? "yes" : "no")}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : <div className="text-slate-500 text-xs">No evaluation runs recorded in this database.</div>}
+      </ObsPanel>
+    </Section>
+  );
+}
+
+function MetricsUnavailable() {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {["P50", "P95", "Candidates"].map(function (k) {
+        return <Metric key={k} label={k} value="not measured" hint="pending instrumentation" />;
+      })}
+    </div>
+  );
+}
+
 function MainPlatform() {
   const [module, setModule] = useState("ledger");
   // Who is signed in, and what they may do. Read from the session at mount and refreshed when a
@@ -2977,6 +3180,7 @@ function MainPlatform() {
     { id: "xdocs", label: "Xdocs & Registry" },
     { id: "jurisdiction", label: "Jurisdiction" },
     { id: "people", label: "People & Permissions" },
+    { id: "retrieval", label: "Retrieval & Indexing" },
     { id: "bom", label: "BOM" },
     { id: "pending", label: "Pending" },
     { id: "orgchart", label: "Org Chart" },
@@ -3067,6 +3271,7 @@ function MainPlatform() {
           {module === "xdocs" && <XdocsModule />}
           {module === "jurisdiction" && <JurisdictionModule />}
           {module === "people" && <PeopleModule me={me} />}
+          {module === "retrieval" && <RetrievalIndexingModule />}
           {module === "bom" && <BomModule />}
           {module === "pending" && <PendingModule />}
           {module === "orgchart" && <OrgChartModule />}

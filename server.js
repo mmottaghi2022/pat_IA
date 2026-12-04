@@ -3643,6 +3643,125 @@ app.use("/api/ingest", documents.routes());
 
 // Artifact + intake roots must never be reachable over HTTP, even though
 // express.static('.') below serves the project directory.
+// ============================================================================
+// Retrieval & Indexing observability (read-only).
+//
+// One endpoint, one payload, because the dashboard needs a consistent snapshot and four separate requests could
+// disagree with each other. Every section reports its own state: a missing `rag` schema is `unavailable`, not
+// zero, and an uninstrumented metric is `not_measured`, not success. Nothing here writes, triggers indexing,
+// promotes a version or changes a configuration; loading the dashboard cannot mutate state.
+// ============================================================================
+const OBSERVABILITY_SCOPES = ["admin"];
+
+async function obsQuery(sql, params = []) {
+  try {
+    const { rows } = await pool.query(sql, params);
+    return { state: "available", rows };
+  } catch (err) {
+    if (err.code === "42P01" || err.code === "3F000") return { state: "unavailable", reason: "schema or relation not present" };
+    if (err.code === "42501") return { state: "unavailable", reason: "not permitted" };
+    return { state: "failed", reason: err.code || "error" };
+  }
+}
+
+app.get("/api/observability/retrieval", requireScope(...OBSERVABILITY_SCOPES), async (req, res) => {
+  const rag = await obsQuery("SELECT to_regclass('rag.node') IS NOT NULL AS present");
+  const ragPresent = rag.state === "available" && rag.rows[0]?.present;
+
+  const payload = {
+    generated_at: new Date().toISOString(),
+    read_only: true,
+    rag_present: Boolean(ragPresent),
+    // The dashboard must never present a fixture as production. This is derived, not configured.
+    environment: ragPresent ? "database-with-rag-schema" : "no-rag-schema",
+    index: { state: "unavailable" },
+    population: { state: "unavailable" },
+    jobs: { state: "unavailable" },
+    worker: { state: "unavailable" },
+    retrieval: { state: "not_measured", reason: "query latency is not instrumented yet" },
+    reconciliation: lastReconcile ? { state: "available", last: lastReconcile } : { state: "not_measured" },
+    evaluation: { state: "unavailable" },
+  };
+
+  if (ragPresent) {
+    const versions = await obsQuery(
+      `SELECT index_version, tenant_id::text, organisation_id::text, state, embedding_model_id, vector_count,
+              created_at
+         FROM rag.index_version ORDER BY index_version DESC LIMIT 20`);
+    if (versions.state === "available") {
+      payload.index = {
+        state: "available",
+        versions: versions.rows,
+        active: versions.rows.filter((v) => v.state === "active"),
+        candidate: versions.rows.filter((v) => v.state === "candidate"),
+      };
+    }
+
+    const population = await obsQuery(
+      `SELECT n.kind,
+              count(*)::int AS nodes,
+              count(e.node_id)::int AS embedded,
+              count(*) FILTER (WHERE coalesce(n.meta->>'superseded','false') = 'true')::int AS superseded,
+              count(DISTINCT n.organisation_id)::int AS organisations,
+              count(*) FILTER (WHERE n.organisation_id IS NULL)::int AS shared
+         FROM rag.node n
+         LEFT JOIN rag.embedding e ON e.index_version = n.index_version AND e.node_id = n.node_id
+        GROUP BY n.kind ORDER BY n.kind`);
+    payload.population = population.state === "available"
+      ? {
+          state: "available",
+          by_kind: population.rows,
+          totals: {
+            nodes: population.rows.reduce((a, r) => a + r.nodes, 0),
+            embedded: population.rows.reduce((a, r) => a + r.embedded, 0),
+            superseded: population.rows.reduce((a, r) => a + r.superseded, 0),
+          },
+        }
+      : population;
+
+    const jobs = await obsQuery(
+      `SELECT state, coalesce(error_class,'none') AS error_class, count(*)::int AS n,
+              min(created_at) AS oldest, max(updated_at) AS newest
+         FROM platform.event_outbox WHERE topic = 'rag.index.document'
+        GROUP BY 1,2 ORDER BY 1`);
+    const inflight = await obsQuery(
+      `SELECT id, topic, state, attempts, claimed_by, claimed_at, lease_until, last_error,
+              payload->>'document_id' AS document_id, organisation_id::text, created_at, updated_at
+         FROM platform.event_outbox
+        WHERE topic = 'rag.index.document' AND state IN ('pending','processing')
+        ORDER BY created_at ASC LIMIT 25`);
+    const leases = await obsQuery(
+      `SELECT count(*)::int AS expired FROM platform.event_outbox
+        WHERE state = 'processing' AND lease_until IS NOT NULL AND lease_until < now()`);
+    payload.jobs = {
+      state: jobs.state === "available" ? "available" : jobs.state,
+      by_state: jobs.rows || [],
+      inflight: inflight.state === "available" ? inflight.rows : [],
+      expired_leases: leases.state === "available" ? leases.rows[0].expired : null,
+    };
+    const processing = (jobs.rows || []).find((r) => r.state === "processing");
+    payload.worker = {
+      // A worker that holds no lease is *idle*, which is not the same as absent — and neither is "healthy".
+      state: "available",
+      status: processing ? "active" : "idle",
+      active_jobs: processing ? processing.n : 0,
+      queue_depth: (jobs.rows || []).filter((r) => r.state === "pending").reduce((a, r) => a + r.n, 0),
+      oldest_pending: payload.jobs.inflight.find((j) => j.state === "pending")?.created_at || null,
+      expired_leases: payload.jobs.expired_leases,
+      note: "process liveness is not probed; status is derived from leases and queue state",
+    };
+
+    const evalRuns = await obsQuery(
+      `SELECT eval_run_id, dataset, dataset_version, split, embedder, index_version, created_at,
+              hit_rate_at_5, mrr, precision_at_5, recall_at_5, ndcg_at_5, passed
+         FROM rag.eval_run ORDER BY eval_run_id DESC LIMIT 20`);
+    payload.evaluation = evalRuns.state === "available"
+      ? { state: "available", runs: evalRuns.rows }
+      : { state: evalRuns.state, reason: evalRuns.reason, detail: "eval_run columns differ on this schema; see report" };
+  }
+  res.json(payload);
+});
+
 app.use((req, res, next) => {
   if (/^\/(var|storage)(\/|$)/.test(req.path)) return res.status(404).end();
   next();
