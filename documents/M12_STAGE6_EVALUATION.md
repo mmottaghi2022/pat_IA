@@ -193,6 +193,14 @@ What this says, without spin:
 - **Conflict detection did not fire.** The dataset was given a genuine pair (same record, two revisions), and
   the packet still reported no conflict on those cases.
 
+### 4.1 Finding: the lexical path ANDs its query terms — **fixed**
+
+> **Status: corrected in `documents/M12_LEXICAL_FALLBACK.md`.** The AND→OR fallback was restored; joint held-out
+> recall went 0.000 → 1.000 and nDCG 0.000 → 0.946. The numbers in §4 below are the original baseline and remain
+> the comparison reference. Two further defects were found while fixing it (a pre-existing RRF double count in
+> graph expansion, and superseded revisions surfacing through the broadened pass); both are documented there.
+> The abstention regression on the security group is a measured trade-off, also documented there.
+
 ### 4.1 Finding: the lexical path ANDs its query terms
 
 The joint and adversarial zeros are not a scoring artefact. `engine::lexical_hits` uses

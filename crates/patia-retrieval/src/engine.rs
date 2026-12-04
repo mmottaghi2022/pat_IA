@@ -155,8 +155,9 @@ impl<'a> Engine<'a> {
     }
 
     /// Retrieve, and assemble the packet, inside one scoped transaction.
-    pub fn retrieve(&self, database: &mut Database, context: &ScopeIds, request: &Request) -> Result<Packet, RetrievalError> {
-        // The authorisation the database cannot do for us: this action, for this organisation.
+    /// The authorisation the database cannot do for us: this action, for this organisation. Shared by every
+    /// public entry point, so no diagnostic surface can become a way around it.
+    fn authorise(context: &ScopeIds) -> Result<(), RetrievalError> {
         // The memberships come from the identity resolution, not from the scope: passing
         // `&[context.organisation]` here would let a caller authorise itself.
         if !context.memberships.contains(&context.organisation) {
@@ -180,6 +181,34 @@ impl<'a> Engine<'a> {
             &context.memberships,
         )
         .map_err(|e| RetrievalError::Denied(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Which lexical strategy answers this query, and how many candidates it produced.
+    ///
+    /// A diagnostic surface, not a retrieval path: it authorises exactly as `retrieve` does, runs in the same
+    /// scoped transaction, and returns only a count and an enum — never evidence. It exists because the
+    /// strategy is not part of the packet (widening the packet's provenance vocabulary is out of scope), so
+    /// without this the fallback would be unobservable except through its effect on metrics.
+    pub fn lexical_diagnosis(
+        &self,
+        database: &mut Database,
+        context: &ScopeIds,
+        query: &str,
+    ) -> Result<(usize, LexicalStrategy), RetrievalError> {
+        Self::authorise(context)?;
+        let scope = Scope::organisation(context.tenant, context.organisation);
+        database.scoped(&scope, |tx| {
+            let Some(index_version) = active_version(tx, context.tenant, context.organisation)? else {
+                return Err(RetrievalError::NoIndex);
+            };
+            let (list, strategy) = lexical_hits(tx, index_version, query, self.config.lexical_limit)?;
+            Ok((list.items.len(), strategy))
+        })
+    }
+
+    pub fn retrieve(&self, database: &mut Database, context: &ScopeIds, request: &Request) -> Result<Packet, RetrievalError> {
+        Self::authorise(context)?;
 
         let scope = Scope::organisation(context.tenant, context.organisation);
         let mut unavailable: Vec<String> = Vec::new();
@@ -199,8 +228,9 @@ impl<'a> Engine<'a> {
                 lists.push(exact);
             }
 
-            // 2. lexical: PostgreSQL FTS over label + text.
-            let lexical = lexical_hits(tx, index_version, &request.query, self.config.lexical_limit)?;
+            // 2. lexical: PostgreSQL FTS over label + text. Strict AND first; a broader OR pass is appended
+            //    only when the strict pass cannot support a ranking on its own (`MIN_STRICT_RESULTS`).
+            let (lexical, lexical_strategy) = lexical_hits(tx, index_version, &request.query, self.config.lexical_limit)?;
             if !lexical.is_empty() {
                 methods.push(Method::Lexical);
                 lists.push(lexical);
@@ -225,20 +255,25 @@ impl<'a> Engine<'a> {
             //    one more ranked list, so a neighbour never outranks a direct hit.
             let seeds: Vec<String> = top(fused.clone(), 3).into_iter().map(|f| f.node_id).collect();
             if !seeds.is_empty() && self.config.max_depth > 0 {
-                let graph = graph_expand(tx, index_version, &seeds, self.config.max_depth, self.config.graph_limit)?;
+                let mut graph = graph_expand(tx, index_version, &seeds, self.config.max_depth, self.config.graph_limit)?;
+                // Deduplicate before fusion: evidence a direct pass already returned is not *graph* evidence.
+                // Left in, it is scored twice and can outrank the direct hit it was reached from — reachable
+                // whenever the walk cycles back to a seed, which is exactly what a two-way edge does.
+                let direct: Vec<&str> = fused.iter().map(|f| f.node_id.as_str()).collect();
+                graph.items.retain(|(node_id, _)| !direct.contains(&node_id.as_str()));
                 if !graph.items.is_empty() {
                     methods.push(Method::Graph);
                     let mut all = lists.clone();
                     all.push(graph);
                     let re_fused = fuse(&all, self.config.rrf_k);
-                    return Ok((index_version, re_fused, best, methods, unavailable));
+                    return Ok((index_version, re_fused, best, methods, unavailable, lexical_strategy));
                 }
             }
 
-            Ok((index_version, fused, best, methods, unavailable))
+            Ok((index_version, fused, best, methods, unavailable, lexical_strategy))
         })?;
 
-        let (index_version, fused, best_score, methods, unavailable) = outcome;
+        let (index_version, fused, best_score, methods, unavailable, _lexical_strategy) = outcome;
 
         // Hydrate the selected rows, in the same transaction, so a row cannot change between ranking and
         // citation. This is also where organisation ownership is re-read: the boundary is enforced by the
@@ -346,26 +381,114 @@ fn exact_hits(tx: &mut ScopedTransaction<'_>, version: i64, query: &str, limit: 
     Ok(list)
 }
 
-fn lexical_hits(tx: &mut ScopedTransaction<'_>, version: i64, query: &str, limit: usize) -> Result<RankedList, RetrievalError> {
-    // `websearch_to_tsquery` never errors on user text (it ignores what it cannot parse), which is why it is
-    // used rather than `to_tsquery`: a query string typed by a person must not become a syntax error.
+/// Which lexical query produced the evidence.
+///
+/// Recorded so a caller can tell "the words matched" from "only a broadened query matched". It is deliberately
+/// **not** a new `Method`: `Method` is part of the packet's provenance vocabulary, and widening it would change
+/// what every stored packet means (out of scope for this correction).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LexicalStrategy {
+    /// The strict AND query answered; no broadening was needed.
+    Strict,
+    /// The strict query was insufficient, and a broader OR query was appended.
+    FallbackOr,
+    /// Nothing matched, even after the fallback.
+    None,
+}
+
+impl LexicalStrategy {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LexicalStrategy::Strict => "strict",
+            LexicalStrategy::FallbackOr => "fallback-or",
+            LexicalStrategy::None => "none",
+        }
+    }
+}
+
+/// How many strict matches make a broader pass unnecessary.
+///
+/// Two, because two is the smallest set that can be *ranked*: with one hit there is no ordering to produce, no
+/// alternative to show, and no way to satisfy a joint question. This is a count, not a score threshold — a
+/// score floor here would be an unmeasured weight, and the architecture forbids introducing one without
+/// measurement. Above two, the strict set already has its own evidence and adding OR noise could only
+/// displace it.
+const MIN_STRICT_RESULTS: usize = 2;
+
+/// One lexical query: the same SQL shape for both passes, only the tsquery parameter differs.
+///
+/// `websearch_to_tsquery` never errors on user text (it ignores what it cannot parse), which is why it is used
+/// rather than `to_tsquery`: a query string typed by a person must not become a syntax error.
+fn lexical_query(tx: &mut ScopedTransaction<'_>, version: i64, tsquery: &str, limit: usize) -> Result<Vec<(String, f64)>, RetrievalError> {
     let rows = tx
         .query(
             &format!(
                 "SELECT {NODE_COLUMNS}, ts_rank(search, websearch_to_tsquery('simple', $2)) AS rank
                    FROM rag.node
                   WHERE index_version = $1 AND search @@ websearch_to_tsquery('simple', $2)
+                    -- A superseded revision is not current evidence. Strict AND rarely reached one (its wording
+                    -- shares little with a current question), but a broadened query does: the 2024 price list
+                    -- matches the word price as readily as the 2026 one. This is a selection rule, not conflict
+                    -- detection: the current revision of the same record is still served.
+                    AND coalesce(meta->>'superseded', 'false') <> 'true'
                   ORDER BY rank DESC, node_id ASC
                   LIMIT $3"
             ),
-            &[&version, &query, &(limit as i64)],
+            &[&version, &tsquery, &(limit as i64)],
         )
         .map_err(|e| RetrievalError::Database(e.to_string()))?;
-    let mut list = RankedList::new(Method::Lexical);
+    let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
-        list.items.push((row.get::<_, String>(0), row.get::<_, f32>(10) as f64));
+        items.push((row.get::<_, String>(0), row.get::<_, f32>(10) as f64));
     }
-    Ok(list)
+    Ok(items)
+}
+
+/// Lexical evidence: strict AND first, then — only if the strict pass was insufficient — a broader OR pass.
+///
+/// Ordering rule that makes the fallback safe: strict matches keep ranks 1..n, and fallback-only matches are
+/// **appended** after them. A broadened match can therefore never outrank evidence that matched every word.
+/// Both passes are ordered by `rank DESC, node_id ASC`, so the result is deterministic; duplicates are removed
+/// before the list reaches fusion, so a node found by both passes is counted once, at its strict position.
+fn lexical_hits(
+    tx: &mut ScopedTransaction<'_>,
+    version: i64,
+    query: &str,
+    limit: usize,
+) -> Result<(RankedList, LexicalStrategy), RetrievalError> {
+    let strict = lexical_query(tx, version, query, limit)?;
+
+    // The strict pass already has enough evidence to rank: do not broaden, and do not dilute precision.
+    if strict.len() >= MIN_STRICT_RESULTS {
+        let mut list = RankedList::new(Method::Lexical);
+        list.items = strict.into_iter().take(limit).collect();
+        return Ok((list, LexicalStrategy::Strict));
+    }
+
+    let Some(expression) = crate::query::or_expression(query) else {
+        let strategy = if strict.is_empty() { LexicalStrategy::None } else { LexicalStrategy::Strict };
+        let mut list = RankedList::new(Method::Lexical);
+        list.items = strict;
+        return Ok((list, strategy));
+    };
+
+    let broad = lexical_query(tx, version, &expression, limit)?;
+
+    let mut merged: Vec<(String, f64)> = Vec::with_capacity(strict.len() + broad.len());
+    let mut seen: Vec<String> = Vec::with_capacity(strict.len() + broad.len());
+    for (node_id, score) in strict.into_iter().chain(broad.into_iter()) {
+        if seen.contains(&node_id) {
+            continue;
+        }
+        seen.push(node_id.clone());
+        merged.push((node_id, score));
+    }
+    merged.truncate(limit);
+
+    let strategy = if merged.is_empty() { LexicalStrategy::None } else { LexicalStrategy::FallbackOr };
+    let mut list = RankedList::new(Method::Lexical);
+    list.items = merged;
+    Ok((list, strategy))
 }
 
 fn vector_hits(
@@ -412,6 +535,11 @@ fn graph_expand(
     // One recursive query, depth-bounded and row-limited. The edges are subject to the organisation policy,
     // so a hop into another organisation's evidence simply does not return a row — and the query cannot
     // report how many were filtered.
+    //
+    // `depth > 0` drops the seeds themselves. Without it the walk returns each seed at depth 0, so a node that
+    // is both a direct hit and a seed is scored twice by the fusion and can outrank the direct hit it came
+    // from — the opposite of what this list is for. It also makes `Method::Graph` mean what its name says:
+    // evidence reached *through* an edge, not evidence already found.
     let rows = tx
         .query(
             "WITH RECURSIVE walk(node_id, depth) AS (
@@ -421,7 +549,7 @@ fn graph_expand(
                    FROM rag.edge e JOIN walk w ON e.from_node = w.node_id
                   WHERE e.index_version = $1 AND w.depth < $3
              )
-             SELECT node_id, min(depth) AS depth FROM walk GROUP BY node_id
+             SELECT node_id, min(depth) AS depth FROM walk WHERE depth > 0 GROUP BY node_id
              ORDER BY depth ASC, node_id ASC LIMIT $4",
             &[&version, &seeds.to_vec(), &(max_depth as i32), &(limit as i64)],
         )

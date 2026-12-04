@@ -12,6 +12,7 @@ pub mod embed;
 pub mod eval;
 pub mod engine;
 pub mod packet;
+pub mod query;
 pub mod promotion;
 pub mod rank;
 
