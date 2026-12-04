@@ -1985,11 +1985,27 @@ async function executeTool(tool, persona) {
           warehouse_id: wh.warehouse_id,
           from_warehouse_id: from,
           quantity: qty,
+          source_ref: args.source_ref || null,
           currency: args.currency || null,
           context: args.context || args.movement_type,
           batch: args.unit_cost ? { unit_cost: String(args.unit_cost), reference: args.source_ref || null } : null,
         };
         try {
+          // Replay guard: with a source_ref, the same movement is posted at most once. Without it the core
+          // will happily create a second movement and a second batch (measured: replay produced 2 movements).
+          if (op.source_ref) {
+            const { rows: prior } = await pool.query(
+              `SELECT movement_id::text AS movement_id, ledger_event_id::text AS event_id, quantity::text AS quantity
+                 FROM core.stock_movements
+                WHERE item_id = $1 AND coalesce(to_warehouse, from_warehouse) = $2
+                  AND movement_type::text = $3 AND source_ref = $4
+                ORDER BY created_at LIMIT 1`,
+              [op.item_id, op.warehouse_id, op.movement_type, op.source_ref]);
+            if (prior[0]) {
+              return { success: true, duplicate: true, movement: { movementId: prior[0].movement_id, ledgerEventId: prior[0].event_id },
+                item: item.sku, warehouse: args.warehouse_code, note: "already posted for this source_ref — nothing was posted again" };
+            }
+          }
           const result = await core.apply(op);
           return { success: true, movement: result, item: item.sku, warehouse: wh.code };
         } catch (err) {

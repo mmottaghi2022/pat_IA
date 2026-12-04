@@ -145,3 +145,72 @@ next run rather than throwaway debug output.
 
 **Not concluded:** that a real posting now succeeds. That requires both boundaries pinned in the *same* run and a
 single receipt — which is the next step, not this one.
+
+---
+
+## 7. The first scoped, atomic business posting — PASSED
+
+One disposable cluster, **one DSN pinned to both boundaries**, tenant and organisation set.
+
+### Boundary and scope check
+
+| | application | service |
+|---|---|---|
+| database | `core` @ 127.0.0.1:600xx | `core` @ same port |
+| warehouse id | `8373d7ec-…` | `8373d7ec-…` (received) |
+| `is_active` | true | true |
+| scope | tenant `1111…`, org `aaaa…` | same |
+
+Verdict: `MATCH_ACCEPTED_BY_CORE` — with scope set, not just unset as in the previous diagnostic.
+
+### The posting
+
+```
+opening: movements 0 · batches 0 · on_hand 0 · valuation 0
+receipt 120 × STL-2201 @ 4.00 EUR into WH-North, context=purchase, source_ref=PO-0001
+→ success, movementId 621908ed…, ledgerEventId da1100d9…
+```
+
+### Reconciliation — exact
+
+```
+stock_movements: receipt | 120.0000 | PO-0001 | event da1100d9…
+ledger entries:  1200  debit  480.00 EUR      ← inventory
+                 2100  credit 480.00 EUR      ← GRNI
+entries balanced: true, 480.00 = 480.00
+check_stock:      STL-2201 on_hand 120
+batches:          1, valuation 480.00000000 = 120 × 4.00
+```
+
+Quantity, valuation and double entry all agree, and the movement is linked to its ledger event.
+
+### Idempotency — the one real defect this found, now fixed
+
+**Before the fix:** replaying the identical request created a **second movement and a second batch** (2 movements,
+2 batches, valuation would double). The Rust core has no idempotency of its own.
+
+**Fix:** `source_ref` was never put in the operation by the tool (the movement row showed it empty), so there was
+nothing to dedupe on. The handler now sends `source_ref` and, when it is present, checks
+`(item, warehouse, movement_type, source_ref)` before posting and returns the existing movement as
+`{duplicate: true}` with the original ids.
+
+**After the fix, replay:**
+
+```
+{success: true, duplicate: true, movementId 1b5700d7…, note "already posted for this source_ref — nothing was posted again"}
+movements after replay: 1 · batches after replay: 1
+```
+
+### Milestone status
+
+| requirement | result |
+|---|---|
+| pinned DSN at both boundaries | ✅ same database, same port |
+| valid tenant/organisation context | ✅ set and observed at the app boundary |
+| same warehouse id and scope at both | ✅ |
+| warehouse visible and active under that scope | ✅ `is_active = true` on both sides |
+| opening stock and valuation recorded | ✅ 0 / 0 |
+| one receipt through tool + Rust core | ✅ |
+| stock movement and accounting entries verified | ✅ 1200 Dr 480 / 2100 Cr 480, balanced |
+| quantity and valuation reconciliation | ✅ 120 units, 480.00 = 120 × 4.00 |
+| replay idempotency | ✅ **after fixing a real duplicate-post defect** |
