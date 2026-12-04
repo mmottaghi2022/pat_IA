@@ -1,0 +1,59 @@
+{
+  "dataset": "joint",
+  "split": "dev",
+  "version": "v2",
+  "cases": [
+    {
+      "case_id": "joint2-dev-1",
+      "query": "ACM-1002 SHIP-NW-5001",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-freight",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:ship-nw-5001"
+      ],
+      "expect_sufficient": true,
+      "note": "freight charge and shipping document live in different records"
+    },
+    {
+      "case_id": "joint2-dev-2",
+      "query": "ACM-1001 ACM-1002",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-1001",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-freight"
+      ],
+      "expect_sufficient": true,
+      "note": "invoice page 1 and freight note page 2 of the same supplier"
+    },
+    {
+      "case_id": "joint2-dev-3",
+      "query": "NW-5001 SHIP-NW-5001",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-nw-5001",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:ship-nw-5001"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "joint2-dev-4",
+      "query": "PUR-2026-0007 GRN-2026-0104",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:po-pur-2026-0007",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:grn-2026-0104"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "joint2-dev-5",
+      "query": "PUR-2026-0007 GRN-2026-0104 ZZZ-9999",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:po-pur-2026-0007"
+      ],
+      "expect_sufficient": false,
+      "note": "incomplete: two references resolve, one does not exist"
+    }
+  ]
+}

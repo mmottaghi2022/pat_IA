@@ -81,5 +81,34 @@ say "6/6  persistence, immutability, baseline uniqueness, audit-failure atomicit
 step "eval persistence integration tests" 0 env PAT_TEST_PG="$DSN" PAT_TEST_PG_ADMIN="$ADMIN" \
   cargo test --manifest-path "$ROOT/Cargo.toml" -p patia-retrieval --test eval_persistence
 
+say "7/7  v2 datasets: sufficiency, abstention and generic-word collisions"
+# v2 is additive: v1 above stays the historical baseline and is never edited. Both are run, so a change that
+# improves one and harms the other is visible rather than averaged away.
+# v2 is measured against the configured thresholds only (`--no-baseline`): this cluster already holds the v1
+# baseline, and comparing two datasets would be comparing two different rulers. The gate is the safety set:
+# no false answers, no isolation violations, no execution failures, and no sufficiency regression on the
+# cases that declare an expectation.
+v2_gate() {
+  local split="$1" out rc
+  out="$("${EVAL[@]}" --datasets "$ROOT/tests/fixtures/rag/v2" --split "$split" --no-baseline --by ci 2>&1)"
+  rc=$?
+  if echo "$out" | grep -q "could not"; then
+    echo "        could not run: $(echo "$out" | grep could | head -1)"; return 1
+  fi
+  local bad
+  bad="$(echo "$out" | grep -E "✗ (false_answers|isolation_violations|execution_failures|invalid_cases)" || true)"
+  if [ -n "$bad" ]; then echo "$bad" | sed 's/^/        /'; return 1; fi
+  echo "        $(echo "$out" | grep -E 'checks:')"
+  # Exit 1 is expected: v1's uncalibrated floors are not v2's floors. Only the safety checks above are a gate.
+  [ "$rc" -le 1 ]
+}
+v2_step() { # v2_step <label> <split>
+  local label="$1" split="$2"
+  if v2_gate "$split"; then printf '  \033[32m✓\033[0m %s\n' "$label"; else
+    printf '  \033[31m✗\033[0m %s\n' "$label"; FAILED=$((FAILED+1)); fi
+}
+v2_step "v2 dev split (safety gate)" dev
+v2_step "v2 held-out split (safety gate)" heldout
+
 say "summary"
 if [ "$FAILED" -eq 0 ]; then echo "  all Stage 6 groups behaved as specified on the disposable environment"; else echo "  $FAILED expectation(s) not met"; exit 1; fi

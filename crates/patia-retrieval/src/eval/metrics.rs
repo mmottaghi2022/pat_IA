@@ -34,6 +34,12 @@ pub struct CaseOutcome {
     pub reported_conflict: bool,
     /// Execution failed (not a retrieval outcome).
     pub failed: bool,
+    /// The engine's typed sufficiency verdict, when it produced one: "complete", "distributed", "partial",
+    /// or None when nothing was returned.
+    pub sufficiency: Option<String>,
+    /// The dataset says the query is answerable from the corpus. `None` = not declared, so the case is
+    /// excluded from sufficiency correctness rather than counted as correct.
+    pub expect_sufficient: Option<bool>,
 }
 
 /// Everything measured for one group (a dataset × split).
@@ -58,6 +64,17 @@ pub struct GroupMetrics {
     pub duplicates: usize,
     /// Cases the engine abstained on although the dataset expected evidence.
     pub missed_expected_evidence: usize,
+    /// Cases where the dataset expected sufficiency and the engine agreed (Complete/Distributed ↔ expected
+    /// true, Partial ↔ expected false). `None` when no case in the group declared an expectation.
+    pub sufficiency_correctness: Option<f64>,
+    /// Cases that asserted evidence where the dataset says the answer is to abstain.
+    pub false_answers: usize,
+    /// Cases that abstained although the dataset expected evidence.
+    pub false_abstentions: usize,
+    /// `false_answers / cases that should abstain`. `None` when the group has no such case.
+    pub false_answer_rate: Option<f64>,
+    /// `false_abstentions / cases that expect evidence`. `None` when the group has no such case.
+    pub false_abstention_rate: Option<f64>,
 }
 
 impl GroupMetrics {
@@ -77,6 +94,11 @@ impl GroupMetrics {
             invalid_cases: 0,
             duplicates: 0,
             missed_expected_evidence: 0,
+            sufficiency_correctness: None,
+            false_answers: 0,
+            false_abstentions: 0,
+            false_answer_rate: None,
+            false_abstention_rate: None,
         }
     }
 }
@@ -169,12 +191,20 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
     let mut abstained_expected = 0usize;
     let mut abstained_should = 0usize;
     let mut abstained_true = 0usize;
+    let mut sufficiency_judged: Vec<f64> = Vec::new();
+    let mut should_abstain_cases = 0usize;
+    let mut expect_evidence_cases = 0usize;
 
     for case in cases {
         if case.failed {
             metrics.execution_failures += 1;
             continue;
         }
+        // "Abstention is the correct answer" is declared two ways: the case says so explicitly
+        // (`should_abstain`), or it declares that the corpus does not support an answer
+        // (`expect_sufficient: false`). Both mean the same thing to the metric, and reading only the first
+        // scored a correct abstention as a mistake.
+        let expects_abstention = case.should_abstain || case.expect_sufficient == Some(false);
         // Unusable ground truth: nothing expected, no abstention, and nothing forbidden. An isolation-only
         // case is *not* unusable — its ground truth is the forbidden list.
         if case.expected.is_empty() && !case.should_abstain && case.forbidden.is_empty() {
@@ -196,7 +226,7 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
         // worse than it was (found by the hand-computed test below).
         if case.abstained {
             abstained_expected += 1;
-            if case.should_abstain {
+            if expects_abstention {
                 abstained_should += 1;
                 abstained_true += 1;
             }
@@ -219,6 +249,28 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
         if let Some(value) = reciprocal_rank(case) {
             rr.push(value);
         }
+        // False answers / false abstentions: the two errors a sufficiency model exists to separate.
+        if !case.failed {
+            if expects_abstention {
+                should_abstain_cases += 1;
+                if !case.abstained {
+                    metrics.false_answers += 1;
+                }
+            } else {
+                expect_evidence_cases += 1;
+                if case.abstained {
+                    metrics.false_abstentions += 1;
+                }
+            }
+        }
+        // Sufficiency correctness, only where the dataset declared an expectation. An undeclared case is not
+        // "correct"; it is unmeasured, and excluded rather than counted.
+        if let Some(expect_sufficient) = case.expect_sufficient {
+            if !case.failed {
+                let answerable = matches!(case.sufficiency.as_deref(), Some("complete") | Some("distributed"));
+                sufficiency_judged.push(if answerable == expect_sufficient { 1.0 } else { 0.0 });
+            }
+        }
     }
 
     metrics.precision_at_5 = mean(precision);
@@ -234,13 +286,30 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
     } else {
         None
     };
-    metrics.abstention_recall = if cases.iter().any(|c| c.should_abstain) {
-        let should = cases.iter().filter(|c| c.should_abstain && !c.failed).count();
+    metrics.abstention_recall = if cases
+        .iter()
+        .any(|c| c.should_abstain || c.expect_sufficient == Some(false))
+    {
+        let should = cases
+            .iter()
+            .filter(|c| !c.failed && (c.should_abstain || c.expect_sufficient == Some(false)))
+            .count();
         Some(if should == 0 { 0.0 } else { abstained_true as f64 / should as f64 })
     } else {
         None
     };
     let _ = abstained_should;
+    metrics.sufficiency_correctness = mean(sufficiency_judged);
+    metrics.false_answer_rate = if should_abstain_cases > 0 {
+        Some(metrics.false_answers as f64 / should_abstain_cases as f64)
+    } else {
+        None
+    };
+    metrics.false_abstention_rate = if expect_evidence_cases > 0 {
+        Some(metrics.false_abstentions as f64 / expect_evidence_cases as f64)
+    } else {
+        None
+    };
     metrics
 }
 
@@ -259,6 +328,8 @@ mod tests {
             expect_conflict: false,
             reported_conflict: false,
             failed: false,
+            sufficiency: Some("complete".into()),
+            expect_sufficient: None,
         }
     }
 

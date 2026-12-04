@@ -11,6 +11,8 @@
 //!   * **The hash is an integrity hash, not a signature.** `NotVerified` is recorded, never implied.
 
 use serde::{Deserialize, Serialize};
+
+pub use crate::sufficiency::{Coverage, Sufficiency};
 use patia_domain::{OrganisationId, RequestId, TenantId, UserId};
 
 /// Where a fact came from. Every packet element carries exactly one.
@@ -91,20 +93,33 @@ pub struct EvidenceItem {
     pub conflicts_with: Vec<String>,
 }
 
-/// Why the engine did not answer, and it must be able to say so.
+/// Why the engine did (or did not) answer, and it must be able to say so.
+///
+/// Every answering variant carries `coverage` — the identifying terms of the query and which of them the
+/// returned evidence actually covered. A verdict without that evidence would be a score again, and a score is
+/// exactly what made "matched the word payment" indistinguishable from "matched the question" (see
+/// `crate::sufficiency`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Outcome {
-    /// Evidence found and above the configured floor.
-    Evidence { items: usize },
+    /// Every identifying term of the query is covered, by one record or several.
+    Evidence { items: usize, coverage: Coverage, sufficiency: Sufficiency },
     /// Nothing in scope matched the query at all.
     NoEvidence,
-    /// Something matched, but not enough to answer: the packet carries the partial set and says so.
-    InsufficientEvidence { best_score: f64, floor: f64 },
-    /// Two sources disagree; the packet carries both, the reasoning layer must not pick one silently.
-    ConflictingEvidence { items: usize },
-    /// The query would only have matched records outside the caller's scope. Deliberately does not say
-    /// how many, or what they were: that is what a leak looks like when it is dressed as an error.
+    /// Candidates were found, but at least one identifying term of the query is covered by nothing, or the
+    /// query identified nothing. The packet carries the candidates *and says they are not enough*: a reasoning
+    /// layer that treats them as an answer is choosing to, not being misled.
+    InsufficientEvidence { items: usize, coverage: Coverage, sufficiency: Sufficiency, missing: Vec<String> },
+    /// Two sources disagree; the packet carries both, the reasoning layer must not pick one silently. It is
+    /// still evidence — the conflict *is* the answer for some questions — so it carries a verdict too.
+    ConflictingEvidence { items: usize, coverage: Coverage, sufficiency: Sufficiency },
+    /// Evidence exists but not in a scope this caller may read.
+    ///
+    /// **Not produced by this engine, by design.** Distinguishing "exists outside your scope" from "does not
+    /// exist" requires seeing the outside, and the row-level policy deliberately prevents that: an organisation
+    /// must not be able to probe another's records for existence. The variant is kept because the vocabulary is
+    /// part of the contract with the reasoning layer — a caller must be able to handle it — and because a future
+    /// deployment may resolve it from privileged metadata (an index registry) rather than from evidence.
     OutOfScope,
     /// Retrieval could not run (database, index missing). Never dressed up as "no evidence".
     Failed { reason: String },

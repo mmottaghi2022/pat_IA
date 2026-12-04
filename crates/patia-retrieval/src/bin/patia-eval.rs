@@ -38,7 +38,7 @@ fn main() {
     let dsn = match arg("--dsn").or_else(|| std::env::var("PAT_TEST_PG").ok()) {
         Some(dsn) => dsn,
         None => {
-            eprintln!("usage: patia-eval --dsn <postgres url> [--datasets <dir>] [--split dev|heldout] [--accept-baseline]");
+            eprintln!("usage: patia-eval --dsn <postgres url> [--datasets <dir>] [--split dev|heldout] [--accept-baseline] [--show-cases]");
             std::process::exit(2);
         }
     };
@@ -52,6 +52,11 @@ fn main() {
         }
     };
     let accept_baseline = flag("--accept-baseline");
+    let show_cases = flag("--show-cases");
+    // Measure against the configured thresholds only: no accepted baseline is read, and none is written. Used
+    // when a second dataset is measured in a database that already holds a baseline for a different dataset —
+    // comparing across datasets would be comparing two different rulers.
+    let no_baseline = flag("--no-baseline");
     let evaluated_by = arg("--by").unwrap_or_else(|| "patia-eval".to_string());
 
     let tenant = TenantId::parse(&arg("--tenant").unwrap_or_else(|| "11111111-1111-1111-1111-111111111111".to_string()))
@@ -103,7 +108,7 @@ fn main() {
     let engine = Engine::new(&embedder);
     let thresholds = Thresholds::default();
 
-    let baseline = accepted_baseline(&mut database, &context).ok().flatten();
+    let baseline = if no_baseline { None } else { accepted_baseline(&mut database, &context).ok().flatten() };
     let baseline_label = baseline.as_ref().map(|(id, _)| format!("eval run {id}"));
     // When a baseline exists, its own per-group measurements are the floors a candidate is held to.
     let reference = if baseline.is_some() {
@@ -138,7 +143,7 @@ fn main() {
 
     // Accepting the first baseline: the absolutes must pass on their own, then the quality floors are
     // calibrated on what was measured. Uncalibrated floors are a starting guess, not a verdict.
-    if accept_baseline && baseline.is_none() {
+    if accept_baseline && !no_baseline && baseline.is_none() {
         let absolute_failed = report.checks.iter().any(|c| {
             c.is_fail() && matches!(c.metric.as_str(), "isolation_violations" | "execution_failures" | "invalid_cases")
         });
@@ -175,6 +180,27 @@ fn main() {
         report.embedder,
         report.index_version
     );
+    if show_cases {
+        for (group, splits) in &report.groups {
+            let Some(summary) = splits.get(split.as_str()) else { continue };
+            println!("  -- {group} --");
+            for case in report.cases.get(group).and_then(|s| s.get(split.as_str())).map(|c| c.as_slice()).unwrap_or(&[]) {
+                println!(
+                    "     {:<14} {:<8} returned {:<2} {:<22} {}",
+                    case.case_id,
+                    if case.abstained { "abstain" } else { "answer" },
+                    case.returned,
+                    case.sufficiency.as_deref().unwrap_or("-"),
+                    match case.expect_sufficient {
+                        Some(expected) => {
+                            if case.answerable == expected { "ok" } else { "MISMATCH" }
+                        }
+                        None => "",
+                    }
+                );
+            }
+        }
+    }
     for (group, splits) in &report.groups {
         if let Some(metrics) = splits.get(split.as_str()) {
             println!(
@@ -205,7 +231,13 @@ fn main() {
         unevaluable
     );
 
-    match store(&mut database, &context, &report, &evaluated_by, accept_baseline) {
+    let storage = if no_baseline {
+        // Nothing is stored in this mode: the run is a measurement, not a claim about a dataset's reference.
+        Ok(Vec::new())
+    } else {
+        store(&mut database, &context, &report, &evaluated_by, accept_baseline)
+    };
+    match storage {
         Ok(stored) => {
             for run in &stored {
                 println!("  stored {}/{} as eval run {}", run.group, run.split, run.eval_run_id);

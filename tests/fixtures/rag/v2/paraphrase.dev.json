@@ -1,0 +1,34 @@
+{
+  "dataset": "paraphrase",
+  "split": "dev",
+  "version": "v2",
+  "cases": [
+    {
+      "case_id": "par2-dev-1",
+      "query": "what is outstanding with Northwind",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-nw-5001"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "par2-dev-2",
+      "query": "notice period for the steel contract",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:contract-steel"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "par2-dev-3",
+      "query": "which warehouse holds the transfer part",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-trf-9001"
+      ],
+      "expect_sufficient": true
+    }
+  ]
+}

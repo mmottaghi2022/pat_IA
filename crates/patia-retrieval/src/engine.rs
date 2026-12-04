@@ -311,14 +311,31 @@ impl<'a> Engine<'a> {
         let mut items = hydrated;
         mark_conflicts(&mut items);
 
+        // Sufficiency is decided from what the items actually matched, not from their rank. The matching is done
+        // by the database, with the same `@@` operator the retrieval used, so "matched" means one thing only.
+        let (matched_terms, present_terms) = if items.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            database.scoped(&scope, |tx| -> Result<(Vec<Vec<String>>, Vec<String>), RetrievalError> {
+                let matched = matched_terms_per_item(tx, index_version, &items, &request.query)?;
+                let present = present_terms(tx, index_version, &request.query)?;
+                Ok((matched, present))
+            })?
+        };
+        let (coverage, sufficiency) = crate::sufficiency::evaluate(&request.query, &matched_terms, &present_terms);
+
         let outcome = if items.is_empty() {
             Outcome::NoEvidence
-        } else if best_score < self.config.min_score {
-            Outcome::InsufficientEvidence { best_score, floor: self.config.min_score }
         } else if items.iter().any(|i| !i.conflicts_with.is_empty()) {
-            Outcome::ConflictingEvidence { items: items.len() }
+            // A conflict outranks sufficiency: two records disagreeing is a fact the caller must see even when
+            // the query is otherwise answerable, and picking one silently is how a stale figure becomes the
+            // answer.
+            Outcome::ConflictingEvidence { items: items.len(), coverage, sufficiency }
+        } else if !sufficiency.is_answerable() || best_score < self.config.min_score {
+            let missing = coverage.missing.clone();
+            Outcome::InsufficientEvidence { items: items.len(), coverage, sufficiency, missing }
         } else {
-            Outcome::Evidence { items: items.len() }
+            Outcome::Evidence { items: items.len(), coverage, sufficiency }
         };
 
         let mut config = self.config.clone();
@@ -489,6 +506,72 @@ fn lexical_hits(
     let mut list = RankedList::new(Method::Lexical);
     list.items = merged;
     Ok((list, strategy))
+}
+
+/// Which of the query's terms each returned item matched, straight from PostgreSQL.
+///
+/// One round trip for the whole packet: the query terms are unnested against the node ids already selected, and
+/// the `@@` operator does the matching. Nothing is inferred from the item's text in Rust — a second
+/// implementation of "does this match" would be a second answer to the same question.
+fn matched_terms_per_item(
+    tx: &mut ScopedTransaction<'_>,
+    version: i64,
+    items: &[EvidenceItem],
+    query_text: &str,
+) -> Result<Vec<Vec<String>>, RetrievalError> {
+    let terms = crate::query::content_terms(query_text);
+    if terms.is_empty() {
+        return Ok(vec![Vec::new(); items.len()]);
+    }
+    let node_ids: Vec<String> = items.iter().map(|i| i.node_id.clone()).collect();
+    let rows = tx
+        .query(
+            "SELECT n.node_id, t.term
+               FROM rag.node n
+               CROSS JOIN unnest($3::text[]) AS t(term)
+              WHERE n.index_version = $1
+                AND n.node_id = ANY($2::text[])
+                AND n.search @@ websearch_to_tsquery('simple', t.term)",
+            &[&version, &node_ids, &terms],
+        )
+        .map_err(|e| RetrievalError::Database(e.to_string()))?;
+
+    let mut per_item: Vec<Vec<String>> = vec![Vec::new(); items.len()];
+    for row in &rows {
+        let node_id: String = row.get(0);
+        let term: String = row.get(1);
+        if let Some(index) = items.iter().position(|i| i.node_id == node_id) {
+            per_item[index].push(term);
+        }
+    }
+    Ok(per_item)
+}
+
+/// Which of the query's terms occur anywhere in the caller's scope at all.
+///
+/// A presence test, not a frequency cutoff: `EXISTS`, so no threshold can be tuned. It answers "could this
+/// scope have heard of this word", which is what decides whether a term may be *required* for sufficiency.
+///
+/// The query runs inside the caller's scoped transaction, so the answer is the answer for the caller's
+/// organisation only. A word that exists solely in another organisation's evidence is indistinguishable from a
+/// word that exists nowhere — which is what stops this from becoming an existence oracle.
+fn present_terms(tx: &mut ScopedTransaction<'_>, version: i64, query_text: &str) -> Result<Vec<String>, RetrievalError> {
+    let terms = crate::query::content_terms(query_text);
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = tx
+        .query(
+            "SELECT t.term
+               FROM unnest($2::text[]) AS t(term)
+              WHERE EXISTS (
+                    SELECT 1 FROM rag.node n
+                     WHERE n.index_version = $1
+                       AND n.search @@ websearch_to_tsquery('simple', t.term))",
+            &[&version, &terms],
+        )
+        .map_err(|e| RetrievalError::Database(e.to_string()))?;
+    Ok(rows.iter().map(|row| row.get::<_, String>(0)).collect())
 }
 
 fn vector_hits(

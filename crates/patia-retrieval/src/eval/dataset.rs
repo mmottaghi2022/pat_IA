@@ -74,6 +74,11 @@ pub struct Case {
     /// A conflict must be reported (two sources disagree).
     #[serde(default)]
     pub expect_conflict: bool,
+    /// Whether the corpus contains enough evidence to answer this query. Declared explicitly so sufficiency
+    /// correctness is measured against a stated expectation instead of inferred from what happens to be
+    /// retrievable. Absent = not declared = excluded from that metric.
+    #[serde(default)]
+    pub expect_sufficient: Option<bool>,
     /// Language of the query, for per-language reporting. Lexical retrieval is not multilingual and the
     /// report must not imply it is.
     #[serde(default = "default_lang")]
@@ -241,6 +246,7 @@ mod tests {
                     forbid: vec![],
                     should_abstain: *abstain,
                     expect_conflict: false,
+                    expect_sufficient: if *abstain { Some(false) } else { Some(true) },
                     lang: "en".into(),
                 })
                 .collect(),

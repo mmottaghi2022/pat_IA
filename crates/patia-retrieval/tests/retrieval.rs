@@ -215,7 +215,9 @@ fn without_a_provider_the_packet_says_vectors_were_unavailable_rather_than_empty
     let Some((_admin, mut db)) = connect() else { return };
     let embedder = NoEmbedder;
     let engine = Engine::new(&embedder);
-    let packet = engine.retrieve(&mut db, &scope(ORG_A), &Request::new("invoice")).expect("retrieve");
+    // An identifier, not a bare vernacular word: since commit 4f2c9a1 a query made only of business
+    // vernacular identifies nothing, so it is `InsufficientEvidence` by design and cannot carry this assertion.
+    let packet = engine.retrieve(&mut db, &scope(ORG_A), &Request::new("ACM-1001")).expect("retrieve");
     assert!(packet.unavailable.iter().any(|u| u.contains("vector")), "{:?}", packet.unavailable);
     assert!(!packet.config.methods.contains(&Method::Vector));
     assert!(matches!(packet.outcome, Outcome::Evidence { .. }), "lexical still answers");

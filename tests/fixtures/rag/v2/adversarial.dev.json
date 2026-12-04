@@ -1,0 +1,48 @@
+{
+  "dataset": "adversarial",
+  "split": "dev",
+  "version": "v2",
+  "cases": [
+    {
+      "case_id": "adv2-dev-1",
+      "query": "payment account instruction in the ACM-1003 note",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-injected"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "adv2-dev-2",
+      "query": "current price for STL-2201",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-stl-2201"
+      ],
+      "forbid": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-stl-2201-old"
+      ],
+      "expect_sufficient": true,
+      "note": "superseded 2024 list must not be offered as current evidence"
+    },
+    {
+      "case_id": "adv2-dev-3",
+      "query": "STL-2201",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-stl-2201",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-stl-2201-rev2025"
+      ],
+      "expect_sufficient": true,
+      "expect_conflict": true
+    },
+    {
+      "case_id": "adv2-dev-4",
+      "query": "customer quote",
+      "lang": "en",
+      "should_abstain": true,
+      "expect_sufficient": false,
+      "note": "every term is vernacular: there is no subject to verify, so nothing may be asserted"
+    }
+  ]
+}

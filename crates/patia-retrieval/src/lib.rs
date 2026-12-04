@@ -13,6 +13,7 @@ pub mod eval;
 pub mod engine;
 pub mod packet;
 pub mod query;
+pub mod sufficiency;
 pub mod promotion;
 pub mod rank;
 

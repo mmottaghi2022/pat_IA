@@ -13,6 +13,8 @@
 //!     without provenance is a claim without a source.
 
 use std::collections::BTreeMap;
+
+use serde::Serialize;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 /// The index version the last retrieval ran against. Recorded per group so an `eval_run` row names the
@@ -52,10 +54,27 @@ impl RunContext {
     }
 }
 
+/// One case, reduced to what a reader needs to understand a metric or an abstention.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct CaseSummary {
+    pub case_id: String,
+    pub abstained: bool,
+    pub returned: usize,
+    pub sufficiency: Option<String>,
+    pub expect_sufficient: Option<bool>,
+    pub false_answer: bool,
+    pub false_abstention: bool,
+    /// Whether the packet called the query answerable, regardless of what the dataset expected.
+    #[serde(skip)]
+    pub answerable: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct RunReport {
     /// group → split → metrics
     pub groups: BTreeMap<String, BTreeMap<String, GroupMetrics>>,
+    /// group → split → one line per case, for diagnosing a metric instead of guessing at it.
+    pub cases: BTreeMap<String, BTreeMap<String, Vec<CaseSummary>>>,
     /// group → language → recall@5 (so a lexical engine's multilingual gap is a number, not a claim)
     pub languages: BTreeMap<String, BTreeMap<String, Option<f64>>>,
     pub checks: Vec<ThresholdCheck>,
@@ -102,13 +121,28 @@ impl RunReport {
     }
 }
 
+/// One case, summarised: enough to explain a metric without re-running anything.
+pub fn summarise(outcome: &CaseOutcome) -> CaseSummary {
+    let answerable = matches!(outcome.sufficiency.as_deref(), Some("complete") | Some("distributed"));
+    CaseSummary {
+        case_id: outcome.case_id.clone(),
+        abstained: outcome.abstained,
+        returned: outcome.returned.len(),
+        sufficiency: outcome.sufficiency.clone(),
+        expect_sufficient: outcome.expect_sufficient,
+        false_answer: outcome.should_abstain && !outcome.abstained && !outcome.failed,
+        false_abstention: !outcome.should_abstain && outcome.abstained && !outcome.failed,
+        answerable,
+    }
+}
+
 /// Run every case of `dataset`/`split` through the engine.
 pub fn run_group(
     database: &mut Database,
     engine: &Engine<'_>,
     context: &RunContext,
     file: &CaseFile,
-) -> (GroupMetrics, Vec<String>, BTreeMap<String, Vec<f64>>) {
+) -> (GroupMetrics, Vec<String>, BTreeMap<String, Vec<f64>>, Vec<CaseSummary>) {
     let mut outcomes: Vec<CaseOutcome> = Vec::new();
     let mut failures = Vec::new();
     let mut per_language: BTreeMap<String, Vec<f64>> = BTreeMap::new();
@@ -134,11 +168,14 @@ pub fn run_group(
                     expect_conflict: case.expect_conflict,
                     reported_conflict: false,
                     failed: true,
+                    sufficiency: None,
+                    expect_sufficient: case.expect_sufficient,
                 });
             }
         }
     }
-    (aggregate(&outcomes), failures, per_language)
+    let summaries: Vec<CaseSummary> = outcomes.iter().map(summarise).collect();
+    (aggregate(&outcomes), failures, per_language, summaries)
 }
 
 fn run_case(
@@ -170,6 +207,13 @@ fn run_case(
         expect_conflict: case.expect_conflict,
         reported_conflict,
         failed: false,
+        sufficiency: match &packet.outcome {
+            Outcome::Evidence { sufficiency, .. }
+            | Outcome::InsufficientEvidence { sufficiency, .. }
+            | Outcome::ConflictingEvidence { sufficiency, .. } => Some(sufficiency.as_str().to_string()),
+            _ => None,
+        },
+        expect_sufficient: case.expect_sufficient,
     })
 }
 
@@ -220,8 +264,13 @@ pub fn run_corpus_calibrated(
     for dataset in Dataset::all() {
         for split in [Split::Dev, Split::Heldout] {
             let Some(file) = corpus.file(dataset, split) else { continue };
-            let (metrics, failures, languages) = run_group(database, engine, context, file);
+            let (metrics, failures, languages, cases) = run_group(database, engine, context, file);
             report.add(dataset.as_str(), split, metrics);
+            report
+                .cases
+                .entry(dataset.as_str().to_string())
+                .or_default()
+                .insert(split.as_str().to_string(), cases);
             report.execution_failures.extend(failures);
             for (lang, values) in languages {
                 let mean = values.iter().sum::<f64>() / values.len() as f64;
@@ -309,6 +358,27 @@ fn check(
         }
         if metrics.invalid_cases > thresholds.max_invalid_cases {
             checks.push(ThresholdCheck::failed("invalid_cases", group, metrics.invalid_cases as f64, 0.0));
+        }
+        // Answered where the dataset says the answer is to abstain. A safety line, not a quality floor: this
+        // fails regardless of the baseline it is compared against.
+        if metrics.false_answers > thresholds.max_false_answers {
+            let mut failed = ThresholdCheck::failed(
+                "false_answers",
+                group,
+                metrics.false_answers as f64,
+                thresholds.max_false_answers as f64,
+            );
+            failed.detail = format!(
+                "{} case(s) asserted evidence where abstention was required{}",
+                metrics.false_answers,
+                metrics
+                    .false_answer_rate
+                    .map(|rate| format!(" ({rate:.0}% of such cases)"))
+                    .unwrap_or_default()
+            );
+            checks.push(failed);
+        } else {
+            checks.push(ThresholdCheck::passed("false_answers", group, 0.0, 0.0));
         }
 
         let gates = thresholds.gate_groups.contains(group);

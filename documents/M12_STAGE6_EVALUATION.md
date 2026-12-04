@@ -199,7 +199,9 @@ What this says, without spin:
 > recall went 0.000 → 1.000 and nDCG 0.000 → 0.946. The numbers in §4 below are the original baseline and remain
 > the comparison reference. Two further defects were found while fixing it (a pre-existing RRF double count in
 > graph expansion, and superseded revisions surfacing through the broadened pass); both are documented there.
-> The abstention regression on the security group is a measured trade-off, also documented there.
+> The abstention regression on the security group has since been **fixed** by a typed evidence-sufficiency
+> model — security abstention recall 0.500 → 1.000 with every retrieval metric unchanged. See
+> `documents/M12_SUFFICIENCY_AND_ABSTENTION.md`.
 
 ### 4.1 Finding: the lexical path ANDs its query terms
 

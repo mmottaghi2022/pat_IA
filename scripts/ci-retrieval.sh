@@ -52,6 +52,9 @@ run "retrieval engine, graph, packets, citations, promotion (17)" \
 run "lexical AND->OR fallback (16)" \
   env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core_retr" \
   cargo test --manifest-path "$ROOT/Cargo.toml" -p patia-retrieval --test lexical_fallback -- --test-threads=1
+run "evidence sufficiency + abstention (11)" \
+  env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core_retr" \
+  cargo test --manifest-path "$ROOT/Cargo.toml" -p patia-retrieval --test sufficiency -- --test-threads=1
 run "tenant isolation (15) — regression" env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core" node --test "$ROOT/tests/tenant-isolation.test.js"
 run "organisation isolation (9) — regression" env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core_org" node --test "$ROOT/tests/org-isolation.test.js"
 
