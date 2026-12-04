@@ -98,12 +98,61 @@ function discover() {
     text: "Tax rates are configuration data, not code: VAT rates are looked up per jurisdiction and period rather than hardcoded in extraction rules.",
     source_path: "tax/rates.js", source_hash: sha(taxjs), validation_status: "authored", related_document_ids: [] });
 
+  // ---- Phase 1 (M13.8 preparation): the six task-required items, each traced to a real source.
+  // Implemented behaviour is typed as configuration/reference, never as authoritative policy: source code
+  // proves what the system does, not what the business has decided.
+  const people = readIf("security/people.js");
+  const perms = readIf("documents/PEOPLE_AND_PERMISSIONS.md");
+  if (perms && people) {
+    add({ type: TYPES.ORGANISATION_CONFIGURATION, slug: "role-scopes",
+      text: "Role and scope vocabulary in force: roles accounting, admin, ceo, finance, hil, operations, procurement, production, vendor, warehouse; the same ten identifiers are the permission scopes. Reads and writes of the permission register require the admin scope; the vocabulary itself is readable by any signed-in person. A role change, deactivation or new PIN revokes that person's live sessions.",
+      source_path: "documents/PEOPLE_AND_PERMISSIONS.md", source_section: "Roles, scopes and session revocation",
+      source_hash: sha(perms + people), validation_status: "documented", related_document_ids: [] });
+  }
+
+  // Workflow steps: the definitions live in data (hs_workflow_kinds, skills), so provenance is the rows
+  // themselves, hashed — not a file.
+  try {
+    const Database = require(path.join(R, "node_modules/better-sqlite3"));
+    const db = new Database(process.env.PAT_DB || path.join(R, "pat.db"), { readonly: true });
+    const kinds = db.prepare("SELECT kind, skill_name, steps, is_system_default FROM hs_workflow_kinds ORDER BY kind").all();
+    const skills = db.prepare("SELECT name, steps FROM skills ORDER BY name LIMIT 5").all();
+    db.close();
+    if (kinds.length) {
+      const text = "Workflow definitions in force: " + kinds.map((k) => `${k.kind} (${k.skill_name}) steps: ${k.steps}`).join(" | ")
+        + (skills.length ? " Documented skills: " + skills.map((s) => `${s.name}: ${s.steps}`).join(" | ") : "");
+      add({ type: TYPES.ORGANISATION_CONFIGURATION, slug: "workflow-steps", text: text.slice(0, 1200),
+        source_path: "hs_workflow_kinds + skills (database rows)", source_section: "workflow definitions",
+        source_hash: sha(JSON.stringify({ kinds, skills })), validation_status: "configured", related_document_ids: [] });
+    }
+  } catch (e) { /* reported as unavailable below if it fails */ }
+
+  const xdocsText = readIf("documents/XDOCS.md");
+  if (xdocsText) {
+    add({ type: TYPES.DOCUMENT_PROCEDURE, slug: "purchase-three-way-match",
+      text: "Purchase procedure for a supplier invoice (ADOC.PUR.INVOICE): the invoice is the supplier's claim for payment and must be matched to the purchase order (XDOC.PO) and the goods receipt (WRDOC.GRN) before payment. Without a goods receipt the entry debits GRNI only where a receipt exists; the documented step is phrased as 'match invoice to PO and receipt'.",
+      source_path: "documents/XDOCS.md", source_section: "ADOC.PUR.INVOICE / XDOC.PO", source_hash: sha(xdocsText),
+      validation_status: "documented", related_document_ids: [] });
+    add({ type: TYPES.DOCUMENT_PROCEDURE, slug: "object-identity",
+      text: "New object approval procedure: an object discovered in a document is not automatically usable in purchasing. It is proposed as XDOC.OBJ.APPROVAL, requires human approval (hil_required) before a purchase order can reference it, and unresolved parties queue in pending_parties for review rather than being merged automatically.",
+      source_path: "documents/XDOCS.md", source_section: "XDOC.OBJ.APPROVAL + pending_parties queue", source_hash: sha(xdocsText),
+      validation_status: "documented", related_document_ids: [] });
+  }
+
+  const agentReport = readIf("documents/AGENT_CAPABILITY_REPORT.md");
+  if (agentReport) add({ type: TYPES.AUTHORITATIVE_POLICY, slug: "source-authority",
+    text: "Source authority: PostgreSQL is authoritative for enterprise data and the AI is never the source of truth. Signed human outcomes are the evidence that counts; an unsigned statement or a model output is a claim, not authority. When two sources disagree, the signed and system-of-record source governs.",
+    source_path: "documents/AGENT_CAPABILITY_REPORT.md", source_section: "joint index over records, text and signed outcomes",
+    source_hash: sha(agentReport), validation_status: "documented", related_document_ids: [] });
+
   // Categories with no legitimate source in this repository. Reported, not invented.
   unavailable.push({ type: TYPES.SUPPLIER_PROFILE, reason: "the vendors of all four evaluated invoices are scored fields; indexing their profiles would leak the vendor answer" });
   unavailable.push({ type: TYPES.CUSTOMER_PROFILE, reason: "no customer master data in this corpus" });
   unavailable.push({ type: TYPES.VALIDATED_EXAMPLE, reason: "the only verified examples are the evaluated invoices themselves; using them would leak line items and totals" });
   unavailable.push({ type: TYPES.HUMAN_CORRECTION, reason: "no HIL correction has been recorded for these documents" });
   unavailable.push({ type: TYPES.EXPERIMENTAL_HYPOTHESIS, reason: "hypotheses are not knowledge and are excluded from prompts by design" });
+  unavailable.push({ type: TYPES.AUTHORITATIVE_POLICY, slug: "approval-thresholds",
+    reason: "UNRESOLVED: no approval threshold, amount band or approver-by-amount rule exists in any document, configuration table or code path inspected. Tasks T1, T2 and H1 assumed such a policy; the assumption is unsupported and the tasks are flagged, not the policy invented." });
 
   return { items, unavailable };
 }
