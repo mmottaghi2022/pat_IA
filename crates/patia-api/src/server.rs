@@ -33,6 +33,9 @@ use patia_accounting::posting;
 use crate::http::{Request, Response};
 use crate::identity::{self, ContextError, ResolvedContext};
 use patia_persistence::Database;
+use patia_retrieval::embed::NoEmbedder;
+use patia_retrieval::engine::Engine;
+use patia_retrieval::packet::{Request as RetrievalRequest, ScopeIds};
 use patia_runtime::policy::Action;
 
 /// A small connection pool.
@@ -222,6 +225,13 @@ impl App {
             ("GET", "/api/ledger/trial-balance") => {
                 self.require_auth(request, |req| self.gated(req, Action::LedgerRead, |_ctx| self.trial_balance()))
             }
+            // Retrieval: the packet, assembled inside a scoped transaction, for the authorised organisation.
+            ("POST", "/api/retrieval") => {
+                self.require_auth(request, |req| self.gated(req, Action::RagRead, |_| self.retrieve(req)))
+            }
+            ("GET", path) if path.starts_with("/api/citation/") => {
+                self.require_auth(request, |req| self.gated(req, Action::RagRead, |_| self.citation(req)))
+            }
             ("GET", "/api/ledger/verify-chain") => {
                 self.require_auth(request, |req| self.gated(req, Action::LedgerRead, |_ctx| self.verify_chain()))
             }
@@ -302,6 +312,113 @@ impl App {
 
     /// The same contract as `posting.apply(op)` in JavaScript: identical acceptance, identical
     /// refusals, identical result shape — the conformance corpus compares all three.
+    /// The retrieval engine for this deployment. A local embedding provider would be injected here; with
+    /// none configured the engine is lexical and every packet says so.
+    fn engine(&self) -> Engine<'static> {
+        static NO_EMBEDDER: NoEmbedder = NoEmbedder;
+        Engine::new(&NO_EMBEDDER)
+    }
+
+    fn scope_ids(&self, resolved: &ResolvedContext) -> ScopeIds {
+        ScopeIds {
+            tenant: resolved.context.tenant_id,
+            organisation: resolved.context.organisation_id,
+            actor: resolved.context.user_id,
+            request: resolved.context.request_id,
+            configuration_version: resolved.context.configuration_version,
+            // The memberships the identity layer resolved — never `[organisation]`, which would make the
+            // engine's own authorisation check vacuous.
+            memberships: resolved.memberships.clone(),
+        }
+    }
+
+    fn retrieve(&self, request: &Request) -> Response {
+        let body: serde_json::Value = match serde_json::from_slice(&request.body) {
+            Ok(value) => value,
+            Err(e) => return Response::error(400, &format!("body is not JSON: {e}")),
+        };
+        let query = body.get("query").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        if query.is_empty() {
+            return Response::error(400, "a query is required");
+        }
+        let Some(resolved) = self.gate(request, Action::RagRead).ok().flatten() else {
+            return Response::json(
+                401,
+                json!({
+                    "ok": false,
+                    "error": ContextError::Missing.to_string(),
+                    "code": identity::code_for(&ContextError::Missing),
+                }),
+            );
+        };
+
+        let mut database = match Database::connect(self.pool.dsn()) {
+            Ok(database) => database,
+            Err(e) => return Response::error(503, &format!("cannot reach the index: {e}")),
+        };
+        match self.engine().retrieve(&mut database, &self.scope_ids(&resolved), &RetrievalRequest::new(&query)) {
+            Ok(packet) => Response::json(200, json!({ "ok": true, "packet": packet })),
+            Err(patia_retrieval::RetrievalError::Denied(message)) => Response::json(
+                403,
+                json!({ "ok": false, "error": message, "code": "RETRIEVAL_DENIED" }),
+            ),
+            Err(patia_retrieval::RetrievalError::NoIndex) => Response::json(
+                409,
+                json!({ "ok": false, "error": "no active index version for this organisation", "code": "NO_ACTIVE_INDEX" }),
+            ),
+            Err(other) => Response::json(503, json!({ "ok": false, "error": other.to_string(), "code": "RETRIEVAL_FAILED" })),
+        }
+    }
+
+    fn citation(&self, request: &Request) -> Response {
+        let node_id = request
+            .path
+            .trim_start_matches("/api/citation/")
+            .split('?')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        if node_id.is_empty() {
+            return Response::error(400, "a citation id is required");
+        }
+        let Some(resolved) = self.gate(request, Action::RagRead).ok().flatten() else {
+            return Response::json(
+                401,
+                json!({
+                    "ok": false,
+                    "error": ContextError::Missing.to_string(),
+                    "code": identity::code_for(&ContextError::Missing),
+                }),
+            );
+        };
+        let mut database = match Database::connect(self.pool.dsn()) {
+            Ok(database) => database,
+            Err(e) => return Response::error(503, &format!("cannot reach the index: {e}")),
+        };
+        match patia_retrieval::citation::resolve(
+            &mut database,
+            resolved.context.tenant_id,
+            resolved.context.organisation_id,
+            &node_id,
+            None,
+        ) {
+            Ok(patia_retrieval::CitationStatus::Resolved(citation)) => {
+                Response::json(200, json!({ "ok": true, "citation": citation }))
+            }
+            // Not visible and not found answer identically, on purpose: the difference is information about
+            // another organisation.
+            Ok(patia_retrieval::CitationStatus::NotVisible) => Response::json(
+                404,
+                json!({ "ok": false, "error": "no such citation is available to this organisation", "code": "CITATION_NOT_VISIBLE" }),
+            ),
+            Ok(patia_retrieval::CitationStatus::Unavailable { reason }) => Response::json(
+                410,
+                json!({ "ok": false, "error": reason, "code": "CITATION_UNAVAILABLE" }),
+            ),
+            Err(e) => Response::json(503, json!({ "ok": false, "error": e.to_string(), "code": "CITATION_FAILED" })),
+        }
+    }
+
     fn apply_inner(&self, request: &Request) -> Response {
         self.apply(request)
     }

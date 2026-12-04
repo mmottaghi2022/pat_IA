@@ -31,8 +31,13 @@ pub struct AuditEvent {
     pub recorded_at: String,
 }
 
-/// Canonical, order-independent serialisation for hashing — the same reason the document
+/// Canonical, order-independent serialisation for hashing. Public because the evidence packet needs
+/// the same property: a hash over a map with unstable key order is not a hash (Debug_1 N1). — the same reason the document
 /// hash needed one (Debug_1 N1): a hash over a map with unstable key order is not a hash.
+pub fn canonical_json(value: &serde_json::Value) -> String {
+    canonical(value)
+}
+
 fn canonical(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::Null => "null".into(),

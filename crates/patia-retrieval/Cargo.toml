@@ -1,0 +1,18 @@
+[package]
+name = "patia-retrieval"
+description = "M12 evidence retrieval: exact, lexical, vector and graph, assembled into auditable packets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+postgres = { workspace = true }
+uuid = { workspace = true }
+sha2 = "0.10"
+patia-domain = { path = "../patia-domain" }
+patia-persistence = { path = "../patia-persistence" }
+patia-runtime = { path = "../patia-runtime" }
+patia-audit = { path = "../patia-audit" }

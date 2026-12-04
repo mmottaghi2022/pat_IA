@@ -388,6 +388,7 @@ dependencies = [
  "patia-accounting",
  "patia-domain",
  "patia-persistence",
+ "patia-retrieval",
  "patia-runtime",
  "postgres",
  "serde",
@@ -424,6 +425,21 @@ dependencies = [
  "patia-domain",
  "postgres",
  "serde",
+ "uuid",
+]
+
+[[package]]
+name = "patia-retrieval"
+version = "0.1.0"
+dependencies = [
+ "patia-audit",
+ "patia-domain",
+ "patia-persistence",
+ "patia-runtime",
+ "postgres",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "uuid",
 ]
 

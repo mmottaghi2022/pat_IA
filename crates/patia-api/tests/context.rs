@@ -150,7 +150,7 @@ fn seed(_dsn: &str) {
         INSERT INTO platform.person (user_id, tenant_id, name) VALUES
           ('{PERSON_A}','{TENANT}','Ana'),('{PERSON_NO_PERMS}','{TENANT}','Nemo') ON CONFLICT DO NOTHING;
         INSERT INTO platform.membership (tenant_id, organisation_id, user_id, role, permissions)
-          VALUES ('{TENANT}','{ORG_A}','{PERSON_A}','accounting',ARRAY['accounting','ledger:read','ledger:post'])
+          VALUES ('{TENANT}','{ORG_A}','{PERSON_A}','accounting',ARRAY['accounting','ledger:read','ledger:post','rag:read'])
           ON CONFLICT (tenant_id, organisation_id, user_id) DO UPDATE SET role = EXCLUDED.role, permissions = EXCLUDED.permissions, is_active = true;
         INSERT INTO platform.membership (tenant_id, organisation_id, user_id, role, permissions)
           VALUES ('{TENANT}','{ORG_A}','{PERSON_NO_PERMS}','vendor',ARRAY[]::text[])
@@ -188,7 +188,9 @@ fn a_valid_assertion_resolves_to_the_scope_the_membership_grants() {
     assert!(permissions.contains(&"ledger:read"), "{permissions:?}");
     assert!(permissions.contains(&"ledger:post"), "{permissions:?}");
     assert!(!permissions.contains(&"rag:index-admin"), "authority comes from the membership, not the assertion");
-    assert_eq!(body["declared_scopes"].as_array().unwrap().len(), 3);
+    let declared: Vec<&str> = body["declared_scopes"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert_eq!(declared.len(), 4, "{declared:?}");
+    assert!(declared.contains(&"rag:read"), "{declared:?}");
 }
 
 #[test]
@@ -298,6 +300,57 @@ fn a_tenant_or_organisation_supplied_by_the_client_is_ignored() {
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["organisation_id"], ORG_A, "the scope is the signed one, not the requested one");
     assert_eq!(body["tenant_id"], TENANT);
+}
+
+#[test]
+fn retrieval_through_the_api_requires_a_context_and_returns_a_packet() {
+    let Some(dsn) = dsn() else { return };
+    seed(&dsn);
+    let service = start(&dsn, false);
+
+    // Without a context: refused, and the refusal does not hint at what exists.
+    let (status, body) = request(service.port, "POST", "/api/retrieval", &[], r#"{"query":"invoice"}"#);
+    assert_eq!(status, 401, "{body}");
+    assert_eq!(body["code"], "CONTEXT_REQUIRED");
+
+    // With a context: the packet, or a clean "no active index" — both are correct answers from an
+    // environment where no index has been built. What must never happen is a 500 or a leaked row.
+    let token = mint(PERSON_A, TENANT, ORG_A, 60);
+    let (status, body) = request(
+        service.port,
+        "POST",
+        "/api/retrieval",
+        &[("x-pat-context", &token)],
+        r#"{"query":"acme invoice"}"#,
+    );
+    assert!(status == 200 || status == 409, "{status}: {body}");
+    if status == 200 {
+        let packet = &body["packet"];
+        assert_eq!(packet["organisation_id"], ORG_A, "the packet is scoped to the caller's organisation");
+        assert!(packet["integrity"]["hash"].is_string());
+        assert_eq!(packet["integrity"]["signature"], "NOT_VERIFIED");
+    } else {
+        assert_eq!(body["code"], "NO_ACTIVE_INDEX");
+    }
+}
+
+#[test]
+fn a_citation_for_another_organisation_is_not_visible() {
+    let Some(dsn) = dsn() else { return };
+    seed(&dsn);
+    let service = start(&dsn, false);
+    // Ana is a member of A only; ask for a citation while asserting an organisation she is not in.
+    let token = mint(PERSON_A, TENANT, ORG_B, 60);
+    let (status, body) = request(
+        service.port,
+        "GET",
+        &format!("/api/citation/{TENANT}:doc:1"),
+        &[("x-pat-context", &token)],
+        "",
+    );
+    // Refused at the context gate (403). Even if it were not, the citation would answer "not visible" —
+    // the two outcomes must not distinguish "exists elsewhere" from "does not exist".
+    assert!(status == 403 || status == 404, "{status}: {body}");
 }
 
 #[test]
