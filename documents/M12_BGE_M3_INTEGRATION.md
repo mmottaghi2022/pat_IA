@@ -98,6 +98,12 @@ All runs used `--no-baseline`: **no accepted baseline was read or written, nothi
 scripts/ci-eval-embedders.sh     # 3 configs × 2 splits × 2 dataset dirs = 12 runs
 ```
 
+> **Correction (see `M12_VECTOR_INDEX_AUDIT.md`)**: the P@5 figures below were read as evidence that hybrid
+> retrieval "dilutes precision". They are not. `precision_at_k` divides by `k`, so a one-item ground truth at
+> rank 1 scores 0.20 and a narrower list scores higher. With rank-based metrics from the same runs, semantic-only
+> literal is hit@5 0.800 / MRR 0.540 and paraphrase is hit@5 1.000 / MRR 1.000. The conclusion drawn here was
+> wrong; the measurements below stand.
+
 ## 7. Results — v1 held-out (5 groups, 17 cases)
 
 | group | A P@5 / nDCG / R@5 | B | C |

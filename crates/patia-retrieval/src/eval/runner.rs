@@ -67,6 +67,8 @@ pub struct CaseSummary {
     /// Whether the packet called the query answerable, regardless of what the dataset expected.
     #[serde(skip)]
     pub answerable: bool,
+    /// Node ids in packet order. Diagnostics: a metric can be explained only by seeing what was returned.
+    pub returned_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -77,6 +79,9 @@ pub struct RunReport {
     pub cases: BTreeMap<String, BTreeMap<String, Vec<CaseSummary>>>,
     /// group → language → recall@5 (so a lexical engine's multilingual gap is a number, not a claim)
     pub languages: BTreeMap<String, BTreeMap<String, Option<f64>>>,
+    /// Rank-based diagnostics, so a metric artefact cannot be mistaken for a retrieval regression.
+    pub hit_rate_at_5: BTreeMap<String, BTreeMap<String, Option<f64>>>,
+    pub mrr: BTreeMap<String, BTreeMap<String, Option<f64>>>,
     pub checks: Vec<ThresholdCheck>,
     /// Cases whose retrieval could not run at all, with the reason.
     pub execution_failures: Vec<String>,
@@ -130,6 +135,7 @@ pub fn summarise(outcome: &CaseOutcome) -> CaseSummary {
         returned: outcome.returned.len(),
         sufficiency: outcome.sufficiency.clone(),
         expect_sufficient: outcome.expect_sufficient,
+        returned_ids: outcome.returned.clone(),
         false_answer: outcome.should_abstain && !outcome.abstained && !outcome.failed,
         false_abstention: !outcome.should_abstain && outcome.abstained && !outcome.failed,
         answerable,

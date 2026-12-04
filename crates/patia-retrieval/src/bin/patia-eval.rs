@@ -53,6 +53,9 @@ fn main() {
     };
     let accept_baseline = flag("--accept-baseline");
     let show_cases = flag("--show-cases");
+    // Print the returned node ids per case: the difference between "P@5 is low" and "the ranking is
+    // wrong" is only visible with ids.
+    let ids = flag("--show-ids");
     // Measure against the configured thresholds only: no accepted baseline is read, and none is written. Used
     // when a second dataset is measured in a database that already holds a baseline for a different dataset —
     // comparing across datasets would be comparing two different rulers.
@@ -285,16 +288,24 @@ fn main() {
                         None => "",
                     }
                 );
+                if ids {
+                    for (rank, id) in case.returned_ids.iter().enumerate() {
+                        let mark = if id.starts_with("11111111-1111-1111-1111-111111111111:") { "" } else { "" };
+                        println!("        {}{:>2}. {}", mark, rank + 1, id);
+                    }
+                }
             }
         }
     }
     for (group, splits) in &report.groups {
         if let Some(metrics) = splits.get(split.as_str()) {
             println!(
-                "  {:<18} cases {:<3} p@5 {:<6} ndcg@5 {:<6} recall@5 {:<6} abstain P/R {}/{} isolate {}",
+                "  {:<18} cases {:<3} p@5 {:<6} hit@5 {:<6} mrr {:<6} ndcg@5 {:<6} recall@5 {:<6} abstain P/R {}/{} isolate {}",
                 group,
                 metrics.cases,
                 fmt(metrics.precision_at_5),
+                fmt(metrics.hit_rate_at_5),
+                fmt(metrics.mrr),
                 fmt(metrics.ndcg_at_5),
                 fmt(metrics.recall_at_5),
                 fmt(metrics.abstention_precision),

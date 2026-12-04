@@ -56,6 +56,9 @@ pub struct GroupMetrics {
     pub ndcg_at_5: Option<f64>,
     pub recall_at_5: Option<f64>,
     pub mrr: Option<f64>,
+    /// Fraction of cases with a relevant item in the top 5. Independent of how many items were returned,
+    /// unlike `precision_at_5`, whose denominator is k.
+    pub hit_rate_at_5: Option<f64>,
     pub abstention_precision: Option<f64>,
     pub abstention_recall: Option<f64>,
     pub conflict_accuracy: Option<f64>,
@@ -108,6 +111,7 @@ impl GroupMetrics {
             ndcg_at_5: None,
             recall_at_5: None,
             mrr: None,
+            hit_rate_at_5: None,
             abstention_precision: None,
             abstention_recall: None,
             conflict_accuracy: None,
@@ -230,6 +234,9 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
     let mut revision_judged: Vec<f64> = Vec::new();
     let mut citations_judged: Vec<f64> = Vec::new();
 
+    // Rank-based hit rate: the metric that does not depend on how many items a configuration returned.
+    let mut hit_cases = 0usize;
+    let mut hit_n = 0usize;
     for case in cases {
         if case.failed {
             metrics.execution_failures += 1;
@@ -302,6 +309,12 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
         if let Some(value) = recall_at_k(case, 5) {
             recall.push(value);
         }
+        if !case.failed && !case.expected.is_empty() {
+            hit_n += 1;
+            if case.returned.iter().take(5).any(|id| case.expected.contains(id)) {
+                hit_cases += 1;
+            }
+        }
         if let Some(value) = reciprocal_rank(case) {
             rr.push(value);
         }
@@ -333,6 +346,7 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
     metrics.ndcg_at_5 = mean(ndcg);
     metrics.recall_at_5 = mean(recall);
     metrics.mrr = mean(rr);
+    metrics.hit_rate_at_5 = if hit_n > 0 { Some(hit_cases as f64 / hit_n as f64) } else { None };
     metrics.conflict_accuracy = mean(conflicts);
     metrics.temporal_correctness = mean(temporal);
     metrics.abstention_precision = if abstained_expected > 0 && abstained_true > 0 {
