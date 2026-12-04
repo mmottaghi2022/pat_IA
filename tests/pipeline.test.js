@@ -98,7 +98,14 @@ test("stores and serves the original, Markdown and Docling JSON", async () => {
 
   const artifacts = await getJson(`/api/ingest/${id}/artifacts`);
   const kinds = artifacts.body.artifacts.map((a) => a.kind).sort();
-  assert.deepEqual(kinds, ["docling_json", "markdown", "original"]);
+  // The three conversion artifacts must each be registered. The pipeline additionally derives a claim bundle
+  // (claims.json, recorded under the existing 'extraction' kind), so the assertion is a subset check plus an
+  // explicit expectation for the bundle rather than an exact list that would forbid it.
+  assert.deepEqual([...new Set(kinds)], ["docling_json", "extraction", "markdown", "original"]);
+  const claims = artifacts.body.artifacts.filter((a) => a.kind === "extraction");
+  assert.equal(claims.length, 1, "the claim bundle is a pipeline artifact");
+  assert.ok(claims[0].sha256, "the bundle is content-addressed like every other artifact");
+  assert.ok(!JSON.stringify(claims[0]).includes(ROOT.documentsRoot), "still no filesystem path");
   // No filesystem path may leak through the API.
   assert.ok(!JSON.stringify(artifacts.body).includes(ROOT.documentsRoot));
 

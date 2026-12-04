@@ -452,6 +452,42 @@ async function processDocument(documentId) {
       },
     });
     extraction.extraction_id = extractionId;
+
+    // --- claims (derived from the extraction above; no new extraction path) ---------------------------
+    // The bundle is the artifact the Rust indexer consumes. Claim derivation is deterministic and local; it
+    // never invents a revision, a supersession or an effective date, so the only values carried here are the
+    // ones the pipeline actually has. A failure to write the bundle is recorded as a review, not swallowed.
+    try {
+      const claims = require("./claims");
+      const sha = db()
+        .prepare("SELECT sha256 FROM documents WHERE document_id = ?")
+        .get(documentId)?.sha256 || null;
+      const bundle = claims.buildBundle({
+        documentId,
+        organisationId: doc.organisation_id || null,
+        tenantId: doc.tenant_id || null,
+        documentSha256: sha,
+        extraction,
+        method: model.extractor,
+      });
+      const bundlePath = path.join(store.documentDir(documentId), "claims.json");
+      const written = store.writeImmutable(bundlePath, JSON.stringify(bundle, null, 2) + "\n");
+      recordArtifact(documentId, "extraction", bundlePath, {
+        mime_type: "application/json",
+        ...written,
+      });
+      audit.append(documentId, "claims_derived", {
+        actor: "extractor",
+        detail: { claims: bundle.claims.length, skipped: bundle.skipped.length, digest: bundle.content_sha256 },
+      });
+    } catch (err) {
+      audit.append(documentId, "claims_failed", { actor: "extractor", detail: { message: err.message } });
+      openReview(documentId, {
+        code: "CLAIMS_FAILED",
+        reason: err.message,
+        severity: "warning",
+      });
+    }
   } catch (err) {
     setStatus(documentId, "failed", { error: "EXTRACTION_FAILED: " + err.message });
     audit.append(documentId, "extraction_failed", { actor: "extractor", detail: { message: err.message } });
