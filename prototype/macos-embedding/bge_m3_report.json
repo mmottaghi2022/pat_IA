@@ -1,0 +1,173 @@
+{
+  "model": "bge-m3:latest",
+  "dimension": 1024,
+  "vectors": 14,
+  "norms": {
+    "min": 0.9999995649470221,
+    "max": 1.0000004662098605,
+    "mean": 0.9999999656755849
+  },
+  "batch_ms": 3460.6809616088867,
+  "per_string_ms": 247.19149725777763,
+  "groups": {
+    "same_language_paraphrase": {
+      "n": 4,
+      "mean": 0.7876335633629555,
+      "min": 0.5878379512614554,
+      "max": 0.903066378385047
+    },
+    "cross_language": {
+      "n": 5,
+      "mean": 0.7939114454119028,
+      "min": 0.7639846106985345,
+      "max": 0.8188266820686738
+    },
+    "unrelated": {
+      "n": 4,
+      "mean": 0.324617705351006,
+      "min": 0.24611983398401854,
+      "max": 0.42009801415429127
+    }
+  },
+  "separation": {
+    "min_paraphrase": 0.5878379512614554,
+    "max_unrelated": 0.42009801415429127,
+    "margin": 0.16773993710716417,
+    "separates": true
+  },
+  "per_language": {
+    "en": {
+      "paraphrase_mean": 0.7454521648232513,
+      "unrelated_mean": 0.3835046016312924,
+      "cross_language_mean": 0.792375100926366,
+      "margin": 0.16773993710716417
+    },
+    "es": {
+      "paraphrase_mean": 0.896904697428545,
+      "unrelated_mean": 0.28534178415742045,
+      "cross_language_mean": 0.7955819780974352,
+      "margin": 0.6115629132711244
+    },
+    "fa": {
+      "paraphrase_mean": 0.7627252263767746,
+      "unrelated_mean": 0.24611983398401854,
+      "cross_language_mean": 0.7942893720404195,
+      "margin": 0.516605392392756
+    }
+  },
+  "latency_ms": {
+    "median": 14.725804328918457,
+    "min": 14.182090759277344,
+    "max": 15.829086303710938
+  },
+  "cross_lingual_probe": {
+    "fa_vs_en_same_meaning": 0.7639846106985345,
+    "fa_vs_en_unrelated": 0.28024298843193607
+  },
+  "pairs": [
+    {
+      "id": "en-para-1",
+      "group": "same_language_paraphrase",
+      "langA": "en",
+      "langB": "en",
+      "cosine": 0.5878379512614554,
+      "supported": true
+    },
+    {
+      "id": "en-para-2",
+      "group": "same_language_paraphrase",
+      "langA": "en",
+      "langB": "en",
+      "cosine": 0.903066378385047,
+      "supported": true
+    },
+    {
+      "id": "en-unrel-1",
+      "group": "unrelated",
+      "langA": "en",
+      "langB": "en",
+      "cosine": 0.34691118910829355,
+      "supported": true
+    },
+    {
+      "id": "en-unrel-2",
+      "group": "unrelated",
+      "langA": "en",
+      "langB": "en",
+      "cosine": 0.42009801415429127,
+      "supported": true
+    },
+    {
+      "id": "es-para-1",
+      "group": "same_language_paraphrase",
+      "langA": "es",
+      "langB": "es",
+      "cosine": 0.896904697428545,
+      "supported": true
+    },
+    {
+      "id": "es-unrel-1",
+      "group": "unrelated",
+      "langA": "es",
+      "langB": "es",
+      "cosine": 0.28534178415742045,
+      "supported": true
+    },
+    {
+      "id": "fa-para-1",
+      "group": "same_language_paraphrase",
+      "langA": "fa",
+      "langB": "fa",
+      "cosine": 0.7627252263767746,
+      "supported": true
+    },
+    {
+      "id": "fa-unrel-1",
+      "group": "unrelated",
+      "langA": "fa",
+      "langB": "fa",
+      "cosine": 0.24611983398401854,
+      "supported": true
+    },
+    {
+      "id": "x-en-es",
+      "group": "cross_language",
+      "langA": "en",
+      "langB": "es",
+      "cosine": 0.8005922735812127,
+      "supported": true
+    },
+    {
+      "id": "x-en-fa",
+      "group": "cross_language",
+      "langA": "en",
+      "langB": "fa",
+      "cosine": 0.7639846106985345,
+      "supported": true
+    },
+    {
+      "id": "x-es-fa",
+      "group": "cross_language",
+      "langA": "es",
+      "langB": "fa",
+      "cosine": 0.80005682335405,
+      "supported": true
+    },
+    {
+      "id": "x-en-es-overdue",
+      "group": "cross_language",
+      "langA": "en",
+      "langB": "es",
+      "cosine": 0.7860968373570432,
+      "supported": true
+    },
+    {
+      "id": "x-en-fa-overdue",
+      "group": "cross_language",
+      "langA": "en",
+      "langB": "fa",
+      "cosine": 0.8188266820686738,
+      "supported": true
+    }
+  ]
+}

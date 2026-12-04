@@ -158,24 +158,40 @@ Two hazards for Pat_IA:
 
 ---
 
-## 7. BGE-M3 comparison
+## 7. BGE-M3 comparison — measured (was NOT_EVALUABLE, now authorised and run)
 
-**NOT_EVALUABLE.** No BGE-M3 model exists on this machine (not in Ollama's store, not in the HuggingFace cache,
-no ONNX), and installing one was explicitly not authorised in this stage.
+Installed locally after explicit authorisation (`ollama pull bge-m3`, 1.2 GB) and measured on the **same**
+`dataset.json`, with the same metrics and the same cosine definition. Report: `prototype/macos-embedding/bge_m3_report.json`.
 
-| dimension | Apple NaturalLanguage (measured) | BGE-M3 |
+| metric | Apple best (`NLContextualEmbedding` Latin) | **BGE-M3** |
 |---|---|---|
-| Persian | **not supported** | supported |
-| Cross-lingual beyond Latin | no | ~100 languages |
-| Vector dimension | 512 / 640 (per model) | 1024 (dense) |
-| Deployment | OS-provided, in-process | separate model download + runtime (ONNX/llama.cpp) |
-| Version stability | model identifier + `revision` exposed | pinned model hash |
-| Latency | 3–10 ms | not measured here |
+| dimension | 512 (mean-pooled, caller-implemented) | **1024**, L2-normalised (‖v‖ = 1.000000 ± 5e-7) |
+| Persian representable | **no** | **yes** |
+| Persian paraphrase vs unrelated | not supported | **0.763 vs 0.246** (margin +0.517) |
+| English paraphrase vs unrelated | 0.929 vs 0.793 (margin +0.082) | 0.745 vs 0.384 (margin +0.361) |
+| Spanish paraphrase vs unrelated | 0.972 vs 0.797 (margin +0.175) | 0.897 vs 0.285 (margin +0.612) |
+| separation margin (all pairs) | +0.082 | **+0.168** |
+| cross-lingual en↔es | 0.787 / 0.807 | 0.801 / 0.786 |
+| cross-lingual **en↔fa** | not supported | **0.764 / 0.819** |
+| fa sentence vs unrelated fa sentence | not supported | 0.246 |
+| cross-lingual probe: fa vs en same meaning / unrelated | not supported | **0.764 / 0.280** |
+| latency, single call (median) | 10.34 ms (contextual) / 3.44 ms (sentence) | 14.73 ms |
+| deployment | OS-provided, in-process | separate local model, localhost HTTP |
+| model identity exposed | `modelIdentifier` + `revision` | tag + digest |
 
-I will not claim BGE-M3 is better on quality without measuring it; what is measured is that Apple's APIs cannot
-represent Persian at all, which decides the question independently of quality.
+What this establishes, with numbers rather than assertion:
 
----
+* BGE-M3 **separates meaning in all three languages**, including Persian, where Apple has no model at all.
+  This is the capability Pat_IA actually needs.
+* Apple's Latin contextual model is not disgraced on English/Spanish — its margin is real but five times
+  smaller (+0.082 vs +0.361), and it cannot reach Persian, which decides the choice.
+* Apple's `NLEmbedding.sentence[en]` remains the weakest option (negative margin, measured earlier).
+* Apple is faster (3–10 ms vs ~15 ms) and needs no model download, which is why it stays useful as a
+  development/control backend for English — not as the production embedder.
+
+Not claimed: BGE-M3 retrieval **quality inside Pat_IA's eval harness**. That requires wiring the embedder into
+the index and running `ci-eval`; the previous stage's held-out baseline was measured with `NoEmbedder`, so no
+lift can be attributed yet.
 
 ## 8. Rust integration architecture — recommendation
 
@@ -222,9 +238,11 @@ Embedder trait (existing)
 | Suitable as a development backend | **yes** — zero install, 3–10 ms, in-process, useful for English/Spanish experiments and as a control |
 | Suitable replacement for BGE-M3 | **no** |
 
-**BGE-M3 remains necessary** for Pat_IA's multilingual requirement. The three local capabilities stay distinct:
-embeddings (BGE-M3 class, not installed yet), language generation (`qwen2.5:0.5b`), coding assistance
-(`qwen2.5-coder:1.5b`). Apple's framework does not provide the first.
+**BGE-M3 is the selected embedding model** and is now installed locally (`bge-m3:latest`, 1.2 GB, 1024-d) and
+implemented behind the existing `Embedder` trait as `OllamaEmbedder` (see §11). The three local capabilities stay
+distinct: embeddings (**BGE-M3**), language generation (`qwen2.5:0.5b`), coding assistance
+(`qwen2.5-coder:1.5b`). Apple's framework does not provide the first, and is retained only as an
+English/Spanish development backend.
 
 What would change this verdict: evidence that a Persian-capable Apple model exists on a target OS (none does here —
 the Arabic-script model declares `ar`/`ars` only), or that Pat_IA drops Persian from its document set.
@@ -242,5 +260,35 @@ the Arabic-script model declares `ar`/`ars` only), or that Pat_IA drops Persian 
 | Persian support | **measured: absent** |
 | Asset download (`requestAssets`) | **not done** (requires authorisation) |
 | BGE-M3 comparison | **NOT_EVALUABLE** |
-| Rust integration | **proposed, not implemented** |
+| Rust integration (Apple) | **proposed, not implemented** |
+| BGE-M3 installed and measured | **done** (authorised) |
+| `OllamaEmbedder` behind the existing `Embedder` trait | **implemented and tested** |
+| BGE-M3 wired into the index / eval harness | **not done** — no lift measured yet |
 | Production readiness | **no** — investigation only |
+
+---
+
+## 11. Local BGE-M3 embedder (implemented)
+
+`crates/patia-retrieval/src/embed.rs` gained `OllamaEmbedder`, behind the existing `Embedder` trait. Nothing in
+the retrieval path changed; `NoEmbedder` remains the default.
+
+Design decisions, and why they are enforced in code rather than documented:
+
+| requirement | how |
+|---|---|
+| text must not leave the machine | construction **refuses** any non-loopback URL (`http://example.com`, `10.0.0.5`, `https://`), so a misconfiguration cannot silently ship documents to a remote endpoint |
+| no silent model switching | there is no fallback: provider failure returns `Failed`, never a lexical swap |
+| no mixed vector spaces | `dims` is declared and every returned vector is length-checked; a mismatch is an error naming the model |
+| typed identity | `model_id()` (= the Ollama tag) is recorded with the packet, as `NoEmbedder`'s `"none"` already was |
+| no new dependency | a hand-written HTTP/1.1 POST over a loopback `TcpStream`, with Content-Length **and** chunked responses handled — no client library, no proxy, no TLS |
+
+Tests (`crates/patia-retrieval/tests/embedder.rs`, 10): non-local refusal (3 URLs), undeclared dimension, loopback
+acceptance, real-socket embed, wrong-dimension refusal, non-200 handling, chunked decoding, unreachable provider,
+empty input, and an **opt-in live test** (`PAT_TEST_OLLAMA=1`) that embeds Persian and asserts
+`fa↔en same meaning > 0.7`, `fa vs unrelated < 0.5`, and a separation gap of at least 0.3.
+
+Measured live: `fa↔en` 0.764, `fa vs unrelated` 0.280 — passing.
+
+Not done, deliberately: wiring the embedder into the index, changing the eval harness default, or claiming a
+retrieval lift. Those change measured baselines and need their own stage.

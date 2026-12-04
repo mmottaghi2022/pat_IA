@@ -32,12 +32,13 @@ evidence that inference is local (a claim about "local" that is not measured is 
 ## Results
 
 `report.json` and `report_sandboxed.json` are the machine-readable output on the audited machine
-(macOS 27.0, build 26A428, Apple M2, 8 GB). `dataset.json` is the input set. The written analysis is
-`documents/MACOS_EMBEDDING_AUDIT.md` in the repository root.
+(macOS 27.0, build 26A428, Apple M2, 8 GB). `dataset.json` is the input set. `bge_m3_report.json` is the same
+dataset measured with **BGE-M3** (installed after authorisation), which is the comparison that decided the
+matter. The written analysis is `documents/MACOS_EMBEDDING_AUDIT.md` in the repository root.
 
 ## Status
 
 - Capability probe: **implemented and run**
 - Persian: **not supported** by any NaturalLanguage embedding API on this OS (measured)
-- BGE-M3 comparison: **NOT_EVALUABLE** (no BGE-M3 model on the machine; installing one was not authorised)
+- BGE-M3 comparison: **measured** (`bge_m3_report.json`); Persian supported, margin +0.517
 - Production integration: **not implemented** (deliberate; recommendation only)

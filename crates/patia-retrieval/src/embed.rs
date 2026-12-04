@@ -152,3 +152,169 @@ mod tests {
         assert_eq!(cosine(&v[0], &[1.0, 2.0]), 0.0, "dimension mismatch is not a similarity");
     }
 }
+
+// ============================================================================
+// A local provider: Ollama's /api/embed.
+//
+// Why this shape: the platform rule is that document text never leaves the machine, so the endpoint is
+// validated as loopback at construction and a non-local URL is a hard error rather than a warning. The
+// dimension is declared up front and every returned vector is checked against it, because two different
+// vector spaces silently mixed in one index is a data corruption that looks like a ranking problem.
+//
+// There is no fallback. If the provider is down the caller gets `Failed`, never a silent lexical swap —
+// the same rule that governs the ledger cores applies here: a lost answer is worse than a visible error.
+// ============================================================================
+
+/// An embedder backed by a **local** Ollama server.
+pub struct OllamaEmbedder {
+    addr: String,
+    host_header: String,
+    model: String,
+    dims: usize,
+}
+
+impl OllamaEmbedder {
+    /// `base_url` must be loopback. `dims` is the provider's declared dimension and is enforced on every
+    /// response; pass the value the model actually produces (BGE-M3: 1024).
+    pub fn new(base_url: &str, model: &str, dims: usize) -> Result<Self, EmbedError> {
+        let stripped = base_url.trim().trim_end_matches('/');
+        let stripped = stripped.strip_prefix("http://").ok_or_else(|| {
+            EmbedError::Failed(format!("embedding endpoint must be http:// on loopback, got {base_url}"))
+        })?;
+        let host = stripped.split('/').next().unwrap_or(stripped);
+        let host_only = host.split(':').next().unwrap_or(host);
+        let is_local = matches!(host_only, "127.0.0.1" | "localhost" | "::1" | "[::1]");
+        if !is_local {
+            return Err(EmbedError::Failed(format!(
+                "refusing non-local embedding endpoint {base_url}: document text must not leave the machine"
+            )));
+        }
+        if dims == 0 {
+            return Err(EmbedError::Failed("the embedding dimension must be declared".into()));
+        }
+        let addr = if host.contains(':') { host.to_string() } else { format!("{host}:80") };
+        Ok(OllamaEmbedder { addr, host_header: host.to_string(), model: model.to_string(), dims })
+    }
+}
+
+impl Embedder for OllamaEmbedder {
+    fn model_id(&self) -> &str {
+        &self.model
+    }
+    fn dims(&self) -> usize {
+        self.dims
+    }
+    fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, EmbedError> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let body = serde_json::json!({ "model": self.model, "input": texts }).to_string();
+        let raw = http_post(&self.addr, "/api/embed", &self.host_header, &body)?;
+        let parsed: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|e| EmbedError::Failed(format!("unparseable provider response: {e}")))?;
+        let rows = parsed
+            .get("embeddings")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| EmbedError::Failed(format!("provider response has no embeddings: {}", truncate(&raw, 200))))?;
+        if rows.len() != texts.len() {
+            return Err(EmbedError::Failed(format!(
+                "provider returned {} vectors for {} inputs",
+                rows.len(),
+                texts.len()
+            )));
+        }
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let values = row
+                .as_array()
+                .ok_or_else(|| EmbedError::Failed("a vector in the response is not an array".into()))?;
+            if values.len() != self.dims {
+                // The whole point of declaring dims: refuse to mix vector spaces.
+                return Err(EmbedError::Failed(format!(
+                    "provider returned {} dimensions, this embedder declares {} for model {} — refusing to mix vector spaces",
+                    values.len(),
+                    self.dims,
+                    self.model
+                )));
+            }
+            let mut v = Vec::with_capacity(self.dims);
+            for x in values {
+                let f = x.as_f64().ok_or_else(|| EmbedError::Failed("a vector component is not a number".into()))?;
+                if !f.is_finite() {
+                    return Err(EmbedError::Failed("a vector component is not finite".into()));
+                }
+                v.push(f as f32);
+            }
+            out.push(v);
+        }
+        Ok(out)
+    }
+}
+
+fn truncate(s: &str, n: usize) -> String {
+    let t: String = s.chars().take(n).collect();
+    if s.chars().count() > n { format!("{t}…") } else { t }
+}
+
+/// Minimal HTTP/1.1 POST over a loopback socket: no client dependency, no proxy, no TLS — which is exactly
+/// the constraint (a loopback call cannot be silently redirected by a proxy setting).
+fn http_post(addr: &str, path: &str, host_header: &str, body: &str) -> Result<String, EmbedError> {
+    use std::io::{Read, Write};
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+
+    let target = addr
+        .to_socket_addrs()
+        .map_err(|e| EmbedError::Failed(format!("cannot resolve {addr}: {e}")))?
+        .next()
+        .ok_or_else(|| EmbedError::Failed(format!("{addr} resolved to nothing")))?;
+    let mut stream = TcpStream::connect_timeout(&target, Duration::from_secs(5))
+        .map_err(|e| EmbedError::Failed(format!("cannot reach the embedding provider at {addr}: {e}")))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(120)))
+        .map_err(|e| EmbedError::Failed(format!("socket timeout cannot be set: {e}")))?;
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| EmbedError::Failed(format!("cannot send the embedding request: {e}")))?;
+    let mut buf = Vec::new();
+    stream
+        .read_to_end(&mut buf)
+        .map_err(|e| EmbedError::Failed(format!("cannot read the embedding response: {e}")))?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let (head, rest) = text
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| EmbedError::Failed("malformed HTTP response from the embedding provider".into()))?;
+    let status = head.lines().next().unwrap_or_default().to_string();
+    if !status.contains(" 200") {
+        return Err(EmbedError::Failed(format!("provider returned {status}: {}", truncate(rest, 200))));
+    }
+    if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        decode_chunked(rest)
+    } else {
+        Ok(rest.to_string())
+    }
+}
+
+fn decode_chunked(body: &str) -> Result<String, EmbedError> {
+    let mut out = String::new();
+    let mut rest = body;
+    loop {
+        let (size_line, tail) = rest
+            .split_once("\r\n")
+            .ok_or_else(|| EmbedError::Failed("truncated chunked response".into()))?;
+        let size = usize::from_str_radix(size_line.trim().split(';').next().unwrap_or(""), 16)
+            .map_err(|_| EmbedError::Failed("invalid chunk size".into()))?;
+        if size == 0 {
+            return Ok(out);
+        }
+        if tail.len() < size {
+            return Err(EmbedError::Failed("truncated chunk payload".into()));
+        }
+        out.push_str(&tail[..size]);
+        rest = tail[size..].strip_prefix("\r\n").unwrap_or(&tail[size..]);
+    }
+}
