@@ -2009,6 +2009,10 @@ async function executeTool(tool, persona) {
           const result = await core.apply(op);
           return { success: true, movement: result, item: item.sku, warehouse: wh.code };
         } catch (err) {
+          const msg = String(err && err.message || "");
+          if (/uq_stock_movements_document|uq_events_source_ref_type|duplicate key/.test(msg)) {
+            return { success: true, duplicate: true, note: "the database refused a second movement for this source_ref — nothing was posted", detail: msg.slice(0, 200) };
+          }
           return { success: false, code: "STOCK_POST_FAILED", error: err.message };
         }
       }

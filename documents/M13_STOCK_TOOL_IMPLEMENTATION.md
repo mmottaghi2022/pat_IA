@@ -214,3 +214,60 @@ movements after replay: 1 · batches after replay: 1
 | stock movement and accounting entries verified | ✅ 1200 Dr 480 / 2100 Cr 480, balanced |
 | quantity and valuation reconciliation | ✅ 120 units, 480.00 = 120 × 4.00 |
 | replay idempotency | ✅ **after fixing a real duplicate-post defect** |
+
+---
+
+## 8. Production issue leg — passed, with two defects and one unanswered question
+
+Same disposable cluster, pinned `DATABASE_URL`, tenant and organisation set, proposed migration **010** applied
+in that cluster only.
+
+### The leg
+
+```
+setup:   receipt 120 × STL-2201 @ 4.00 EUR (source PO-1000)
+issue:   40 × STL-2201, context=production, source_ref=WO-0001
+→ movement 72f3aece…, event e9b5e5c8…
+
+movements:                     receipt 120 | PO-1000 · issue 40 | WO-0001
+batch consumption:             1 batch, 80.0000 remaining, valuation 320.00000000 (= 80 × 4.00)
+check_stock:                   on_hand 80
+ledger:                        1200 credit 160.00 · 1210 debit 160.00 · balanced
+replay (identical issue):      duplicate:true, same movementId/eventId → issue movements still 1
+```
+
+Quantity, batch consumption, valuation and double entry all reconcile: 40 × 4.00 = 160.00 out of inventory, 80
+units / 320.00 remaining. **Physical issue and BOM consumption are one movement, not two** — the issue *is* the
+consumption event, and the ledger entry is its costing consequence.
+
+### Defect 8.1 — the issue posted in **USD**, not EUR
+
+```
+1200  credit 160.00 USD
+1210  debit  160.00 USD
+```
+
+The receipt carried `currency: EUR`; the issue did not, so `posting.js:69` defaulted to `USD`. The batch cost came
+from a EUR receipt, so the stock valuation is EUR-denominated while the ledger event is USD — a **currency
+mismatch between inventory and its accounting consequence**. The tool should inherit the item's/**batch's**
+currency (or refuse when the requested currency differs from the batch), never silently default to USD.
+
+### Defect 8.2 — two concurrent identical postings **hang**
+
+Two simultaneous `record_stock_movement` calls with the same `source_ref` never returned, twice, even with a 25 s
+client timeout, while the identical sequential replay returns in ~0.2 s. That points to a lock wait (batch row
+`FOR UPDATE` + the new unique index) rather than contention slowness. **Not diagnosed** — the cluster is torn down
+by the harness and the requests outlive it. It is recorded as `CONCURRENCY_UNRESOLVED`, not as a pass: the database
+constraint may well be correct, but if the loser of the race blocks instead of failing, idempotency under
+concurrency is not demonstrated.
+
+### Proposed migration 010 — semantics, and the answers asked for
+
+| question | answer from this schema |
+|---|---|
+| Is `source_ref` unique per organisation? | **no scope exists**: `core.stock_movements` has no tenant/organisation columns, so the key is global. Two organisations sharing a reference string would collide. Callers must namespace `source_ref` until stock moves to the scoped PostgreSQL model. |
+| Can one reference legitimately produce several movements (same item, type)? | **yes** — a receipt may be split, and an issue may be repeated after a reversal. Hence the key includes `movement_type` and is **partial** (`WHERE source_ref IS NOT NULL`); a second movement for the same document must carry a distinct reference (`PO-1000#2`). |
+| Does the constraint need scope? | **yes, eventually** — it is recorded as a limitation, not added, because adding tenant/organisation columns is the planned move-everything-to-PostgreSQL work. |
+| Can two concurrent requests race past the application pre-check? | **yes** — and this is exactly why the index exists. What is *not* proven is that the loser fails gracefully rather than blocking (defect 8.2). |
+
+Status: **proposed and unapplied**; exercised only in disposable clusters.
