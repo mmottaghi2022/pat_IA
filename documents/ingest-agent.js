@@ -144,6 +144,13 @@ function routeToHil(pat, input, result) {
   if (!needsHil) return null;
   try {
     const diag = require("./diagnostics.js");
+    // Idempotent routing: re-processing the same document must not multiply HIL entries. The key is
+    // (document, requirement, processing_version): the same document under a NEW analyser version is a new case,
+    // the same document under the same version is the same case.
+    const existing = pat.prepare(
+      "SELECT failure_id FROM document_failures WHERE document_id = ? AND requirement_id = ? AND processing_version = ? ORDER BY failure_id LIMIT 1"
+    ).get(input.documentId, "ingest.review", VERSION);
+    if (existing) return existing.failure_id;
     const classification = result.state === "failed"
       ? diag.CLASSES.EXTRACTION
       : (result.recommended_action === "reject" ? diag.CLASSES.SOURCE_MISSING : diag.CLASSES.AMBIGUITY);
