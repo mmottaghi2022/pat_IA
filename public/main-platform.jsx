@@ -3097,6 +3097,8 @@ function RetrievalIndexingModule() {
         </ObsPanel>
       </div>
 
+      <DocUnderstandingPanels documents={data && data.documents} />
+
       <ObsPanel title="Evaluation history" state={evaluation.state} note="Persian is excluded from this stage's evaluation scope by authorisation.">
         {evaluation.state === "available" && evaluation.runs && evaluation.runs.length ? (
           <table className="w-full text-xs">
@@ -3124,6 +3126,51 @@ function RetrievalIndexingModule() {
         ) : <div className="text-slate-500 text-xs">No evaluation runs recorded in this database.</div>}
       </ObsPanel>
     </Section>
+  );
+}
+
+function DocUnderstandingPanels({ documents }) {
+  var d = documents || { state: "unavailable" };
+  var byStatus = d.documents_by_status || [];
+  var failures = d.failures || { by_class: [], pending_review: null, recurring: [] };
+  var total = byStatus.reduce(function (a, r) { return a + r.n; }, 0);
+  return (
+    <div className="mt-4">
+      <div className="text-sm font-semibold text-slate-800 mb-2">Document Understanding &amp; Xdocs Diagnostics</div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+        <ObsPanel title="Pipeline" state={d.state}
+          note={d.state === "available" ? d.note : null}>
+          <div className="grid grid-cols-2 gap-2">
+            <Metric label="Documents" value={d.state === "available" ? total : null} />
+            <Metric label="Failures recorded" value={d.state === "available" ? failures.by_class.reduce(function (a, r) { return a + r.n; }, 0) : null} />
+            <Metric label="Awaiting HIL" value={failures.pending_review} />
+            <Metric label="Recurring classes" value={failures.recurring ? failures.recurring.length : null} />
+          </div>
+          <div className="mt-2 text-[11px] text-slate-500">
+            {byStatus.length ? byStatus.map(function (r) { return r.status + ": " + r.n; }).join(" · ") : "No documents in the workflow store."}
+          </div>
+        </ObsPanel>
+
+        <ObsPanel title="Failure distribution" state={d.state}>
+          {failures.by_class && failures.by_class.length ? (
+            <table className="w-full text-xs">
+              <thead className="text-slate-500 text-left"><tr><th>Class</th><th>Count</th></tr></thead>
+              <tbody>
+                {failures.by_class.map(function (r) {
+                  return <tr key={r.classification} className="border-t border-slate-100">
+                    <td className="py-1">{r.classification}</td><td>{r.n}</td></tr>;
+                })}
+              </tbody>
+            </table>
+          ) : <div className="text-slate-500 text-xs">No failures recorded. An empty table is not evidence that the pipeline is correct.</div>}
+        </ObsPanel>
+
+        <ObsPanel title="Improvement experiments" state="not_measured"
+          note="Experiment records are produced by scripts/audit-documents.js today; they are not yet served by this API.">
+          <div className="text-xs text-slate-500">Not wired to the dashboard in this stage.</div>
+        </ObsPanel>
+      </div>
+    </div>
   );
 }
 

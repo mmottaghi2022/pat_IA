@@ -3681,7 +3681,34 @@ app.get("/api/observability/retrieval", requireScope(...OBSERVABILITY_SCOPES), a
     retrieval: { state: "not_measured", reason: "query latency is not instrumented yet" },
     reconciliation: lastReconcile ? { state: "available", last: lastReconcile } : { state: "not_measured" },
     evaluation: { state: "unavailable" },
+    documents: { state: "unavailable" },
   };
+
+  // Document-understanding state lives in SQLite (the workflow layer), so it is read separately and reported
+  // separately: it is not part of the PostgreSQL index and must never be added to the same total.
+  try {
+    const diagnostics = require("./documents/diagnostics.js");
+    const one = (sql, ...args) => pat.prepare(sql).get(...args);
+    const has = (t) => Boolean(one("SELECT name FROM sqlite_master WHERE type='table' AND name=?", t));
+    const byStatus = pat.prepare("SELECT coalesce(status,'unknown') AS status, count(*) AS n FROM documents GROUP BY 1").all();
+    const artifacts = has("document_artifacts")
+      ? pat.prepare("SELECT kind, count(*) AS n FROM document_artifacts GROUP BY 1").all() : [];
+    const reviews = has("document_reviews")
+      ? pat.prepare("SELECT coalesce(status,'pending') AS status, count(*) AS n FROM document_reviews GROUP BY 1").all() : [];
+    let failures = { by_class: [], pending_review: 0, recurring: [] };
+    if (has("document_failures")) failures = diagnostics.patterns(pat);
+    payload.documents = {
+      state: "available",
+      source: "sqlite",
+      documents_by_status: byStatus,
+      artifacts_by_kind: artifacts,
+      reviews_by_status: reviews,
+      failures,
+      note: "workflow-layer counts; not comparable with, and not added to, the PostgreSQL index counts",
+    };
+  } catch (err) {
+    payload.documents = { state: "failed", reason: err.code || "error" };
+  }
 
   if (ragPresent) {
     const versions = await obsQuery(
