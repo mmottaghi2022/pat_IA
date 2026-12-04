@@ -571,8 +571,10 @@ production report — those are human acts performed on their own surfaces.
 - **Any OpenAI-compatible endpoint can be configured** — including a self-hosted one —
   because the client only speaks the chat-completions + function-calling protocol. That
   compatibility is not the same thing as local inference; see §11.
-- **Tool calling**: 57 tools declared in `kernel/registry.js` with JSON schemas, required
-  arguments, a `mode` (read/write) and a `scope` (`*`, `hil`, `accounting`, …). Tools are
+- **Tool calling**: tools declared in `kernel/registry.js` with JSON schemas, required
+  arguments, a `mode` (read/write) and a `scope` (`*`, `hil`, `accounting`, …). The
+  accounting gap list and the authoritative count live in
+  **`documents/KERNEL_TOOL_GAPS.md`** (§0 prints the current inventory). Tools are
   filtered by detected intent to keep the prompt small, and every call passes through
   `kernel/execute.js` for validation, role-scope enforcement and tracing.
 - **Loop**: multi-pass (plan → act → observe → final, capped at 25 iterations) with the

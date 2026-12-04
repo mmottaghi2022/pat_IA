@@ -9,6 +9,8 @@ receive, with the field-level data each one must carry, each field tied to a sou
 **Jurisdiction variants:** US / EU / Spain are annotated in Part 11; **Iran** is a
 **locked, separate namespace** — `documents/iran/` (read `documents/iran/README.md` first); it does
 not modify anything in this file. A Farsi / RTL / Jalali version is planned for later.
+**Companions:** `AUDIT_FORMS_REGISTRY.md` (audit forms) · `FX_TRANSLATION_RULES.md` (currency) ·
+`KERNEL_TOOL_GAPS.md` (which of these 95 documents the kernel can actually post today).
 
 **Implementation status.** Coverage is a query, not a reading exercise:
 `GET /api/ingest/registry/coverage` (or the `get_accounting_registry` tool) reports

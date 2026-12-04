@@ -68,3 +68,36 @@ is **not** our receipt; nothing was posted.
    the ledger's own masters (`WH-North`, `STL-2201`) — the two layers must agree before a movement can reference
    both.
 3. Then add receipt + issue to the cycle and assert **stock conservation** and per-cycle balance.
+
+---
+
+## 5. Disposable-cluster run — what changed, and where it stops
+
+Corrected three of my own mistakes in the test harness, each found by a different error:
+
+| mistake | symptom | fix |
+|---|---|---|
+| pointed the app at the service's port via `PAT_LEDGER_PORT` | service listened on 4100, app called 4127 → "fetch failed" | use the service's default port |
+| set `PAT_PG_DSN` for the app | app pool stayed on **live** PG (`server.js:34` reads `DATABASE_URL`) while the service used the cluster → ids from one database checked against the other | set `DATABASE_URL` |
+| queried `stock_movements.warehouse_id` | "column does not exist" | the schema uses `from_warehouse` / `to_warehouse`; `schema.sql` **does** have `batches.warehouse_id`, so the earlier "schema drift" applied to the **live** database only |
+
+After those fixes, on a disposable cluster with the current `schema.sql`:
+
+```
+service health: {"ok":true,"database":{"reachable":true},"ledger_chain":{"ok":true}}   ← chain works here
+check_stock before: STL-2201 on_hand 0                                                ← right cluster (live showed 500)
+POST receipt 120 → STOCK_POST_FAILED "Unknown or inactive warehouse on this movement (Debug_1 H13)"
+stock_movements: 0 rows, conservation sum = 0
+```
+
+So the app, the service and the schema are now aligned on one cluster, `check_stock` reads that cluster, and the
+**only** remaining rejection is the Rust core's warehouse validation (H13).
+
+**Not yet isolated:** whether the id the tool sends differs from the id in `core.warehouses` on that cluster (the
+tool resolves through the app pool; the core validates in the service), or whether the seed's warehouse row fails
+the core's `is_active` test. The next measurement is one line: log the resolved `warehouse_id` in the tool and the
+id the core sees, and compare — not another retry.
+
+**Deliver leg therefore still not complete.** No stock movement has been posted anywhere; conservation is 0 and
+`check_stock` is unchanged. What is finished is the capability: a validated, fail-closed kernel tool that reaches
+the Rust core, plus the diagnosis of every layer between it and a posted movement.
