@@ -97,8 +97,8 @@ fn seed(admin: &mut Client) -> i64 {
         ("price", Some(ORG_A), "object", "Freight tariff", "Freight tariff per kilometre for bulk deliveries", serde_json::json!({})),
         ("priceold", Some(ORG_A), "object", "Freight tariff 2024", "Freight tariff superseded 2024 rate per kilometre", serde_json::json!({"superseded": true})),
         ("contract", Some(ORG_A), "chunk", "Acme Metals supply contract", "Acme Metals supply contract: late delivery penalty 2% per week", serde_json::json!({})),
-        ("pair1", Some(ORG_A), "object", "Bracket price revision A", "Bracket BR-9 price 3.00 EUR revision A", serde_json::json!({"rev": "A"})),
-        ("pair2", Some(ORG_A), "object", "Bracket price revision B", "Bracket BR-9 price 3.40 EUR revision B", serde_json::json!({"rev": "B"})),
+        ("pair1", Some(ORG_A), "object", "Bracket price revision A", "Bracket BR-9 price 3.00 EUR revision A", serde_json::json!({"rev": "A", "subject": "item:BR-9", "field": "price", "value": "3.00 EUR", "effective_from": "2026-01-01"})),
+        ("pair2", Some(ORG_A), "object", "Bracket price revision B", "Bracket BR-9 price 3.40 EUR revision B", serde_json::json!({"rev": "B", "subject": "item:BR-9", "field": "price", "value": "3.40 EUR", "effective_from": "2026-01-01"})),
         // the same record at two revisions: the conflict rule compares table + key + version
         ("secret", Some(ORG_B), "chunk", "B confidential rebate agreement", "confidential supplier rebate agreement, organisation B", serde_json::json!({})),
     ];

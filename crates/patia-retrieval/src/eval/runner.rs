@@ -170,6 +170,9 @@ pub fn run_group(
                     failed: true,
                     sufficiency: None,
                     expect_sufficient: case.expect_sufficient,
+                    expect_revision: case.expect_revision.clone(),
+                    conflict_citations_resolve: true,
+                    ambiguities: 0,
                 });
             }
         }
@@ -193,6 +196,29 @@ fn run_case(
         Outcome::NoEvidence | Outcome::InsufficientEvidence { .. } | Outcome::OutOfScope => (true, false),
         Outcome::Failed { .. } => (true, false),
     };
+    // A conflict is only usable if both sides can be resolved to a live citation: a contradiction the reviewer
+    // cannot open is not evidence of anything. Counted, not assumed.
+    let (conflict_citations_resolve, ambiguities) = match &packet.outcome {
+        Outcome::ConflictingEvidence { conflicts, ambiguities, .. } => {
+            let mut ok = true;
+            for finding in conflicts {
+                for node_id in [&finding.left, &finding.right] {
+                    match crate::citation::resolve(
+                        database,
+                        context.tenant,
+                        context.organisation,
+                        node_id,
+                        None,
+                    ) {
+                        Ok(crate::citation::CitationStatus::Resolved(_)) => {}
+                        _ => ok = false,
+                    }
+                }
+            }
+            (ok, ambiguities.len())
+        }
+        _ => (true, 0),
+    };
     // A citation without provenance is not evidence: count it as a failure to produce evidence at all.
     if !abstained && packet.items.iter().any(|item| item.provenance.key().is_empty()) {
         return Err(RetrievalError::Database("an item was returned without provenance".into()));
@@ -214,6 +240,9 @@ fn run_case(
             _ => None,
         },
         expect_sufficient: case.expect_sufficient,
+        expect_revision: case.expect_revision.clone(),
+        conflict_citations_resolve,
+        ambiguities,
     })
 }
 

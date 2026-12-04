@@ -91,6 +91,10 @@ pub struct EvidenceItem {
     /// Set when another item cites the same source at a different version — the packet reports a
     /// conflict rather than silently choosing.
     pub conflicts_with: Vec<String>,
+    /// What this item asserts, when the index recorded it. `None` means "not comparable": the item carries text,
+    /// not a claim, and no contradiction can be attributed to it.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub claim: Option<crate::conflict::Claim>,
 }
 
 /// Why the engine did (or did not) answer, and it must be able to say so.
@@ -112,7 +116,18 @@ pub enum Outcome {
     InsufficientEvidence { items: usize, coverage: Coverage, sufficiency: Sufficiency, missing: Vec<String> },
     /// Two sources disagree; the packet carries both, the reasoning layer must not pick one silently. It is
     /// still evidence — the conflict *is* the answer for some questions — so it carries a verdict too.
-    ConflictingEvidence { items: usize, coverage: Coverage, sufficiency: Sufficiency },
+    ///
+    /// `conflicts` explains each finding; `distinctions` records differences that were *checked and are not*
+    /// conflicts (a price list that took effect later, a duplicate copy). Reporting the second list is what
+    /// makes "we found no contradiction" auditable rather than indistinguishable from "we never compared".
+    ConflictingEvidence {
+        items: usize,
+        coverage: Coverage,
+        sufficiency: Sufficiency,
+        conflicts: Vec<crate::conflict::Finding>,
+        distinctions: Vec<crate::conflict::Distinction>,
+        ambiguities: Vec<crate::conflict::Ambiguity>,
+    },
     /// Evidence exists but not in a scope this caller may read.
     ///
     /// **Not produced by this engine, by design.** Distinguishing "exists outside your scope" from "does not

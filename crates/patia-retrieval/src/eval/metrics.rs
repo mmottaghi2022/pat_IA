@@ -30,6 +30,12 @@ pub struct CaseOutcome {
     pub should_abstain: bool,
     /// The dataset expects a conflict to be reported.
     pub expect_conflict: bool,
+    /// A revision the packet must name (a node id), when the case is about identifying which revision applies.
+    pub expect_revision: Option<String>,
+    /// For a reported conflict: both sides resolved to a live citation.
+    pub conflict_citations_resolve: bool,
+    /// Claim comparisons the engine reported as impossible for this case.
+    pub ambiguities: usize,
     /// The engine reported a conflict.
     pub reported_conflict: bool,
     /// Execution failed (not a retrieval outcome).
@@ -71,6 +77,23 @@ pub struct GroupMetrics {
     pub false_answers: usize,
     /// Cases that abstained although the dataset expected evidence.
     pub false_abstentions: usize,
+    /// Conflict detection precision: cases where a conflict was reported *and* expected, over all cases where
+    /// one was reported. `None` when nothing was reported — which is not the same as being wrong.
+    pub conflict_precision: Option<f64>,
+    /// Conflict detection recall: expected conflicts that were reported, over all expected conflicts.
+    pub conflict_recall: Option<f64>,
+    /// Differences reported as conflicts where the dataset says there is none (a legitimate revision, a
+    /// duplicate, a historical change). This is the number that must stay at zero.
+    pub false_conflicts: usize,
+    /// Genuine contradictions that went unreported.
+    pub missed_conflicts: usize,
+    /// Cases where the packet named the revision the dataset expected.
+    pub revision_identification: Option<f64>,
+    /// Conflicts reported whose two sides both resolve to a live citation.
+    pub citation_correctness: Option<f64>,
+    /// Claim comparisons the engine could not make (missing revision, unreadable dates). Reported, not counted
+    /// as either a conflict or a clean pass.
+    pub ambiguities: usize,
     /// `false_answers / cases that should abstain`. `None` when the group has no such case.
     pub false_answer_rate: Option<f64>,
     /// `false_abstentions / cases that expect evidence`. `None` when the group has no such case.
@@ -97,6 +120,13 @@ impl GroupMetrics {
             sufficiency_correctness: None,
             false_answers: 0,
             false_abstentions: 0,
+            conflict_precision: None,
+            conflict_recall: None,
+            false_conflicts: 0,
+            missed_conflicts: 0,
+            revision_identification: None,
+            citation_correctness: None,
+            ambiguities: 0,
             false_answer_rate: None,
             false_abstention_rate: None,
         }
@@ -194,6 +224,11 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
     let mut sufficiency_judged: Vec<f64> = Vec::new();
     let mut should_abstain_cases = 0usize;
     let mut expect_evidence_cases = 0usize;
+    let mut reported_conflicts = 0usize;
+    let mut true_conflicts = 0usize;
+    let mut expected_conflicts = 0usize;
+    let mut revision_judged: Vec<f64> = Vec::new();
+    let mut citations_judged: Vec<f64> = Vec::new();
 
     for case in cases {
         if case.failed {
@@ -233,7 +268,28 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
         }
         if case.expect_conflict {
             conflicts.push(if case.reported_conflict { 1.0 } else { 0.0 });
+            expected_conflicts += 1;
+            if case.reported_conflict {
+                true_conflicts += 1;
+            } else {
+                metrics.missed_conflicts += 1;
+            }
+        } else if case.reported_conflict {
+            // Reported a contradiction where the dataset says the difference is legitimate (a historical change,
+            // a duplicate, a re-ingest). Counted separately from recall: a detector that reports everything
+            // would score perfect recall and be useless.
+            metrics.false_conflicts += 1;
         }
+        if case.reported_conflict {
+            reported_conflicts += 1;
+        }
+        if let Some(expected_revision) = &case.expect_revision {
+            revision_judged.push(if case.returned.iter().any(|id| id == expected_revision) { 1.0 } else { 0.0 });
+        }
+        if case.reported_conflict {
+            citations_judged.push(if case.conflict_citations_resolve { 1.0 } else { 0.0 });
+        }
+        metrics.ambiguities += case.ambiguities;
         if !case.forbidden.is_empty() {
             temporal.push(if case.forbidden.iter().any(|id| case.returned.contains(id)) { 0.0 } else { 1.0 });
         }
@@ -300,6 +356,18 @@ pub fn aggregate(cases: &[CaseOutcome]) -> GroupMetrics {
     };
     let _ = abstained_should;
     metrics.sufficiency_correctness = mean(sufficiency_judged);
+    metrics.conflict_precision = if reported_conflicts > 0 {
+        Some(true_conflicts as f64 / reported_conflicts as f64)
+    } else {
+        None
+    };
+    metrics.conflict_recall = if expected_conflicts > 0 {
+        Some(true_conflicts as f64 / expected_conflicts as f64)
+    } else {
+        None
+    };
+    metrics.revision_identification = mean(revision_judged);
+    metrics.citation_correctness = mean(citations_judged);
     metrics.false_answer_rate = if should_abstain_cases > 0 {
         Some(metrics.false_answers as f64 / should_abstain_cases as f64)
     } else {
@@ -328,6 +396,9 @@ mod tests {
             expect_conflict: false,
             reported_conflict: false,
             failed: false,
+            expect_revision: None,
+            conflict_citations_resolve: true,
+            ambiguities: 0,
             sufficiency: Some("complete".into()),
             expect_sufficient: None,
         }

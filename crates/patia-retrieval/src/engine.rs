@@ -303,13 +303,14 @@ impl<'a> Engine<'a> {
                     hits: fused_item.hits.clone(),
                     distance: if fused_item.hits.iter().any(|h| h.method == Method::Graph) { 1 } else { 0 },
                     conflicts_with: vec![],
+                    claim: Some(claim_for(&node)),
                 });
             }
             Ok(items)
         })?;
 
         let mut items = hydrated;
-        mark_conflicts(&mut items);
+        let assessment = assess_conflicts(&mut items);
 
         // Sufficiency is decided from what the items actually matched, not from their rank. The matching is done
         // by the database, with the same `@@` operator the retrieval used, so "matched" means one thing only.
@@ -326,11 +327,18 @@ impl<'a> Engine<'a> {
 
         let outcome = if items.is_empty() {
             Outcome::NoEvidence
-        } else if items.iter().any(|i| !i.conflicts_with.is_empty()) {
+        } else if assessment.has_conflict() {
             // A conflict outranks sufficiency: two records disagreeing is a fact the caller must see even when
             // the query is otherwise answerable, and picking one silently is how a stale figure becomes the
             // answer.
-            Outcome::ConflictingEvidence { items: items.len(), coverage, sufficiency }
+            Outcome::ConflictingEvidence {
+                items: items.len(),
+                coverage,
+                sufficiency,
+                conflicts: assessment.conflicts.clone(),
+                distinctions: assessment.distinctions.clone(),
+                ambiguities: assessment.ambiguities.clone(),
+            }
         } else if !sufficiency.is_answerable() || best_score < self.config.min_score {
             let missing = coverage.missing.clone();
             Outcome::InsufficientEvidence { items: items.len(), coverage, sufficiency, missing }
@@ -646,24 +654,71 @@ fn graph_expand(
     Ok(list)
 }
 
-/// Two items citing the same source at different versions disagree. The packet records the conflict and
-/// keeps both; picking one silently is how a stale figure becomes the answer.
-fn mark_conflicts(items: &mut [EvidenceItem]) {
-    for i in 0..items.len() {
-        for j in 0..items.len() {
-            if i == j {
-                continue;
-            }
-            let (a, b) = (items[i].provenance.key(), items[j].provenance.key());
-            let same_source = match (&items[i].provenance, &items[j].provenance) {
-                (Provenance::DbRecord { table: t1, primary_key: k1, row_version: r1 },
-                 Provenance::DbRecord { table: t2, primary_key: k2, row_version: r2 }) => t1 == t2 && k1 == k2 && r1 != r2,
-                _ => false,
-            };
-            if same_source && a == b {
-                items[i].conflicts_with.push(items[j].node_id.clone());
-            }
-        }
+/// Attach each item's claim (when the index recorded one) and compare every pair.
+///
+/// The previous rule compared `DbRecord` provenance only, so document evidence was never compared at all. The
+/// assessment now covers `DocumentPage` as well, and distinguishes a contradiction from a legitimate historical
+/// change, a duplicate copy, or metadata too ambiguous to decide. The items keep **both** sides: this function
+/// marks and reports, it never removes or re-ranks.
+fn assess_conflicts(items: &mut [EvidenceItem]) -> crate::conflict::Assessment {
+    let claims: Vec<crate::conflict::Claim> = items.iter().filter_map(|i| i.claim.clone()).collect();
+    let assessment = crate::conflict::assess(&claims);
+    for item in items.iter_mut() {
+        item.conflicts_with = assessment
+            .conflicts
+            .iter()
+            .filter(|f| f.left == item.node_id || f.right == item.node_id)
+            .map(|f| {
+                if f.left == item.node_id {
+                    f.right.clone()
+                } else {
+                    f.left.clone()
+                }
+            })
+            .collect();
+    }
+    assessment
+}
+
+/// Build an item's claim from the node it came from.
+///
+/// Only explicit fields are read. A node with no `meta.subject`/`meta.field`/`meta.value` produces a claim with
+/// those as `None`, which the comparison refuses to compare against anything — silence rather than an invented
+/// relationship. `meta` is the interim carrier for revision and validity metadata because no typed column exists
+/// yet; `migrations/pg/proposed/008_document_revisions.sql` records the invariants JSON cannot enforce.
+fn claim_for(node: &NodeRow) -> crate::conflict::Claim {
+    let text = |key: &str| node.meta.get(key).and_then(|v| v.as_str()).map(|s| s.to_string());
+    let provenance = node.provenance();
+    let (key, from_document, revision) = match &provenance {
+        Provenance::DocumentPage { document_id, .. } => (
+            format!("doc:{document_id}"),
+            true,
+            // A document's revision is stated in the node, not inferred from its filename or its text.
+            node.source_rev.clone().or_else(|| text("revision")),
+        ),
+        Provenance::DbRecord { table, primary_key, row_version } => (
+            format!("row:{table}:{primary_key}"),
+            false,
+            row_version.clone(),
+        ),
+        other => (other.key(), false, None),
+    };
+    let page = node.meta.get("page").and_then(|v| v.as_i64()).map(|p| p as i32);
+    crate::conflict::Claim {
+        node_id: node.node_id.clone(),
+        key,
+        from_document,
+        revision,
+        sha256: text("sha256"),
+        supersedes: text("supersedes"),
+        page,
+        organisation: node.organisation_id.clone(),
+        trust: node.trust(),
+        subject: text("subject"),
+        field: text("field"),
+        value: text("value"),
+        valid_from: text("effective_from"),
+        valid_to: text("effective_to"),
     }
 }
 

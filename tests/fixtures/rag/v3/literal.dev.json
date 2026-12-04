@@ -1,0 +1,44 @@
+{
+  "dataset": "literal",
+  "split": "dev",
+  "version": "v3",
+  "cases": [
+    {
+      "case_id": "lit2-dev-1",
+      "query": "NW-5001",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-nw-5001"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "lit2-dev-2",
+      "query": "GRN-2026-0104",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:grn-2026-0104"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "lit2-dev-3",
+      "query": "TRF-9001",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-trf-9001"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "lit2-dev-4",
+      "query": "faktur NW-5001",
+      "lang": "fa",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-nw-5001"
+      ],
+      "expect_sufficient": true,
+      "note": "identifier inside a Persian sentence: the identifier identifies, the surrounding word does not"
+    }
+  ]
+}

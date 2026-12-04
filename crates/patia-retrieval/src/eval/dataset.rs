@@ -24,6 +24,10 @@ pub enum Dataset {
     Joint,
     Security,
     Adversarial,
+    /// Document-level contradictions, revisions and historical changes. Its own group because the property under
+    /// test is not "did it find the page" but "did it tell a contradiction from a legitimate change".
+    #[serde(rename = "document_conflict")]
+    DocumentConflict,
 }
 
 impl Dataset {
@@ -34,11 +38,19 @@ impl Dataset {
             Dataset::Joint => "joint",
             Dataset::Security => "security",
             Dataset::Adversarial => "adversarial",
+            Dataset::DocumentConflict => "document_conflict",
         }
     }
 
-    pub fn all() -> [Dataset; 5] {
-        [Dataset::Literal, Dataset::Paraphrase, Dataset::Joint, Dataset::Security, Dataset::Adversarial]
+    pub fn all() -> [Dataset; 6] {
+        [
+            Dataset::Literal,
+            Dataset::Paraphrase,
+            Dataset::Joint,
+            Dataset::Security,
+            Dataset::Adversarial,
+            Dataset::DocumentConflict,
+        ]
     }
 }
 
@@ -79,6 +91,9 @@ pub struct Case {
     /// retrievable. Absent = not declared = excluded from that metric.
     #[serde(default)]
     pub expect_sufficient: Option<bool>,
+    /// A node id the packet must contain, for cases about identifying which revision applies.
+    #[serde(default)]
+    pub expect_revision: Option<String>,
     /// Language of the query, for per-language reporting. Lexical retrieval is not multilingual and the
     /// report must not imply it is.
     #[serde(default = "default_lang")]
@@ -247,6 +262,7 @@ mod tests {
                     should_abstain: *abstain,
                     expect_conflict: false,
                     expect_sufficient: if *abstain { Some(false) } else { Some(true) },
+                    expect_revision: None,
                     lang: "en".into(),
                 })
                 .collect(),

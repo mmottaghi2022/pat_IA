@@ -8,6 +8,7 @@
 //! `ScopeIds`/`ExecutionContext` and never resolves identity itself.
 
 pub mod citation;
+pub mod conflict;
 pub mod embed;
 pub mod eval;
 pub mod engine;

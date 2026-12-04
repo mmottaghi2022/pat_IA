@@ -1,0 +1,75 @@
+{
+  "dataset": "document_conflict",
+  "split": "dev",
+  "version": "v3",
+  "cases": [
+    {
+      "case_id": "dc-dev-1",
+      "query": "total on invoice INV-9",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-inv-r1",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-inv-r2"
+      ],
+      "expect_sufficient": true,
+      "expect_conflict": true,
+      "note": "two revisions of INV-9 state different totals for the same period: a contradiction"
+    },
+    {
+      "case_id": "dc-dev-2",
+      "query": "freight rate for 2025",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-tariff-2025"
+      ],
+      "expect_sufficient": true,
+      "note": "a revision that took effect later is a historical change, not a conflict"
+    },
+    {
+      "case_id": "dc-dev-3",
+      "query": "credit limit Cobalt Trading",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-supplier-a-terms",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-supplier-b-terms"
+      ],
+      "expect_sufficient": true,
+      "expect_conflict": true,
+      "note": "two independent suppliers' documents contradict each other"
+    },
+    {
+      "case_id": "dc-dev-4",
+      "query": "total on invoice INV-9 page 3",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-inv-r2-p3"
+      ],
+      "expect_sufficient": true,
+      "note": "two pages of one revision disagree: same identity, same revision, different values"
+    },
+    {
+      "case_id": "dc-dev-5",
+      "query": "copy of the purchase order",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-dup-a",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-dup-b"
+      ],
+      "expect_sufficient": true,
+      "note": "identical content under two ids is a copy, not a second opinion"
+    },
+    {
+      "case_id": "dc-dev-6",
+      "query": "liability cap of CONS-5",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-terms-old",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-terms-new"
+      ],
+      "expect_sufficient": true,
+      "expect_conflict": true,
+      "expect_revision": "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-terms-new",
+      "note": "superseding revision contradicts the one it replaces for the same period"
+    }
+  ]
+}

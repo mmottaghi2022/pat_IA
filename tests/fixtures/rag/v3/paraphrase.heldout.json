@@ -1,0 +1,25 @@
+{
+  "dataset": "paraphrase",
+  "split": "heldout",
+  "version": "v3",
+  "cases": [
+    {
+      "case_id": "par2-ho-1",
+      "query": "steel supply late delivery penalty",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:contract-steel"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "par2-ho-2",
+      "query": "who supplies the paint primer",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:party-paint-supplier"
+      ],
+      "expect_sufficient": true
+    }
+  ]
+}

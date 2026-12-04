@@ -204,7 +204,7 @@ fn main() {
     for (group, splits) in &report.groups {
         if let Some(metrics) = splits.get(split.as_str()) {
             println!(
-                "  {:<12} cases {:<3} p@5 {:<6} ndcg@5 {:<6} recall@5 {:<6} abstain P/R {}/{} isolation {}",
+                "  {:<18} cases {:<3} p@5 {:<6} ndcg@5 {:<6} recall@5 {:<6} abstain P/R {}/{} isolate {}",
                 group,
                 metrics.cases,
                 fmt(metrics.precision_at_5),
@@ -213,6 +213,20 @@ fn main() {
                 fmt(metrics.abstention_precision),
                 fmt(metrics.abstention_recall),
                 metrics.isolation_violations,
+            );
+            println!(
+                "  {:<18} conflict P/R {}/{} false {} missed {} amb {} | suff {} falseA {} falseAbs {} | rev {} cite {}",
+                "",
+                fmt(metrics.conflict_precision),
+                fmt(metrics.conflict_recall),
+                metrics.false_conflicts,
+                metrics.missed_conflicts,
+                metrics.ambiguities,
+                fmt(metrics.sufficiency_correctness),
+                metrics.false_answers,
+                metrics.false_abstentions,
+                fmt(metrics.revision_identification),
+                fmt(metrics.citation_correctness),
             );
         }
     }

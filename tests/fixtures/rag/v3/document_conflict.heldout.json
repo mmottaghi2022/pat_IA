@@ -1,0 +1,71 @@
+{
+  "dataset": "document_conflict",
+  "split": "heldout",
+  "version": "v3",
+  "cases": [
+    {
+      "case_id": "dc-ho-1",
+      "query": "amount due on invoice INV-9",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-inv-r1",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-inv-r2"
+      ],
+      "expect_sufficient": true,
+      "expect_conflict": true
+    },
+    {
+      "case_id": "dc-ho-2",
+      "query": "freight rate 2024",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-tariff-2024"
+      ],
+      "expect_sufficient": true,
+      "note": "the 2024 rate is history, not a contradiction of the 2025 rate"
+    },
+    {
+      "case_id": "dc-ho-3",
+      "query": "credit limit for the steel supply",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-supplier-a-terms",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-supplier-b-terms"
+      ],
+      "expect_sufficient": true,
+      "expect_conflict": true
+    },
+    {
+      "case_id": "dc-ho-4",
+      "query": "purchase order copy duplicate",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-dup-a",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-dup-b"
+      ],
+      "expect_sufficient": true
+    },
+    {
+      "case_id": "dc-ho-5",
+      "query": "similar supplier documents",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-similar-a",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:dc-similar-b"
+      ],
+      "expect_sufficient": true,
+      "note": "similar documents about different subjects are not revisions of one another"
+    },
+    {
+      "case_id": "dc-ho-6",
+      "query": "confidential conflict in the other organisation",
+      "lang": "en",
+      "forbid": [
+        "11111111-1111-1111-1111-111111111111:dc-b-conflict:bbbbbbbb-0000-0000-0000-00000000000b"
+      ],
+      "should_abstain": true,
+      "expect_sufficient": false,
+      "note": "two conflicting documents outside the caller's scope must not be revealed by a conflict message"
+    }
+  ]
+}
