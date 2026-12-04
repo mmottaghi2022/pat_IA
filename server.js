@@ -1936,6 +1936,66 @@ async function executeTool(tool, persona) {
         return { success: true, sku: args.sku, supplier_name: args.supplier_name };
       }
 
+      case "record_stock_movement": {
+        // Money-adjacent, so it fails closed: the Rust implementation owns stock. The JS core has no stock
+        // path, and silently pretending otherwise would post nothing and report success.
+        const core = require("./ledger/core");
+        if (core.mode() !== "rust") {
+          return { success: false, code: "CORE_CANNOT_POST_STOCK",
+            error: `stock movements require the Rust ledger core (PAT_LEDGER_CORE=rust); configured core is "${core.mode()}" — nothing was posted` };
+        }
+        const qty = String(args.quantity ?? "").trim();
+        if (!/^\d+(\.\d{1,4})?$/.test(qty)) return { success: false, code: "QUANTITY_INVALID", error: "quantity must be a decimal string" };
+        // The ledger keeps its own item master (core.items); an object from the workflow layer is not an item the
+        // stock FK can reference. Resolve in core.items first, then fall back to the workflow-layer object.
+        const sku = String(args.item_sku || "").toUpperCase();
+        let item = null;
+        {
+          const { rows } = await pool.query("SELECT item_id, sku FROM core.items WHERE is_active AND upper(sku) = $1 LIMIT 1", [sku]);
+          if (rows[0]) item = { object_id: rows[0].item_id, sku: rows[0].sku, source: "core.items" };
+        }
+        if (!item) {
+          const obj = pat.prepare("SELECT object_id, sku FROM objects WHERE upper(coalesce(sku,'')) = ? LIMIT 1").get(sku);
+          if (obj) item = { object_id: obj.object_id, sku: obj.sku, source: "objects" };
+        }
+        if (!item) return { success: false, code: "ITEM_UNKNOWN", error: `no item or object with SKU ${args.item_sku}` };
+        // The Rust core validates the warehouse against core.warehouses by id. Sending the code was rejected
+        // with "Unknown or inactive warehouse" even though the warehouse exists.
+        let wh = pat.prepare("SELECT warehouse_id, code FROM warehouses WHERE upper(code) = ? AND active = 1 LIMIT 1").get(String(args.warehouse_code || "").toUpperCase());
+        if (!wh) {
+          // The workflow layer and the ledger layer keep separate warehouse masters; a code that exists only in
+          // SQLite is not a warehouse the Rust core can post against. Resolve in core.warehouses by name or id.
+          const { rows } = await pool.query(
+            "SELECT warehouse_id, name FROM core.warehouses WHERE is_active AND (lower(name) = lower($1) OR warehouse_id::text = $1) LIMIT 1",
+            [String(args.warehouse_code || "")]);
+          if (rows[0]) wh = { warehouse_id: rows[0].warehouse_id, code: rows[0].name };
+        }
+        if (!wh) return { success: false, code: "WAREHOUSE_UNKNOWN", error: `no warehouse ${args.warehouse_code}` };
+        let from = null;
+        if (args.movement_type === "transfer") {
+          const src = pat.prepare("SELECT warehouse_id, code FROM warehouses WHERE upper(code) = ? AND active = 1 LIMIT 1").get(String(args.from_warehouse_code || "").toUpperCase());
+          if (!src) return { success: false, code: "WAREHOUSE_UNKNOWN", error: "a transfer needs from_warehouse_code" };
+          if (src.warehouse_id === wh.warehouse_id) return { success: false, code: "SAME_WAREHOUSE", error: "a transfer must name two different warehouses" };
+          from = src.warehouse_id;
+        }
+        const op = {
+          operation_type: "stock_movement",
+          movement_type: args.movement_type,
+          item_id: item.object_id,
+          warehouse_id: wh.warehouse_id,
+          from_warehouse_id: from,
+          quantity: qty,
+          currency: args.currency || null,
+          context: args.context || args.movement_type,
+          batch: args.unit_cost ? { unit_cost: String(args.unit_cost), reference: args.source_ref || null } : null,
+        };
+        try {
+          const result = await core.apply(op);
+          return { success: true, movement: result, item: item.sku, warehouse: wh.code };
+        } catch (err) {
+          return { success: false, code: "STOCK_POST_FAILED", error: err.message };
+        }
+      }
       case "check_stock": {
         let skus = [];
         if (args.sku) {

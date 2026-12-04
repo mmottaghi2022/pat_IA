@@ -763,9 +763,34 @@ function getToolSchemas() {
 
 // Intent → tool name mapping for MCP-based tool filtering.
 // Pat detects intent → MCP returns only these tools → prompt shrinks ~55%.
+
+// --- stock movement (P0) -------------------------------------------------------------------------------
+// The book side of inventory. It delegates to the Rust stock implementation (receipt/issue/adjustment/
+// transfer, FIFO + weighted average); there is no second implementation here. quantity is a decimal STRING
+// because a JSON number would arrive through a float.
+TOOLS.push({
+  name: "record_stock_movement",
+  mode: "write",
+  scope: ["warehouse", "production", "accounting", "operations", "ceo"],
+  category: "inventory",
+  description: "Record a stock movement (receipt, issue, adjustment or transfer) against an item and warehouse. Delegates to the Rust ledger core; refuses when the configured core cannot post stock. Quantity is a decimal string.",
+  required: ["movement_type", "item_sku", "warehouse_code", "quantity"],
+  properties: {
+    movement_type: { type: "string", enum: ["receipt", "issue", "adjustment", "transfer"], description: "Kind of movement" },
+    item_sku: { type: "string", description: "SKU of the item (objects.sku)" },
+    warehouse_code: { type: "string", description: "Warehouse where the movement happened (destination for receipt/transfer)" },
+    from_warehouse_code: { type: "string", description: "Source warehouse — required for a transfer only" },
+    quantity: { type: "string", description: "Decimal string, e.g. \"120.0000\"" },
+    unit_cost: { type: "string", description: "Decimal string unit cost for a receipt" },
+    currency: { type: "string", description: "Currency of the cost, ISO code" },
+    source_ref: { type: "string", description: "Document or order this movement comes from" },
+    context: { type: "string", description: "Accounting context used for the movement account mapping" },
+  },
+});
+
 const INTENT_TOOLS = {
   purchase_request: [
-    "send_message", "start_workflow", "advance_workflow", "decide", "set_vendor_terms",
+    "record_stock_movement", "send_message", "start_workflow", "advance_workflow", "decide", "set_vendor_terms",
     "create_party", "record_invoice", "record_payment", "record_pi",
     "search_objects", "get_ledger", "lookup_bom", "create_item",
     "set_item_supplier", "check_stock", "get_followups", "create_party",
