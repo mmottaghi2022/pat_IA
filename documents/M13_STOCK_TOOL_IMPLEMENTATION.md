@@ -101,3 +101,47 @@ id the core sees, and compare — not another retry.
 **Deliver leg therefore still not complete.** No stock movement has been posted anywhere; conservation is 0 and
 `check_stock` is unchanged. What is finished is the capability: a validated, fail-closed kernel tool that reaches
 the Rust core, plus the diagnosis of every layer between it and a posted movement.
+
+---
+
+## 6. Diagnostic run — the rejection was a boundary mismatch, not a warehouse
+
+Read-only run (`scripts/stock-warehouse-diagnostic.js`): it reproduces the tool's resolution and the core's exact
+validation query without posting anything.
+
+**The exact Rust condition** (`crates/patia-accounting/src/stock.rs:115`):
+
+```sql
+SELECT count(*) FROM core.warehouses
+ WHERE warehouse_id::text = ANY($1::text[]) AND is_active = true
+-- rejected when count != number of candidate warehouses
+```
+
+**Captured runtime values** (app and service pointed at the same cluster):
+
+| | application boundary | service boundary |
+|---|---|---|
+| database | `core` @ 127.0.0.1/**59930** | `core` @ 127.0.0.1/**59930** |
+| warehouse id | `a1e984d6-ce7e-4528-9654-efb3dc4c8441` | `a1e984d6-ce7e-4528-9654-efb3dc4c8441` (received) |
+| row present | yes | yes |
+| `is_active` | **true** | **true** |
+| count matched / expected | — | **1 / 1** |
+| scope | tenant `null`, org `null` (env not set in the diagnostic) | same |
+
+**Verdict: `MATCH_ACCEPTED_BY_CORE`.**
+
+So the warehouse is not inactive, the id is not wrong, and the condition is satisfied when both boundaries share a
+database. The earlier "Unknown or inactive warehouse" therefore came from **case B — the application and the
+service were not on the same database during that retry** — which is consistent with the three DSN mistakes
+recorded in §5 and with the sequence of errors: ids from one database being validated in another.
+
+**Root cause of the earlier rejection:** boundary mismatch (B), not a data condition (C) and not an id mismatch
+(A). No stock movement was posted to establish this; the diagnostic reproduced both queries read-only.
+
+**Kept:** `scripts/stock-warehouse-diagnostic.js` — structured, read-only, prints database identity (name/host/port,
+no credentials), resolved and received ids, `is_active`, and the verdict enum `MATCH_ACCEPTED_BY_CORE` /
+`A_ID_NOT_IN_SERVICE_DB` / `B_DIFFERENT_DATABASES` / `C_INACTIVE_IN_SERVICE_DB` / `D_OTHER`. It is useful for the
+next run rather than throwaway debug output.
+
+**Not concluded:** that a real posting now succeeds. That requires both boundaries pinned in the *same* run and a
+single receipt — which is the next step, not this one.
