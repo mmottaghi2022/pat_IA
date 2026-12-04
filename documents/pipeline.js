@@ -464,8 +464,8 @@ async function processDocument(documentId) {
         .get(documentId)?.sha256 || null;
       const bundle = claims.buildBundle({
         documentId,
-        organisationId: doc.organisation_id || null,
-        tenantId: doc.tenant_id || null,
+        organisationId: require("./index-reconcile").settings().organisation,
+        tenantId: require("./index-reconcile").settings().tenant,
         documentSha256: sha,
         extraction,
         method: model.extractor,
@@ -492,12 +492,16 @@ async function processDocument(documentId) {
       // artifact (documented, not hidden).
       try {
         const { pg } = require("./config");
+        const deployScope = require("./index-reconcile").settings();
         const client = pg();
-        const orgId = doc.organisation_id || null;
-        if (!orgId) {
+        // `documents` has no tenant/organisation column, so scope comes from the deployment configuration —
+        // the same source the reconciler uses. Inventing a per-document owner here would be a fiction.
+        const orgId = deployScope.organisation;
+        const tenantId = deployScope.tenant;
+        if (!orgId || !tenantId) {
           audit.append(documentId, "index_job_skipped", {
             actor: "pipeline",
-            detail: { reason: "no organisation on the document: a claim belongs to somebody" },
+            detail: { reason: "no deployment organisation configured (PAT_ORGANISATION_ID): a claim belongs to somebody" },
           });
         } else {
           const key = `index:${documentId}:${bundle.document.revision || "none"}:${bundle.content_sha256.slice(0, 32)}`;
@@ -505,11 +509,10 @@ async function processDocument(documentId) {
           client
             .query(
               `INSERT INTO platform.event_outbox (tenant_id, organisation_id, topic, payload, idempotency_key)
-               SELECT d.tenant_id, $2, 'rag.index.document', $3::jsonb, $4
-                 FROM platform.tenant d WHERE d.tenant_id = $1
+               VALUES ($1, $2, 'rag.index.document', $3::jsonb, $4)
                ON CONFLICT (topic, idempotency_key) DO NOTHING`,
               [
-                doc.tenant_id,
+                tenantId,
                 orgId,
                 JSON.stringify({
                   document_id: documentId,

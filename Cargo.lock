@@ -432,6 +432,7 @@ dependencies = [
 name = "patia-retrieval"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "patia-audit",
  "patia-domain",
  "patia-persistence",

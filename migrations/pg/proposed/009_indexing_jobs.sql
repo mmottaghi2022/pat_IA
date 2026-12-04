@@ -31,9 +31,10 @@ ALTER TABLE platform.event_outbox ADD COLUMN IF NOT EXISTS claimed_by      TEXT;
 ALTER TABLE platform.event_outbox ADD COLUMN IF NOT EXISTS claimed_at      TIMESTAMPTZ;
 ALTER TABLE platform.event_outbox ADD COLUMN IF NOT EXISTS lease_until     TIMESTAMPTZ;
 ALTER TABLE platform.event_outbox ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ;
--- 'transient' (retry) vs 'permanent' (do not retry). A validation failure is never retried as an outage.
+-- 'transient' (retry), 'permanent' (bad input, never retried) and 'authorisation' (a permission or
+-- configuration failure: never retried automatically, because retrying a missing grant just burns attempts).
 ALTER TABLE platform.event_outbox ADD COLUMN IF NOT EXISTS error_class     TEXT
-    CHECK (error_class IS NULL OR error_class IN ('transient','permanent'));
+    CHECK (error_class IS NULL OR error_class IN ('transient','permanent','authorisation'));
 
 -- 3. claiming: due pending rows, plus processing rows whose lease has expired, so recovery is a single query
 CREATE INDEX IF NOT EXISTS idx_outbox_claimable

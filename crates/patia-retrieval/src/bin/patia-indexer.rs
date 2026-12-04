@@ -111,6 +111,13 @@ fn process(database: &mut Database, root: &Path, opts: &Options, job: &ClaimedJo
         return Err((FailureClass::Permanent, "job belongs to another scope".to_string()));
     }
     let bundle = load_bundle(root, &job.payload)?;
+    // Fault-injection seam, off unless a test sets it: lets a test take a process down between claim, index and
+    // completion. It changes no production behaviour and is never set in the service environment.
+    if let Ok(ms) = std::env::var("PAT_INDEX_TEST_HOLD_MS") {
+        if let Ok(ms) = ms.parse::<u64>() {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+    }
     let scope = Scope::organisation(job.tenant, job.organisation);
 
     let report = index::index_bundle(database, Scope::organisation(job.tenant, job.organisation), &bundle).map_err(|e| match e {
@@ -118,6 +125,9 @@ fn process(database: &mut Database, root: &Path, opts: &Options, job: &ClaimedJo
         index::IndexError::ScopeMismatch { .. } => (FailureClass::Permanent, e.to_string()),
         index::IndexError::DigestMismatch { .. } => (FailureClass::Permanent, e.to_string()),
         index::IndexError::Invalid(why) => (FailureClass::Permanent, why),
+        // A permissions/config refusal is not an outage. It is abandoned immediately and labelled, so the
+        // operator sees "grant or configure this" instead of a job that retries until it gives up.
+        index::IndexError::Authorisation(why) => (FailureClass::Authorisation, why),
         index::IndexError::Database(err) => (FailureClass::Transient, format!("database: {err}")),
     })?;
 
@@ -146,10 +156,7 @@ fn main() {
     };
 
     let stopping = Arc::new(AtomicBool::new(false));
-    for signal in ["SIGINT", "SIGTERM"] {
-        let flag = stopping.clone();
-        let _ = signal_hook_registry_install(signal, flag);
-    }
+    install_signal_handlers(&stopping);
 
     let mut database = match Database::connect(&opts.dsn) {
         Ok(db) => db,
@@ -190,19 +197,45 @@ fn main() {
         std::thread::sleep(opts.interval);
     }
 
-    println!("worker {} stopping ({health:?})", opts.worker);
+    // Outcome of the shutdown, stated rather than implied: any job still in `processing` is recoverable through
+    // its lease, which is the same path a crash takes.
+    println!(
+        "worker {} stopping ({health:?}, signal={})",
+        opts.worker,
+        if STOP_REQUESTED.load(Ordering::SeqCst) { "terminate" } else { "none" }
+    );
     let _ = TOPIC_INDEX_DOCUMENT;
 }
 
-/// Request shutdown. The loop checks this flag before claiming and between jobs, so a stop happens at a safe
-/// boundary: the job in hand is finished or explicitly failed, and nothing new is claimed.
+/// A flag the signal handler sets. `static` because a signal handler may not capture.
+static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Async-signal-safe handler: it sets one atomic and returns. No allocation, no logging, no locks — anything
+/// else in a handler is undefined behaviour waiting to happen.
+extern "C" fn on_terminate(_signal: libc::c_int) {
+    STOP_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+/// Trap SIGTERM and SIGINT so shutdown happens at a safe boundary.
 ///
-/// Signals are not trapped here — the workspace has no signal crate and adding one for this stage is not
-/// justified. A `SIGTERM` therefore kills the process, and the job it was holding is recovered by **lease
-/// expiry**, which is the same path a crash takes and is tested. `stop()` is what a supervisor calls to stop
-/// gracefully (and what the tests use).
-fn signal_hook_registry_install(_signal: &str, _flag: Arc<AtomicBool>) -> Result<(), ()> {
-    Ok(())
+/// `libc` is already in the dependency tree (`Cargo.lock`), so this adds no crate. `signal()` semantics mean a
+/// second SIGTERM does not kill the process early: it sets the same flag again, which is what "handle repeated
+/// termination signals safely" asks for. A supervisor that wants to force the issue can still SIGKILL, and the
+/// lease makes that recoverable.
+fn install_signal_handlers(flag: &Arc<AtomicBool>) {
+    // Mirror the static into the Arc the loop reads, without the handler touching the Arc.
+    let seen = flag.clone();
+    std::thread::spawn(move || loop {
+        if STOP_REQUESTED.load(Ordering::SeqCst) {
+            seen.store(true, Ordering::SeqCst);
+            // Keep the flag set: a further signal does not undo the decision to stop.
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    });
+    unsafe {
+        libc::signal(libc::SIGTERM, on_terminate as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGINT, on_terminate as *const () as libc::sighandler_t);
+    }
 }
 
 /// One pass: claim a bounded batch, process each job, record its outcome.

@@ -61,6 +61,9 @@ run "claim indexing, end to end (8)" \
 run "indexing job lifecycle (9)" \
   env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core_retr" \
   cargo test --manifest-path "$ROOT/Cargo.toml" -p patia-retrieval --test indexing_jobs -- --test-threads=1
+run "artifact->job reconciliation (8)" \
+  env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core" PAT_TEST_PG_ADMIN="postgres://pat@127.0.0.1:$PORT/core" \
+  node --test "$ROOT/tests/index-reconcile.test.js"
 run "tenant isolation (15) — regression" env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core" node --test "$ROOT/tests/tenant-isolation.test.js"
 run "organisation isolation (9) — regression" env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core_org" node --test "$ROOT/tests/org-isolation.test.js"
 

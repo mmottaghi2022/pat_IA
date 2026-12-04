@@ -3678,6 +3678,8 @@ if (!hostIsLoopback && authGate.allowedOrigins().every((o) => /localhost|127\.0\
   console.warn(`[auth] binding ${HOST}: set PAT_ALLOWED_ORIGINS so the dashboard's origin is allowed.`);
 }
 
+startReconciler();
+
 const server = app.listen(PORT, HOST, () =>
   console.log(`Pat backend listening on ${HOST}:${PORT}${hostIsLoopback ? " (loopback only)" : ""}`)
 );
@@ -3707,6 +3709,62 @@ if (process.env.PAT_MAIL !== "0") {
 // Graceful shutdown: stop accepting connections, drain the Postgres pool, close
 // the SQLite handle, then exit. Triggered by scripts/stop.sh (SIGTERM).
 let shuttingDown = false;
+// --- indexing reconciliation -------------------------------------------------
+// The artifact->job window is closed by a periodic pass rather than by a scheduler framework: one timer, bounded
+// batch, unref'd so it cannot keep the process alive, and stopped by shutdown. A pass never overlaps itself.
+let reconcileTimer = null;
+let reconcileRunning = false;
+let lastReconcile = null;
+
+function startReconciler() {
+  let recon;
+  try {
+    recon = require("./documents/index-reconcile");
+    const { db, pg } = require("./documents/config");
+    const settings = recon.settings();
+    if (!settings.intervalMs) {
+      console.log("[index] reconciliation disabled (PAT_INDEX_RECONCILE_SECS=0)");
+      return;
+    }
+    if (!settings.tenant || !settings.organisation) {
+      console.log("[index] reconciliation not started: PAT_TENANT_ID / PAT_ORGANISATION_ID are not configured");
+      return;
+    }
+    const documentsRoot = process.env.PAT_DOCUMENTS_ROOT || require("node:path").join(__dirname, "var", "documents");
+    reconcileTimer = setInterval(async () => {
+      if (shuttingDown || reconcileRunning) return;
+      reconcileRunning = true;
+      const started = Date.now();
+      try {
+        const report = await recon.reconcileOnce({ db, client: pg(), documentsRoot, batch: settings.batch });
+        lastReconcile = { ...report, at: new Date().toISOString(), ok: true };
+        if (report.created || report.invalid || report.storageErrors || report.scopeFailures) {
+          console.log(
+            `[index] reconcile: examined ${report.examined}, eligible ${report.eligible}, created ${report.created}, ` +
+              `existing ${report.existing}, invalid ${report.invalid}, errors ${report.storageErrors + report.databaseErrors}, ` +
+              `${Date.now() - started} ms`
+          );
+        }
+      } catch (err) {
+        // A failed pass is reported and retried on the next tick; it never takes the service down.
+        lastReconcile = { at: new Date().toISOString(), ok: false, error: err.code || "error" };
+        console.error("[index] reconcile pass failed:", err.code || err.message);
+      } finally {
+        reconcileRunning = false;
+      }
+    }, settings.intervalMs);
+    reconcileTimer.unref();
+    console.log(`[index] reconciliation every ${settings.intervalMs / 1000}s, batch ${settings.batch}`);
+  } catch (err) {
+    console.error("[index] reconciler unavailable:", err.message);
+  }
+}
+
+function stopReconciler() {
+  if (reconcileTimer) clearInterval(reconcileTimer);
+  reconcileTimer = null;
+}
+
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -3718,6 +3776,8 @@ function shutdown(signal) {
     process.exit(1);
   }, 5000);
   forceExit.unref();
+
+  stopReconciler();
 
   server.close(() => {
     Promise.resolve()

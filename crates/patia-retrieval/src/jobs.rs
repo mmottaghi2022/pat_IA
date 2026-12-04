@@ -81,6 +81,11 @@ pub enum FailureClass {
     /// The artifact is missing or its digest does not match, or a claim violates an invariant. Retrying the same
     /// input will fail the same way, so it is not retried.
     Permanent,
+    /// A permission or configuration refusal: RLS, a missing GRANT, an unknown table, an invalid role. It is
+    /// recorded separately from `Permanent` because the remedy is different — an operator grants a privilege or
+    /// fixes a configuration — and because a permission failure that looked like an outage is how a queue ends up
+    /// burning every attempt on something no retry can fix.
+    Authorisation,
 }
 
 impl FailureClass {
@@ -88,6 +93,7 @@ impl FailureClass {
         match self {
             FailureClass::Transient => "transient",
             FailureClass::Permanent => "permanent",
+            FailureClass::Authorisation => "authorisation",
         }
     }
 }
@@ -343,7 +349,10 @@ pub fn fail(
     };
     let attempts: i32 = row.get(0);
 
-    let permanent = class == FailureClass::Permanent || attempts as u32 >= policy.max_attempts;
+    // An authorisation refusal is terminal regardless of the attempt budget: retrying it cannot succeed, and
+    // spending the remaining attempts on it would delay the operator seeing it.
+    let permanent = matches!(class, FailureClass::Permanent | FailureClass::Authorisation)
+        || attempts as u32 >= policy.max_attempts;
     if permanent {
         tx.execute(
             "UPDATE platform.event_outbox

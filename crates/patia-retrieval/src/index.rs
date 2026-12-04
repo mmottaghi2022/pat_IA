@@ -121,6 +121,10 @@ pub enum IndexError {
     Invalid(String),
     /// No active index version for the scope: nothing to write into.
     NoIndex,
+    /// The database refused the operation for a permission or configuration reason (RLS, a missing grant, a
+    /// missing table, an invalid role). Retrying this produces the same refusal for ever, so it is its own
+    /// category rather than a `Database` error.
+    Authorisation(String),
     Database(DbError),
 }
 
@@ -134,6 +138,7 @@ impl std::fmt::Display for IndexError {
                 write!(f, "claim bundle digest {actual} does not match the recorded {expected}")
             }
             IndexError::Invalid(why) => write!(f, "invalid claim bundle: {why}"),
+            IndexError::Authorisation(why) => write!(f, "refused by database permissions: {why}"),
             IndexError::NoIndex => write!(f, "no active index version for this scope"),
             IndexError::Database(err) => write!(f, "database: {err}"),
         }
@@ -145,6 +150,24 @@ impl std::error::Error for IndexError {}
 impl From<DbError> for IndexError {
     fn from(err: DbError) -> Self {
         IndexError::Database(err)
+    }
+}
+
+/// SQLSTATE classes that mean "you may not do this", not "try again later".
+///
+/// 42501 insufficient_privilege (an RLS policy or a missing GRANT), 42P01 undefined_table, 3F000 invalid_schema,
+/// 28000/28P01 invalid_authorization, 3D000 invalid_catalog (wrong database). None of these improve by retrying.
+pub fn authorisation_sqlstate(code: &str) -> bool {
+    matches!(code, "42501" | "42P01" | "3F000" | "28000" | "28P01" | "3D000")
+        || code.starts_with("425")
+}
+
+fn classify_postgres(err: postgres::Error) -> IndexError {
+    let code = err.code().map(|c| c.code().to_string()).unwrap_or_default();
+    if authorisation_sqlstate(&code) {
+        IndexError::Authorisation(format!("{code}: {err}"))
+    } else {
+        IndexError::Database(DbError::from(err))
     }
 }
 
@@ -257,7 +280,7 @@ pub fn index_bundle(
                   ORDER BY organisation_id NULLS LAST LIMIT 1",
                 &[&scope.tenant_id().as_uuid(), &organisation.as_uuid()],
             )
-            .map_err(|e| IndexError::Database(DbError::from(e)))?
+            .map_err(classify_postgres)?
             .map(|row| row.get(0))
             .ok_or(IndexError::NoIndex)?;
 
@@ -301,7 +324,7 @@ pub fn index_bundle(
                        FROM rag.node WHERE index_version = $1 AND node_id = $2",
                     &[&index_version, &id],
                 )
-                .map_err(|e| IndexError::Database(DbError::from(e)))?;
+                .map_err(classify_postgres)?;
 
             let revision = claim.revision.clone().unwrap_or_default();
             match existing {
@@ -322,7 +345,7 @@ pub fn index_bundle(
                           WHERE index_version = $1 AND node_id = $2",
                         &[&index_version, &id, &label, &text, &revision, &meta, &organisation.as_uuid()],
                     )
-                    .map_err(|e| IndexError::Database(DbError::from(e)))?;
+                    .map_err(classify_postgres)?;
                     report.updated += 1;
                 }
                 None => {
@@ -342,7 +365,7 @@ pub fn index_bundle(
                             &meta,
                         ],
                     )
-                    .map_err(|e| IndexError::Database(DbError::from(e)))?;
+                    .map_err(classify_postgres)?;
                     report.inserted += 1;
                 }
             }
@@ -363,7 +386,7 @@ pub fn indexed_claim_count(
               WHERE index_version = $1 AND source_table = 'documents' AND source_id = $2",
             &[&index_version, &document_id],
         )
-        .map_err(|e| IndexError::Database(DbError::from(e)))?;
+        .map_err(classify_postgres)?;
     Ok(row.get(0))
 }
 
@@ -381,7 +404,7 @@ pub fn indexed_fields(
               ORDER BY 1",
             &[&index_version, &document_id],
         )
-        .map_err(|e| IndexError::Database(DbError::from(e)))?;
+        .map_err(classify_postgres)?;
     Ok(rows.iter().map(|r| (r.get::<_, String>(0), r.get::<_, String>(1))).collect())
 }
 

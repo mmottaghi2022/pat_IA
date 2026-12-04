@@ -4,7 +4,9 @@
 //! Why this module exists: `websearch_to_tsquery('simple', …)` **conjoins** the terms it parses and keeps
 //! stopwords, because `simple` has no stopword list. A question like
 //!
-//!     match the Acme invoice to its receipt and PO
+//! ```text
+//! match the Acme invoice to its receipt and PO
+//! ```
 //!
 //! therefore requires one node to contain *match, the, acme, invoice, to, its, receipt, and, po*. Nothing
 //! does, so strict retrieval returns nothing and a joint question is answered with an abstention.
