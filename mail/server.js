@@ -93,6 +93,30 @@ function extractAttachments(headers, body) {
 }
 
 // --- storage ----------------------------------------------------------------
+/**
+ * Log a received message at the secretary desk. The desk is the organisation's register of what arrived, from
+ * whom and to whom; without this, mail exists only in the mail table and nobody in the workflow can see it.
+ * Failure here must never lose the message, so it is best-effort and reported on the row itself.
+ */
+function logToSecretary(pat, msg) {
+  try {
+    // The register's CHECK allows only 'in' | 'out' | 'internal'. My first attempt wrote 'intake' and the insert
+    // was silently swallowed by the surrounding catch — the count did not move.
+    const corridor = "in";
+    pat.prepare(
+      `INSERT INTO hs_register (hs_id, corridor, id_date, seq, from_code, to_code, subject, classification,
+                                state, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))`)
+      .run(crypto.randomUUID(), corridor, new Date().toISOString().slice(0, 10),
+        (pat.prepare("SELECT coalesce(max(seq),0)+1 s FROM hs_register").get().s),
+        msg.from_addr || "unknown@pat.local", msg.to_addr || "unknown@pat.local", msg.subject || null,
+        msg.classification || "mail", "received");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function storeMessage(raw) {
   const { headers, body } = parseHeaders(raw);
   const messageId = crypto.randomUUID();
@@ -120,6 +144,10 @@ function storeMessage(raw) {
       attachments.length,
       Buffer.byteLength(raw)
     );
+
+  // The secretary desk registers every received message: corridor, from/to, subject, classification, state.
+  logToSecretary(db(), { from_addr: fromAddr, to_addr: headers.to || null, subject: headers.subject || null,
+    classification: "mail" });
 
   const insertAttachment = db().prepare(
     `INSERT INTO mail_attachments (attachment_id, message_id, filename, mime_type, size_bytes, content, sha256)

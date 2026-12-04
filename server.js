@@ -3679,12 +3679,14 @@ app.use("/api/ingest", documents.routes());
 // made of it. Shown in the dashboard so nobody needs a mail client to watch the pipeline.
 // ============================================================================
 app.get("/api/mail/log", async (req, res) => {
-  const limit = Math.min(Number(req.query.limit) || 50, 200);
+  // limit=0 means "everything": the operator asked to see the whole transcript.
+  const raw = req.query.limit;
+  const limit = raw === "0" ? null : Math.min(Number(raw) || 200, 500);
   try {
     const rows = pat.prepare(
       `SELECT message_id, from_addr, from_name, to_addr, subject, received_at, size_bytes,
               attachment_count, seen, processed, classification, substr(body_text, 1, 400) AS snippet
-         FROM mail_messages ORDER BY rowid DESC LIMIT ?`).all(limit);
+         FROM mail_messages ORDER BY rowid DESC ${limit === null ? "" : "LIMIT " + Number(limit)}`).all();
     const totals = {
       messages: pat.prepare("SELECT count(*) c FROM mail_messages").get().c,
       inbound: pat.prepare("SELECT count(*) c FROM mail_messages WHERE to_addr LIKE 'intake@%'").get().c,
