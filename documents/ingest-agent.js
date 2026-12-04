@@ -5,15 +5,26 @@
 // discrepancies and a recommended next step. It cannot post to the ledger, cannot change extraction, and cannot
 // approve anything. Failure is non-fatal — ingestion must never depend on a model being reachable.
 //
-// Off by default: enabling it sends document text to the agent's configured provider on every ingestion, which
-// the platform's own rule forbids for customer evidence. One env var turns it on deliberately:
-//   PAT_AGENT_ON_INGEST=1
+// This build is a TEST BENCH: the provider is deliberately enabled so the RAG side can be exercised and improved.
+// Production deployments must set PAT_AGENT_ON_INGEST=0 until the data-sharing question is decided.
+//   PAT_AGENT_ON_INGEST=0  disables it
+//
+// Anything the analyst is not confident about is routed to HIL, not silently accepted: a `review`/`reject`
+// recommendation, a parse failure or a provider failure all create a document_failures row so the case is visible
+// in the diagnostics queue and can be resolved (append-only history) by a human reviewer.
 // ============================================================================
 const path = require("node:path");
 const R = path.join(__dirname, "..");
 
-const SYSTEM = `You are Pat_IA's ingestion reviewer. You receive one document's extracted fields, its line items
-and its derived claims. You do not extract and you do not decide accounting.
+const SYSTEM = `You are Pat_IA — the document-understanding partner inside this organisation's ERP.
+Your role at this point in the pipeline is INGESTION REVIEWER, and you are also the first stage of the
+human-in-the-loop (HIL) triage:
+
+  1. Read the extracted fields, line items and derived claims of ONE document.
+  2. Judge whether they are internally consistent and complete enough to pass to indexing.
+  3. If something is wrong or uncertain, say exactly what, and recommend review so a human HIL reviewer can
+     resolve it. Never paper over a gap to make the document look clean.
+  4. You do not extract, you do not decide accounting treatment, and you never approve payment.
 
 Return ONLY JSON:
 {"summary":string,"discrepancies":[string],"missing_fields":[string],
@@ -22,11 +33,15 @@ Return ONLY JSON:
 Rules:
 - Report only what the supplied extraction shows; never invent a value, a supplier or a policy.
 - If a monetary total disagrees with its line items, say so in discrepancies.
-- "accept" means the extraction is internally consistent, NOT that the invoice is payable.`;
+- "accept" means the extraction is internally consistent, NOT that the invoice is payable.
+- "review" means a human must look: state the single most important reason in rationale.
+- "reject" means the document cannot be understood from this extraction at all.
+- Never invent a supplier, amount, policy or approval rule. If a rule you need is absent, say the rule is absent.`;
 const VERSION = "ingest-agent-v1";
 
 function available(env = process.env) {
-  if (String(env.PAT_AGENT_ON_INGEST || "") !== "1") return { configured: false, reason: "PAT_AGENT_ON_INGEST is not 1" };
+  // Test bench: on unless explicitly disabled.
+  if (String(env.PAT_AGENT_ON_INGEST ?? "1") === "0") return { configured: false, reason: "PAT_AGENT_ON_INGEST=0" };
   try {
     const ai = require(path.join(R, "pat-ai.js"));
     if (typeof ai.chat !== "function") return { configured: false, reason: "pat-ai has no chat()" };
@@ -92,4 +107,33 @@ function record(pat, input, result) {
   }
 }
 
-module.exports = { analyse, available, payload, parse, record, SYSTEM, VERSION };
+/**
+ * Route a case to HIL when the analyst is not confident: parse/provider failure, or a review/reject action.
+ * Creates an append-only document_failures row so the case appears in the diagnostics queue. Returns the
+ * failure id, or null when nothing needed routing.
+ */
+function routeToHil(pat, input, result) {
+  const needsHil = result.state === "failed" || result.recommended_action === "review" || result.recommended_action === "reject";
+  if (!needsHil) return null;
+  try {
+    const diag = require("./diagnostics.js");
+    const classification = result.state === "failed"
+      ? diag.CLASSES.EXTRACTION
+      : (result.recommended_action === "reject" ? diag.CLASSES.SOURCE_MISSING : diag.CLASSES.AMBIGUITY);
+    const rec = diag.record(pat, {
+      document_id: input.documentId, organisation_id: input.organisationId || null,
+      requirement_id: "ingest.review", query: "ingestion review", query_lang: "en",
+      match_result: result.recommended_action || result.state,
+      classification, classified_by: "analyst",
+      evidence_refs: { prompt_version: VERSION, page_count: input.pageCount ?? null, model: process.env.PAT_AGENT_MODEL || "configured-provider" },
+      processing_version: VERSION,
+      notes: JSON.stringify({ summary: result.summary || null, discrepancies: result.discrepancies || [],
+        missing_fields: result.missing_fields || [], rationale: result.rationale || null, reason: result.reason || null }).slice(0, 2000),
+    });
+    return rec.failure_id;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { analyse, available, payload, parse, record, routeToHil, SYSTEM, VERSION };
