@@ -480,6 +480,60 @@ async function processDocument(documentId) {
         actor: "extractor",
         detail: { claims: bundle.claims.length, skipped: bundle.skipped.length, digest: bundle.content_sha256 },
       });
+
+      // --- indexing job ------------------------------------------------------------------------------
+      // The bundle is durable above, so the artifact is now eligible for indexing. The job is created only when
+      // that write succeeded: a job for an artifact that does not exist is a job that can only fail.
+      //
+      // This is a cross-store boundary (SQLite workflow -> PostgreSQL job), so it cannot share the SQLite
+      // transaction. What makes it safe instead is the outbox's UNIQUE (topic, idempotency_key): a repeated
+      // notification, a retried request or a double delivery collapses onto one job. The window where the
+      // artifact exists and no job does is closed by `scripts/index-reconcile.js`, which re-notifies from the
+      // artifact (documented, not hidden).
+      try {
+        const { pg } = require("./config");
+        const client = pg();
+        const orgId = doc.organisation_id || null;
+        if (!orgId) {
+          audit.append(documentId, "index_job_skipped", {
+            actor: "pipeline",
+            detail: { reason: "no organisation on the document: a claim belongs to somebody" },
+          });
+        } else {
+          const key = `index:${documentId}:${bundle.document.revision || "none"}:${bundle.content_sha256.slice(0, 32)}`;
+          const relative = written.rel || null;
+          client
+            .query(
+              `INSERT INTO platform.event_outbox (tenant_id, organisation_id, topic, payload, idempotency_key)
+               SELECT d.tenant_id, $2, 'rag.index.document', $3::jsonb, $4
+                 FROM platform.tenant d WHERE d.tenant_id = $1
+               ON CONFLICT (topic, idempotency_key) DO NOTHING`,
+              [
+                doc.tenant_id,
+                orgId,
+                JSON.stringify({
+                  document_id: documentId,
+                  revision: bundle.document.revision || null,
+                  claims_artifact: relative,
+                  claims_digest: bundle.content_sha256,
+                  processing_version: 1,
+                }),
+                key,
+              ]
+            )
+            .then((res) => {
+              audit.append(documentId, res.rowCount ? "index_job_created" : "index_job_duplicate", {
+                actor: "pipeline",
+                detail: { idempotency_key: key },
+              });
+            })
+            .catch((err) => {
+              audit.append(documentId, "index_job_failed", { actor: "pipeline", detail: { message: err.message } });
+            });
+        }
+      } catch (err) {
+        audit.append(documentId, "index_job_failed", { actor: "pipeline", detail: { message: err.message } });
+      }
     } catch (err) {
       audit.append(documentId, "claims_failed", { actor: "extractor", detail: { message: err.message } });
       openReview(documentId, {

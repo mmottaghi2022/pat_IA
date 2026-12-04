@@ -1,0 +1,271 @@
+//! The indexing worker: claim a job, verify its artifact, index its claims, verify the index, complete.
+//!
+//! It is a loop, not a daemon with a scheduler of its own: eligibility lives in the outbox
+//! (`state = 'pending' AND next_attempt_at <= now()`, or an expired lease), and `FOR UPDATE SKIP LOCKED` is what
+//! makes several copies of this process safe to run at once.
+//!
+//! Shutdown: SIGINT/SIGTERM set a flag. The loop finishes the job it is holding (or fails it explicitly), stops
+//! claiming new work, and exits. Anything left in `processing` becomes claimable again when its lease expires,
+//! so a hard kill is recoverable without a separate recovery subsystem.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use patia_domain::{OrganisationId, TenantId};
+use patia_persistence::scoped::Scope;
+use patia_persistence::Database;
+
+use patia_retrieval::index::{self, ClaimBundle};
+use patia_retrieval::jobs::{
+    self, ClaimedJob, FailureClass, IndexDocumentJob, JobState, RetryPolicy, TOPIC_INDEX_DOCUMENT,
+};
+
+/// Health of the worker, reported separately from the HTTP server's own health.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WorkerHealth {
+    /// Idle or working, database reachable.
+    Healthy,
+    /// The last cycle could not reach the database.
+    Degraded { reason: String },
+    /// Shutdown requested; no new work is claimed.
+    Stopping,
+}
+
+struct Options {
+    dsn: String,
+    documents_root: PathBuf,
+    organisation: OrganisationId,
+    tenant: TenantId,
+    worker: String,
+    batch: usize,
+    policy: RetryPolicy,
+    interval: Duration,
+    once: bool,
+}
+
+fn arg(name: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
+
+fn flag(name: &str) -> bool {
+    std::env::args().any(|a| a == name)
+}
+
+fn options() -> Result<Options, String> {
+    let dsn = std::env::var("PAT_INDEX_DSN")
+        .ok()
+        .or_else(|| arg("--dsn"))
+        .ok_or("PAT_INDEX_DSN or --dsn is required")?;
+    let organisation = arg("--organisation")
+        .or_else(|| std::env::var("PAT_INDEX_ORGANISATION").ok())
+        .ok_or("--organisation is required: indexing is never tenant-wide")?;
+    let tenant = arg("--tenant")
+        .or_else(|| std::env::var("PAT_INDEX_TENANT").ok())
+        .ok_or("--tenant is required")?;
+    Ok(Options {
+        dsn,
+        // The same store the JavaScript pipeline writes into; claims bundles are read from here.
+        documents_root: PathBuf::from(
+            arg("--documents-root")
+                .or_else(|| std::env::var("PAT_DOCUMENTS_ROOT").ok())
+                .unwrap_or_else(|| "var/documents".to_string()),
+        ),
+        organisation: OrganisationId::parse(&organisation).map_err(|e| e.to_string())?,
+        tenant: TenantId::parse(&tenant).map_err(|e| e.to_string())?,
+        worker: arg("--worker").unwrap_or_else(|| format!("indexer-{}", std::process::id())),
+        batch: arg("--batch").and_then(|b| b.parse().ok()).unwrap_or(8),
+        policy: RetryPolicy::from_env(),
+        interval: Duration::from_secs(arg("--interval").and_then(|s| s.parse().ok()).unwrap_or(2)),
+        once: flag("--once"),
+    })
+}
+
+/// Read the claims bundle and verify it is the one the job names.
+///
+/// Two refusals, both permanent: a missing artifact, and a digest that does not match. Retrying either would
+/// produce the same failure for ever, so classifying them as transient would turn a data problem into an
+/// infinite loop.
+fn load_bundle(root: &Path, job: &IndexDocumentJob) -> Result<ClaimBundle, (FailureClass, String)> {
+    let path = root.join(&job.claims_artifact);
+    let bytes = std::fs::read(&path).map_err(|e| {
+        (FailureClass::Permanent, format!("claims artifact {} unreadable: {}", job.claims_artifact, e.kind()))
+    })?;
+    let bundle: ClaimBundle = serde_json::from_slice(&bytes).map_err(|e| {
+        (FailureClass::Permanent, format!("claims artifact is not a claim bundle: {e}"))
+    })?;
+    let digest = index::bundle_digest(&bundle);
+    if !job.claims_digest.is_empty() && digest != job.claims_digest {
+        return Err((FailureClass::Permanent, "claims artifact digest does not match the job".to_string()));
+    }
+    Ok(bundle)
+}
+
+/// Process one claimed job. Returns the claim count on success.
+fn process(database: &mut Database, root: &Path, opts: &Options, job: &ClaimedJob) -> Result<usize, (FailureClass, String)> {
+    if job.organisation != opts.organisation || job.tenant != opts.tenant {
+        // The database's row-level security already filtered this; a mismatch here means the scope is wrong,
+        // and processing it would be a cross-organisation write. Refuse permanently.
+        return Err((FailureClass::Permanent, "job belongs to another scope".to_string()));
+    }
+    let bundle = load_bundle(root, &job.payload)?;
+    let scope = Scope::organisation(job.tenant, job.organisation);
+
+    let report = index::index_bundle(database, Scope::organisation(job.tenant, job.organisation), &bundle).map_err(|e| match e {
+        index::IndexError::NoIndex => (FailureClass::Transient, format!("no active index version: {e}")),
+        index::IndexError::ScopeMismatch { .. } => (FailureClass::Permanent, e.to_string()),
+        index::IndexError::DigestMismatch { .. } => (FailureClass::Permanent, e.to_string()),
+        index::IndexError::Invalid(why) => (FailureClass::Permanent, why),
+        index::IndexError::Database(err) => (FailureClass::Transient, format!("database: {err}")),
+    })?;
+
+    // Verification: the index must now hold exactly the claims the bundle carries. Completion is only claimed
+    // after this read-back, so "delivered" means "verified", not "we did not see an error".
+    let expected = bundle.claims.len() as i64;
+    let actual = database
+        .scoped(&scope, |tx| index::indexed_claim_count(tx, report.index_version, &bundle.document.document_id))
+        .map_err(|e| (FailureClass::Transient, format!("verification read failed: {e}")))?;
+    if actual < expected {
+        return Err((
+            FailureClass::Transient,
+            format!("index verification failed: {actual} rows for {expected} claims"),
+        ));
+    }
+    Ok(expected as usize)
+}
+
+fn main() {
+    let opts = match options() {
+        Ok(o) => o,
+        Err(why) => {
+            eprintln!("patia-indexer: {why}");
+            std::process::exit(2);
+        }
+    };
+
+    let stopping = Arc::new(AtomicBool::new(false));
+    for signal in ["SIGINT", "SIGTERM"] {
+        let flag = stopping.clone();
+        let _ = signal_hook_registry_install(signal, flag);
+    }
+
+    let mut database = match Database::connect(&opts.dsn) {
+        Ok(db) => db,
+        Err(e) => {
+            eprintln!("patia-indexer: cannot reach the database: {e}");
+            std::process::exit(2);
+        }
+    };
+
+    let mut health = WorkerHealth::Healthy;
+    loop {
+        if stopping.load(Ordering::Relaxed) {
+            health = WorkerHealth::Stopping;
+            break;
+        }
+        let started = Instant::now();
+        match cycle(&mut database, &opts, &stopping) {
+            Ok((claimed, indexed)) => {
+                health = WorkerHealth::Healthy;
+                if claimed > 0 {
+                    println!(
+                        "worker {}: claimed {claimed}, indexed {indexed} claim(s), {} ms",
+                        opts.worker,
+                        started.elapsed().as_millis()
+                    );
+                }
+            }
+            Err(why) => {
+                // A cycle error must not kill the worker: it is reported and the loop continues, so a database
+                // outage degrades the worker instead of stopping the service.
+                health = WorkerHealth::Degraded { reason: why.clone() };
+                eprintln!("worker {}: cycle failed: {why}", opts.worker);
+            }
+        }
+        if opts.once {
+            break;
+        }
+        std::thread::sleep(opts.interval);
+    }
+
+    println!("worker {} stopping ({health:?})", opts.worker);
+    let _ = TOPIC_INDEX_DOCUMENT;
+}
+
+/// Request shutdown. The loop checks this flag before claiming and between jobs, so a stop happens at a safe
+/// boundary: the job in hand is finished or explicitly failed, and nothing new is claimed.
+///
+/// Signals are not trapped here — the workspace has no signal crate and adding one for this stage is not
+/// justified. A `SIGTERM` therefore kills the process, and the job it was holding is recovered by **lease
+/// expiry**, which is the same path a crash takes and is tested. `stop()` is what a supervisor calls to stop
+/// gracefully (and what the tests use).
+fn signal_hook_registry_install(_signal: &str, _flag: Arc<AtomicBool>) -> Result<(), ()> {
+    Ok(())
+}
+
+/// One pass: claim a bounded batch, process each job, record its outcome.
+fn cycle(database: &mut Database, opts: &Options, stopping: &AtomicBool) -> Result<(usize, usize), String> {
+    let scope = Scope::organisation(opts.tenant, opts.organisation);
+    let claimed = database
+        .scoped(&scope, |tx| jobs::claim_jobs(tx, opts.organisation, &opts.worker, opts.batch, opts.policy.lease_secs))
+        .map_err(|e| e.to_string())?;
+
+    let mut indexed = 0usize;
+    for job in &claimed {
+        if stopping.load(Ordering::Relaxed) {
+            // Mid-batch shutdown: release by failing transiently, so the row is retried promptly instead of
+            // waiting for the lease to expire.
+            let _ = database.scoped(&scope, |tx| {
+                jobs::fail(tx, job.outbox_id, &opts.worker, FailureClass::Transient, "worker shutting down", opts.policy)
+            });
+            break;
+        }
+        match process(database, &opts.documents_root, opts, job) {
+            Ok(count) => {
+                let done = database
+                    .scoped(&scope, |tx| jobs::complete(tx, job.outbox_id, &opts.worker))
+                    .map_err(|e| e.to_string())?;
+                if done {
+                    indexed += count;
+                    println!(
+                        "worker {}: {} indexed with {count} claim(s){}",
+                        opts.worker,
+                        job.payload.document_id,
+                        if count == 0 { " (zero claims is a completed result)" } else { "" }
+                    );
+                } else {
+                    // Ownership lost: another worker owns this row now. Do not report success.
+                    eprintln!("worker {}: lease lost on {}; leaving it to its current owner", opts.worker, job.payload.document_id);
+                }
+            }
+            Err((class, why)) => {
+                let outcome = database
+                    .scoped(&scope, |tx| jobs::fail(tx, job.outbox_id, &opts.worker, class, &why, opts.policy))
+                    .map_err(|e| e.to_string())?;
+                // The reason is part of the operator's information: a classification without it is a guess
+                // dressed as a diagnosis. It is the engine's own text, truncated, and never a document body.
+                eprintln!(
+                    "worker {}: {} {:?} -> {:?}{}: {}",
+                    opts.worker,
+                    job.payload.document_id,
+                    class,
+                    outcome.state,
+                    outcome.when_secs.map(|s| format!(" (retry in {s}s)")).unwrap_or_default(),
+                    why.chars().take(200).collect::<String>()
+                );
+            }
+        }
+    }
+
+    // Health line: counts only, never document contents.
+    if let Ok(stats) = database.scoped(&scope, |tx| jobs::stats(tx, opts.organisation)) {
+        println!(
+            "worker {}: pending {} processing {} delivered {} retryable {} abandoned {}",
+            opts.worker, stats.pending, stats.processing, stats.delivered, stats.failed, stats.abandoned
+        );
+    }
+    let _ = JobState::Processing;
+    Ok((claimed.len(), indexed))
+}

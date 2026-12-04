@@ -12,6 +12,7 @@ pub mod conflict;
 pub mod embed;
 pub mod eval;
 pub mod index;
+pub mod jobs;
 pub mod engine;
 pub mod packet;
 pub mod query;

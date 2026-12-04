@@ -34,11 +34,11 @@ for db in "${DATABASES[@]}"; do
   "${PSQL[@]}" -f "$ROOT/schema.sql" >/dev/null 2>&1
   "${PSQL[@]}" -f "$ROOT/seed.sql" >/dev/null 2>&1
   "${PSQL[@]}" -f "$ROOT/migrations/pg/002_platform.sql" >/dev/null 2>&1
-  for f in 004_rls_hardening 005_rag_joint_index 006_organisation_isolation 007_feedback_ownership_and_eval; do
+  for f in 004_rls_hardening 005_rag_joint_index 006_organisation_isolation 007_feedback_ownership_and_eval 009_indexing_jobs; do
     "${PSQL[@]}" -f "$ROOT/migrations/pg/proposed/$f.sql" >/dev/null
   done
 done
-echo "     ✓ schema + 004 + 005 + 006 + 007"
+echo "     ✓ schema + 004 + 005 + 006 + 007 + 009"
 
 say "2/3  restricted role"
 for db in "${DATABASES[@]}"; do "$ROOT/scripts/provision-app-role.sh" --dsn "postgres://pat@127.0.0.1:$PORT/$db" >/dev/null; done
@@ -58,6 +58,9 @@ run "evidence sufficiency + abstention (11)" \
 run "claim indexing, end to end (8)" \
   env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core_retr" \
   cargo test --manifest-path "$ROOT/Cargo.toml" -p patia-retrieval --test claim_indexing -- --test-threads=1
+run "indexing job lifecycle (9)" \
+  env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core_retr" \
+  cargo test --manifest-path "$ROOT/Cargo.toml" -p patia-retrieval --test indexing_jobs -- --test-threads=1
 run "tenant isolation (15) — regression" env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core" node --test "$ROOT/tests/tenant-isolation.test.js"
 run "organisation isolation (9) — regression" env PAT_TEST_PG="postgres://pat_app@127.0.0.1:$PORT/core_org" node --test "$ROOT/tests/org-isolation.test.js"
 
