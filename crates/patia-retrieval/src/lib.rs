@@ -9,6 +9,7 @@
 
 pub mod citation;
 pub mod embed;
+pub mod eval;
 pub mod engine;
 pub mod packet;
 pub mod promotion;

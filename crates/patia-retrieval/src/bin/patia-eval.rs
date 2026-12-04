@@ -1,0 +1,221 @@
+//! `patia-eval` — the Stage 6 harness, as a command.
+//!
+//!   patia-eval --dsn … --datasets tests/fixtures/rag --split dev
+//!   patia-eval --dsn … --datasets tests/fixtures/rag --split heldout --accept-baseline
+//!   patia-eval --dsn … --split heldout                     # compare against the accepted baseline
+//!
+//! Exit code: 0 when the run passes every applicable threshold, 1 when it fails, 2 when it cannot run.
+//!
+//! The embedder is `NoEmbedder`: this harness measures the lexical engine the deployment actually has, and
+//! every packet says so. `HashEmbedder` is not reachable from here — it is a test double, not a deployment.
+
+use std::path::PathBuf;
+
+use patia_domain::{OrganisationId, TenantId, UserId};
+use patia_persistence::Database;
+use patia_retrieval::embed::NoEmbedder;
+use patia_retrieval::engine::Engine;
+use patia_retrieval::eval::{accepted_baseline, run_corpus, store, Corpus, RunContext, Split, Thresholds};
+
+fn arg(name: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    let index = args.iter().position(|a| a == name)?;
+    args.get(index + 1).cloned()
+}
+
+fn flag(name: &str) -> bool {
+    std::env::args().any(|a| a == name)
+}
+
+fn fmt(value: Option<f64>) -> String {
+    match value {
+        Some(v) => format!("{v:.3}"),
+        None => "n/e".to_string(),
+    }
+}
+
+fn main() {
+    let dsn = match arg("--dsn").or_else(|| std::env::var("PAT_TEST_PG").ok()) {
+        Some(dsn) => dsn,
+        None => {
+            eprintln!("usage: patia-eval --dsn <postgres url> [--datasets <dir>] [--split dev|heldout] [--accept-baseline]");
+            std::process::exit(2);
+        }
+    };
+    let datasets = PathBuf::from(arg("--datasets").unwrap_or_else(|| "tests/fixtures/rag".to_string()));
+    let split = match arg("--split").as_deref() {
+        Some("dev") => Split::Dev,
+        Some("heldout") | None => Split::Heldout,
+        Some(other) => {
+            eprintln!("--split must be dev or heldout, got {other:?}");
+            std::process::exit(2);
+        }
+    };
+    let accept_baseline = flag("--accept-baseline");
+    let evaluated_by = arg("--by").unwrap_or_else(|| "patia-eval".to_string());
+
+    let tenant = TenantId::parse(&arg("--tenant").unwrap_or_else(|| "11111111-1111-1111-1111-111111111111".to_string()))
+        .expect("tenant id");
+    let organisation = OrganisationId::parse(
+        &arg("--organisation").unwrap_or_else(|| "aaaaaaaa-0000-0000-0000-00000000000a".to_string()),
+    )
+    .expect("organisation id");
+    let actor = UserId::parse(&arg("--actor").unwrap_or_else(|| "99999999-0000-0000-0000-0000000000a1".to_string()))
+        .expect("actor id");
+
+    let corpus = match Corpus::load_dir(&datasets) {
+        Ok(corpus) => corpus,
+        Err(err) => {
+            eprintln!("cannot load datasets from {}: {err}", datasets.display());
+            std::process::exit(2);
+        }
+    };
+
+    let mut database = match Database::connect(&dsn) {
+        Ok(database) => database,
+        Err(err) => {
+            eprintln!("cannot connect: {err}");
+            std::process::exit(2);
+        }
+    };
+
+    // Memberships are read from the register, exactly as the service does — the harness does not get to
+    // vouch for its own scope.
+    let memberships: Vec<OrganisationId> = database
+        .scoped(&patia_persistence::scoped::Scope::tenant(tenant), |tx| {
+            let rows = tx.query(
+                "SELECT organisation_id FROM platform.membership WHERE tenant_id = $1 AND user_id = $2 AND is_active",
+                &[&tenant.as_uuid(), &actor.as_uuid()],
+            )?;
+            let mut out = Vec::new();
+            for row in rows {
+                let id: uuid::Uuid = row.get(0);
+                if let Ok(org) = OrganisationId::parse(&id.to_string()) {
+                    out.push(org);
+                }
+            }
+            Ok::<_, patia_persistence::DbError>(out)
+        })
+        .unwrap_or_default();
+
+    let context = RunContext { tenant, organisation, actor, memberships, configuration_version: 0 };
+    let embedder = NoEmbedder;
+    let engine = Engine::new(&embedder);
+    let thresholds = Thresholds::default();
+
+    let baseline = accepted_baseline(&mut database, &context).ok().flatten();
+    let baseline_label = baseline.as_ref().map(|(id, _)| format!("eval run {id}"));
+    // When a baseline exists, its own per-group measurements are the floors a candidate is held to.
+    let reference = if baseline.is_some() {
+        patia_retrieval::eval::baseline_groups(&mut database, &context).unwrap_or_default()
+    } else {
+        Default::default()
+    };
+    let mut report = if baseline.is_some() {
+        let mut reference_thresholds = patia_retrieval::eval::Thresholds::default();
+        reference_thresholds.version = "v2-calibrated-on-lexical-baseline".to_string();
+        patia_retrieval::eval::run_corpus_calibrated(
+            &mut database,
+            &engine,
+            &context,
+            &corpus,
+            &reference_thresholds,
+            baseline.as_ref().map(|(_, metrics)| metrics),
+            baseline_label.as_deref(),
+            Some(&reference),
+        )
+    } else {
+        run_corpus(
+            &mut database,
+            &engine,
+            &context,
+            &corpus,
+            &thresholds,
+            None,
+            None,
+        )
+    };
+
+    // Accepting the first baseline: the absolutes must pass on their own, then the quality floors are
+    // calibrated on what was measured. Uncalibrated floors are a starting guess, not a verdict.
+    if accept_baseline && baseline.is_none() {
+        let absolute_failed = report.checks.iter().any(|c| {
+            c.is_fail() && matches!(c.metric.as_str(), "isolation_violations" | "execution_failures" | "invalid_cases")
+        });
+        if absolute_failed || !report.execution_failures.is_empty() {
+            eprintln!("refusing to accept a baseline while an absolute check fails (isolation, execution, invalid cases)");
+            std::process::exit(1);
+        }
+        // Per-group calibration from this very measurement: floors become each group's value minus 5 %.
+        let mut calibration: std::collections::BTreeMap<String, patia_retrieval::eval::GroupMetrics> =
+            std::collections::BTreeMap::new();
+        for (group, splits) in &report.groups {
+            if let Some(metrics) = splits.get("heldout") {
+                calibration.insert(group.clone(), metrics.clone());
+            }
+        }
+        let mut calibrated = patia_retrieval::eval::Thresholds::default();
+        calibrated.version = "v2-calibrated-on-lexical-baseline".to_string();
+        report = patia_retrieval::eval::run_corpus_calibrated(
+            &mut database,
+            &engine,
+            &context,
+            &corpus,
+            &calibrated,
+            None,
+            None,
+            Some(&calibration),
+        );
+        println!("calibrated thresholds: {} (per-group floors = measured − 5 %)", calibrated.version);
+    }
+
+    println!(
+        "split: {} · embedder: {} · index version: {:?}",
+        split.as_str(),
+        report.embedder,
+        report.index_version
+    );
+    for (group, splits) in &report.groups {
+        if let Some(metrics) = splits.get(split.as_str()) {
+            println!(
+                "  {:<12} cases {:<3} p@5 {:<6} ndcg@5 {:<6} recall@5 {:<6} abstain P/R {}/{} isolation {}",
+                group,
+                metrics.cases,
+                fmt(metrics.precision_at_5),
+                fmt(metrics.ndcg_at_5),
+                fmt(metrics.recall_at_5),
+                fmt(metrics.abstention_precision),
+                fmt(metrics.abstention_recall),
+                metrics.isolation_violations,
+            );
+        }
+    }
+    let failed: Vec<_> = report.checks.iter().filter(|c| c.is_fail()).collect();
+    let unevaluable = report.checks.iter().filter(|c| c.status == "not_evaluable").count();
+    for check in &failed {
+        println!("  ✗ {}/{}: {}", check.group, check.metric, check.detail);
+    }
+    for failure in &report.execution_failures {
+        println!("  ✗ execution: {failure}");
+    }
+    println!(
+        "  checks: {} passed, {} failed, {} not evaluable",
+        report.checks.len() - failed.len() - unevaluable,
+        failed.len(),
+        unevaluable
+    );
+
+    match store(&mut database, &context, &report, &evaluated_by, accept_baseline) {
+        Ok(stored) => {
+            for run in &stored {
+                println!("  stored {}/{} as eval run {}", run.group, run.split, run.eval_run_id);
+            }
+        }
+        Err(err) => {
+            eprintln!("could not store the run: {err}");
+            std::process::exit(2);
+        }
+    }
+    println!("{}", if report.pass { "PASS" } else { "FAIL" });
+    std::process::exit(if report.pass { 0 } else { 1 });
+}

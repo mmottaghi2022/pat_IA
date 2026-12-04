@@ -315,6 +315,10 @@ by an explicit, reviewed command — `db-bootstrap.sh` deliberately stops at `00
 
 ---
 
+> **Stage 6 status: implemented and measured.** See `documents/M12_STAGE6_EVALUATION.md` — harness,
+> datasets v1, the measured lexical baseline, the thresholds actually applied, and the two defects it found
+> (lexical AND-semantics; conflict detection limited to database records).
+
 ## 8. The single next implementation task
 
 **Build the Stage 6 evaluation harness — `patia-retrieval::eval` plus datasets v1 and the `rag.eval_run`

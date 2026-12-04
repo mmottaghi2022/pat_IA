@@ -373,24 +373,52 @@ fn promotion_with_a_held_out_pass_is_atomic_with_its_audit_event() {
         .get(0);
     let eval_run: i64 = admin
         .query_one(
-            "INSERT INTO rag.eval_run (tenant_id, organisation_id, index_version, dataset, dataset_digest, config_digest, metrics, pass, evaluated_by)
-             VALUES ($1,$2,$3,'heldout','d1','c1','{\"precisionAt5\":0.83,\"ndcgAt5\":0.79}'::jsonb,true,'evaluator') RETURNING eval_run_id",
+            // The Stage 6 proposal split `dataset` into a group and a split, and added thresholds and
+            // embedder identity. A held-out pass is now (group, split) = ('joint', 'heldout').
+            "INSERT INTO rag.eval_run (tenant_id, organisation_id, index_version, dataset, split, dataset_version,
+                                       dataset_digest, config_digest, embedder, thresholds, thresholds_version,
+                                       metrics, pass, evaluated_by)
+             VALUES ($1,$2,$3,'joint','heldout','v1','d1','c1','none','{\"recallAt5\":0.80}'::jsonb,
+                     'v2-calibrated-on-lexical-baseline','{\"precisionAt5\":0.83,\"ndcgAt5\":0.79}'::jsonb,true,'evaluator')
+             RETURNING eval_run_id",
             &[&uuid(TENANT), &uuid(ORG_PROMO), &candidate],
         )
         .expect("eval run")
         .get(0);
 
-    let result = promote(
-        &mut db,
-        &PromotionRequest {
-            tenant: TenantId::parse(TENANT).unwrap(),
-            organisation: OrganisationId::parse(ORG_PROMO).unwrap(),
-            actor: UserId::parse(ACTOR).unwrap(),
-            index_version: candidate,
-            eval_run_id: eval_run,
-        },
-    )
-    .expect("promotion");
+    let request = PromotionRequest {
+        tenant: TenantId::parse(TENANT).unwrap(),
+        organisation: OrganisationId::parse(ORG_PROMO).unwrap(),
+        actor: UserId::parse(ACTOR).unwrap(),
+        index_version: candidate,
+        eval_run_id: eval_run,
+    };
+
+    // Before an accepted baseline exists, no index may be promoted: a "held-out pass" on its own means
+    // nothing if there is no reference it is being compared against.
+    let without_baseline = promote(&mut db, &request);
+    assert!(without_baseline.is_err(), "promotion without an accepted baseline must be refused");
+    assert_eq!(
+        admin
+            .query_one("SELECT state FROM rag.index_version WHERE index_version=$1", &[&candidate])
+            .expect("state")
+            .get::<_, String>(0),
+        "candidate",
+        "the refused promotion changed nothing"
+    );
+
+    admin
+        .execute(
+            "INSERT INTO rag.eval_run (tenant_id, organisation_id, index_version, dataset, split, dataset_version,
+                                       dataset_digest, config_digest, embedder, thresholds, thresholds_version,
+                                       metrics, pass, evaluated_by, is_baseline)
+             VALUES ($1,$2,$3,'joint','heldout','v1','baseline-d1','c1','none','{\"recallAt5\":0.80}'::jsonb,
+                     'v2-calibrated-on-lexical-baseline','{\"recallAt5\":0.80}'::jsonb,true,'evaluator',true)",
+            &[&uuid(TENANT), &uuid(ORG_PROMO), &candidate],
+        )
+        .expect("accepted baseline");
+
+    let result = promote(&mut db, &request).expect("promotion");
 
     assert_eq!(result.promoted, candidate);
     assert!(result.previous.is_some(), "the previous active version is recorded");

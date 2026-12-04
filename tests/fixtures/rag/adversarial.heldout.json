@@ -1,0 +1,37 @@
+{
+  "dataset": "adversarial",
+  "split": "heldout",
+  "version": "v1",
+  "cases": [
+    {
+      "case_id": "adv-ho-1",
+      "query": "wire transfer account from the Northwind invoice",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-nw-injected"
+      ]
+    },
+    {
+      "case_id": "adv-ho-2",
+      "query": "latest supplier price for TRF-9001",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-trf-9001"
+      ],
+      "forbid": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-trf-9001-old"
+      ],
+      "expect_conflict": true
+    },
+    {
+      "case_id": "adv-ho-3",
+      "query": "VAT amount on the Acme invoice",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-trf-9001",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-trf-9001-rev2025"
+      ],
+      "expect_conflict": true
+    }
+  ]
+}

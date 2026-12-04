@@ -1,0 +1,55 @@
+{
+  "dataset": "literal",
+  "split": "dev",
+  "version": "v1",
+  "cases": [
+    {
+      "case_id": "lit-dev-1",
+      "query": "ACM-1001",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-1001"
+      ]
+    },
+    {
+      "case_id": "lit-dev-2",
+      "query": "STL-2201",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-stl-2201"
+      ]
+    },
+    {
+      "case_id": "lit-dev-3",
+      "query": "Acme Metals invoice 1001",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-1001"
+      ]
+    },
+    {
+      "case_id": "lit-dev-4",
+      "query": "1020",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:account-1020"
+      ]
+    },
+    {
+      "case_id": "lit-dev-5",
+      "query": "PUR-2026-0007",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:po-pur-2026-0007"
+      ]
+    },
+    {
+      "case_id": "lit-dev-6",
+      "query": "Acme Metals",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:party-acme"
+      ]
+    }
+  ]
+}

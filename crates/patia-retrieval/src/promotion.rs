@@ -52,8 +52,10 @@ pub fn promote(database: &mut Database, request: &PromotionRequest) -> Result<Pr
         // The evaluation the promotion cites: it must exist, be a held-out pass, and belong to this version.
         let metrics = tx
             .query_opt(
+                // Stage 6 moved the split out of `dataset` into its own column; a held-out pass is
+                // `split = 'heldout'`, and the gate group is the one whose dataset is `joint`.
                 "SELECT metrics FROM rag.eval_run
-                  WHERE eval_run_id = $1 AND index_version = $2 AND dataset = 'heldout' AND pass",
+                  WHERE eval_run_id = $1 AND index_version = $2 AND split = 'heldout' AND pass",
                 &[&request.eval_run_id, &request.index_version],
             )
             .map_err(|e| RetrievalError::Database(e.to_string()))?;

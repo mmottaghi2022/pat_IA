@@ -92,22 +92,50 @@ ALTER TABLE rag.node ADD COLUMN IF NOT EXISTS search tsvector
 CREATE INDEX IF NOT EXISTS idx_rag_node_search ON rag.node USING GIN (search);
 
 -- --- evaluation runs -------------------------------------------------------
--- Every promotion must point at measured results, and the results must be immutable history rather than
--- a mutable snapshot on the version.
+-- SCHEMA CHANGE (documented reason, Stage 6 §5): the first version of this table could not represent
+-- what an evaluation run actually needs, and the gap was found by trying to write one:
+--
+--   · `dataset` conflated the *group* (literal/paraphrase/joint/security/adversarial) with the *split*
+--     (dev/held-out) — it allowed 'heldout' as a group and had no adversarial group at all, so a
+--     dev run and a held-out run of the same group were indistinguishable;
+--   · no thresholds were stored, so "pass" could not be re-justified later: the numbers that decided
+--     it would live only in code, and §6 requires thresholds to be configurable and versioned;
+--   · no embedder identity, so "measured without vectors" and "measured with a model" produced
+--     indistinguishable rows;
+--   · no failure/abstention summary, so a failed execution looked the same as a low score;
+--   · no baseline marker, so §6's "the first accepted baseline is the comparison reference" had
+--     nowhere to live.
+--
+-- This table has never been applied to any database (007 is under proposed/ and runs only inside the
+-- disposable harnesses), so this is a review-time correction to a proposal, not a migration of data.
 CREATE TABLE IF NOT EXISTS rag.eval_run (
     eval_run_id    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id      UUID NOT NULL,
     organisation_id UUID,
     index_version  BIGINT NOT NULL REFERENCES rag.index_version(index_version) ON DELETE CASCADE,
-    dataset        TEXT NOT NULL CHECK (dataset IN ('literal','paraphrase','joint','heldout','security')),
-    dataset_digest TEXT NOT NULL,
+    -- the evaluation group, and the split it came from: two independent facts
+    dataset        TEXT NOT NULL CHECK (dataset IN ('literal','paraphrase','joint','security','adversarial')),
+    split          TEXT NOT NULL CHECK (split IN ('dev','heldout')),
+    dataset_version TEXT NOT NULL,            -- 'v1', bumped whenever a case changes
+    dataset_digest TEXT NOT NULL,             -- sha256 of the canonical dataset, so a score cannot be re-attributed
     config_digest  TEXT NOT NULL,             -- ranking/fusion configuration the run used
-    metrics        JSONB NOT NULL,            -- precision@5, nDCG@5, recall, abstention, citation support…
+    embedder       TEXT NOT NULL DEFAULT 'none',   -- model identity, or 'none' for NoEmbedder
+    thresholds     JSONB NOT NULL,            -- the exact numbers that decided `pass`
+    thresholds_version TEXT NOT NULL,         -- 'v1-uncalibrated', 'v2-calibrated-on-dev', …
+    metrics        JSONB NOT NULL,            -- per-group metrics, NOT_EVALUABLE markers, per-language recall
+    failures       JSONB NOT NULL DEFAULT '{}',    -- execution errors and abstention summary, kept separate from metrics
+    is_baseline    BOOLEAN NOT NULL DEFAULT false,  -- the accepted comparison reference for this scope
     pass           BOOLEAN NOT NULL,
     evaluated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     evaluated_by   TEXT NOT NULL,
-    UNIQUE (index_version, dataset, dataset_digest, config_digest)
+    -- One row per (version, group, split, dataset, config, thresholds): re-running the same evaluation is
+    -- idempotent; changing any input is a new row, and history is never overwritten.
+    UNIQUE (index_version, dataset, split, dataset_version, dataset_digest, config_digest, thresholds_version)
 );
+
+-- At most one accepted baseline per tenant scope: the reference cannot silently move.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_rag_eval_one_baseline_per_tenant
+    ON rag.eval_run (tenant_id) WHERE is_baseline;
 
 ALTER TABLE rag.eval_run ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rag.eval_run FORCE ROW LEVEL SECURITY;
@@ -145,9 +173,14 @@ BEGIN
         RAISE EXCEPTION 'index version % has no evaluation snapshot: promotion without measurement is refused', p_version;
     END IF;
     SELECT count(*) INTO passing FROM rag.eval_run
-     WHERE index_version = p_version AND dataset = 'heldout' AND pass;
+     WHERE index_version = p_version AND split = 'heldout' AND pass;
     IF passing = 0 THEN
         RAISE EXCEPTION 'index version % has no passing held-out evaluation: tuning data alone cannot justify promotion', p_version;
+    END IF;
+    -- An accepted baseline must exist before any candidate can be promoted. Without it, "no regression"
+    -- is vacuous, and a candidate would promote because nothing was ever measured.
+    IF NOT EXISTS (SELECT 1 FROM rag.eval_run WHERE tenant_id = v.tenant_id AND is_baseline AND pass) THEN
+        RAISE EXCEPTION 'no accepted baseline for tenant %: run the evaluation harness and accept a baseline first', v.tenant_id;
     END IF;
 
     UPDATE rag.index_version SET state = 'retired', retired_at = now()

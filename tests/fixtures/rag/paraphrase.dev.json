@@ -1,0 +1,39 @@
+{
+  "dataset": "paraphrase",
+  "split": "dev",
+  "version": "v1",
+  "cases": [
+    {
+      "case_id": "par-dev-1",
+      "query": "how much do we owe Acme",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-1001"
+      ]
+    },
+    {
+      "case_id": "par-dev-2",
+      "query": "steel sheet stock on hand",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-stl-2201"
+      ]
+    },
+    {
+      "case_id": "par-dev-3",
+      "query": "what did the supplier charge us for freight",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-freight"
+      ]
+    },
+    {
+      "case_id": "par-dev-4",
+      "query": "who did we buy the primer from",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:party-paint-supplier"
+      ]
+    }
+  ]
+}

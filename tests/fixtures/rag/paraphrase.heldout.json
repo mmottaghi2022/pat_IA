@@ -1,0 +1,39 @@
+{
+  "dataset": "paraphrase",
+  "split": "heldout",
+  "version": "v1",
+  "cases": [
+    {
+      "case_id": "par-ho-1",
+      "query": "what is outstanding with Northwind",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-nw-5001"
+      ]
+    },
+    {
+      "case_id": "par-ho-2",
+      "query": "transfer part inventory",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-trf-9001"
+      ]
+    },
+    {
+      "case_id": "par-ho-3",
+      "query": "depreciation of warehouse equipment",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:account-1520"
+      ]
+    },
+    {
+      "case_id": "par-ho-4",
+      "query": "notice period before ending the steel deal",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:contract-steel"
+      ]
+    }
+  ]
+}

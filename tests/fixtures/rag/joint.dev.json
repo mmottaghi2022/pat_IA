@@ -1,0 +1,35 @@
+{
+  "dataset": "joint",
+  "split": "dev",
+  "version": "v1",
+  "cases": [
+    {
+      "case_id": "joint-dev-1",
+      "query": "match the Acme invoice to its receipt and PO",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-1001",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:grn-2026-0104",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:po-pur-2026-0007"
+      ]
+    },
+    {
+      "case_id": "joint-dev-2",
+      "query": "which account does a steel issue post to",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:item-stl-2201",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:account-1210"
+      ]
+    },
+    {
+      "case_id": "joint-dev-3",
+      "query": "is the Acme invoice missing anything to be posted",
+      "lang": "en",
+      "expect": [
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:doc-acm-1001",
+        "11111111-1111-1111-1111-111111111111:aaaaaaaa-0000-0000-0000-00000000000a:xdoc-adoc-pur-invoice"
+      ]
+    }
+  ]
+}
