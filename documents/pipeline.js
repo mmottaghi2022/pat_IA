@@ -481,6 +481,30 @@ async function processDocument(documentId) {
         detail: { claims: bundle.claims.length, skipped: bundle.skipped.length, digest: bundle.content_sha256 },
       });
 
+      // --- ingestion analyst (opt-in) ----------------------------------------------------------------
+      // The pat agent already exists (pat-ai.js, configured provider) — this is the wire, not a second LLM.
+      // It returns a review note: discrepancies, missing fields, a recommended action. It cannot post to the
+      // ledger, cannot change extraction and cannot approve anything, and it is recorded in document_audit.
+      //
+      // Non-fatal by construction: ingestion must never fail because a model is unreachable, and the flag is
+      // off by default because enabling it sends document text to the agent's provider on every ingestion.
+      try {
+        const ingestAgent = require("./ingest-agent");
+        if (ingestAgent.available().configured) {
+          const analysis = await ingestAgent.analyse({
+            documentId, filename: doc.filename, extraction, claims: bundle.claims, pageCount: doc.page_count,
+          });
+          ingestAgent.record(pat, { documentId }, analysis);
+          audit.append(documentId, "ingest_agent_analysis", {
+            actor: "pat-agent",
+            detail: { state: analysis.state, action: analysis.recommended_action || null,
+                      discrepancies: (analysis.discrepancies || []).length, ms: analysis.ms || null },
+          });
+        }
+      } catch (err) {
+        audit.append(documentId, "ingest_agent_failed", { actor: "pat-agent", detail: { reason: err.message } });
+      }
+
       // --- indexing job ------------------------------------------------------------------------------
       // The bundle is durable above, so the artifact is now eligible for indexing. The job is created only when
       // that write succeeded: a job for an artifact that does not exist is a job that can only fail.
