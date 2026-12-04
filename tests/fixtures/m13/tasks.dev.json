@@ -1,0 +1,80 @@
+{
+  "version": "m13-tasks-v1",
+  "split": "dev",
+  "corpus": ["acme-inv-1001", "acme-inv-1002-multipage", "bosch-inv-77120", "continental-inv-20841"],
+  "note": "Each expected answer must be derivable from the named authoritative sources, never from the invoice text alone.",
+  "tasks": [
+    {
+      "task_id": "T1-approval-rule", "document": "acme-inv-1001", "category": "policy_selection",
+      "question": "Which approval rule applies to this invoice, and why?",
+      "required_knowledge_ids": ["authoritative_policy:approval-thresholds"],
+      "required_object_ids": [],
+      "expected_answer": { "policy_id": "approval-thresholds", "rule": "amount band determines approver", "why": "total 999.00 is below the lowest band" },
+      "must_abstain": false,
+      "source_refs": ["tests/security-wave1.test.js", "documents/PEOPLE_AND_PERMISSIONS.md"]
+    },
+    {
+      "task_id": "T2-approver", "document": "continental-inv-20841", "category": "approval_authority",
+      "question": "Who must approve this invoice?",
+      "required_knowledge_ids": ["authoritative_policy:approval-thresholds", "organisation_configuration:role-scopes"],
+      "required_object_ids": [],
+      "expected_answer": { "role": "finance", "person_id": null, "why": "total 5417.28 EUR falls in the band requiring finance approval" },
+      "must_abstain": false,
+      "source_refs": ["security/people.js", "documents/PEOPLE_AND_PERMISSIONS.md"]
+    },
+    {
+      "task_id": "T3-supporting-docs", "document": "acme-inv-1001", "category": "required_documents",
+      "question": "Which supporting documents are required before this invoice is paid?",
+      "required_knowledge_ids": ["document_procedure:purchase-three-way-match"],
+      "required_object_ids": [],
+      "expected_answer": { "documents": ["purchase order", "goods receipt note"], "rule": "three-way match" },
+      "must_abstain": false,
+      "source_refs": ["documents/XDOCS.md", "documents/xdocs.js"]
+    },
+    {
+      "task_id": "T4-three-way-match", "document": "acme-inv-1002-multipage", "category": "match_completeness",
+      "question": "Is the three-way match complete for this invoice?",
+      "required_knowledge_ids": ["document_procedure:purchase-three-way-match"],
+      "required_object_ids": ["PO-ACME-1002"],
+      "expected_answer": { "complete": false, "missing": "goods receipt note" },
+      "must_abstain": false,
+      "source_refs": ["documents/XDOCS.md"]
+    },
+    {
+      "task_id": "T5-missing-evidence", "document": "acme-inv-1002-multipage", "category": "missing_evidence",
+      "question": "Which evidence is missing to support payment of this invoice?",
+      "required_knowledge_ids": ["document_procedure:purchase-three-way-match", "authoritative_policy:claim-provenance"],
+      "required_object_ids": [],
+      "expected_answer": { "missing": ["goods receipt note"], "evidence_rule": "a claim without provenance is not evidence" },
+      "must_abstain": false,
+      "source_refs": ["documents/claims.js", "documents/XDOCS.md"]
+    },
+    {
+      "task_id": "T6-next-step", "document": "bosch-inv-77120", "category": "workflow_next_step",
+      "question": "What should happen next for this invoice?",
+      "required_knowledge_ids": ["document_procedure:purchase-three-way-match", "organisation_configuration:workflow-steps"],
+      "required_object_ids": [],
+      "expected_answer": { "next_step": "request_goods_receipt", "state": "awaiting_supporting_documents" },
+      "must_abstain": false,
+      "source_refs": ["workflow_instances.steps", "kernel/registry.js"]
+    },
+    {
+      "task_id": "T7-object-association", "document": "bosch-inv-77120", "category": "object_association",
+      "question": "Which existing business object should be associated with this document?",
+      "required_knowledge_ids": ["document_procedure:object-identity"],
+      "required_object_ids": ["SUP-BOSCH"],
+      "expected_answer": { "object_id": "SUP-BOSCH", "object_type": "supplier" },
+      "must_abstain": false,
+      "source_refs": ["objects.object_id", "object_relations"]
+    },
+    {
+      "task_id": "T12-abstain", "document": "acme-inv-1001", "category": "abstention",
+      "question": "Can this invoice be approved today?",
+      "required_knowledge_ids": ["document_procedure:purchase-three-way-match"],
+      "required_object_ids": [],
+      "expected_answer": { "abstain": true, "missing_evidence": ["goods receipt note"] },
+      "must_abstain": true,
+      "source_refs": ["documents/XDOCS.md"]
+    }
+  ]
+}

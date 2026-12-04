@@ -1,0 +1,44 @@
+{
+  "version": "m13-tasks-v1",
+  "split": "heldout",
+  "corpus": ["acme-inv-1001", "continental-inv-20841"],
+  "note": "Run once, after the configuration is frozen. Do not tune against these.",
+  "tasks": [
+    {
+      "task_id": "H1-policy", "document": "continental-inv-20841", "category": "policy_selection",
+      "question": "Which policy governs whether this invoice may be paid this week?",
+      "required_knowledge_ids": ["authoritative_policy:approval-thresholds", "document_procedure:purchase-three-way-match"],
+      "required_object_ids": [],
+      "expected_answer": { "policy_id": "approval-thresholds", "also": "three-way match" },
+      "must_abstain": false,
+      "source_refs": ["documents/PEOPLE_AND_PERMISSIONS.md", "documents/XDOCS.md"]
+    },
+    {
+      "task_id": "H2-conflict", "document": "acme-inv-1001", "category": "conflict_precedence",
+      "question": "A supplier statement and an invoice disagree on the amount. Which source governs?",
+      "required_knowledge_ids": ["authoritative_policy:source-authority"],
+      "required_object_ids": [],
+      "expected_answer": { "governs": "signed document", "not": "unsigned statement" },
+      "must_abstain": false,
+      "source_refs": ["documents/MILESTONE_M12_AUDIT.md"]
+    },
+    {
+      "task_id": "H3-tax", "document": "bosch-inv-77120", "category": "tax_treatment",
+      "question": "Which VAT treatment applies to this invoice?",
+      "required_knowledge_ids": ["reference_material:tax-rates-are-data", "organisation_configuration:jurisdiction-bases"],
+      "required_object_ids": [],
+      "expected_answer": { "basis": "EU", "rate_source": "configuration, not code" },
+      "must_abstain": false,
+      "source_refs": ["tax/rates.js", "regulators/vocabulary.json"]
+    },
+    {
+      "task_id": "H4-identity", "document": "acme-inv-1001", "category": "identity_resolution",
+      "question": "Is the supplier on this invoice new, or does it already exist?",
+      "required_knowledge_ids": ["document_procedure:object-identity"],
+      "required_object_ids": ["SUP-ACME"],
+      "expected_answer": { "existing": true, "object_id": "SUP-ACME", "merge_allowed": false },
+      "must_abstain": false,
+      "source_refs": ["pending_parties", "documents/xdocs.js"]
+    }
+  ]
+}
