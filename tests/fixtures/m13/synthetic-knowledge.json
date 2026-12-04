@@ -1,0 +1,23 @@
+{
+  "synthetic": true,
+  "label": "SYNTHETIC CONTROL KNOWLEDGE",
+  "warning": "Invented for a controlled experiment only. Never index into a Pat_IA production source, never use as benchmark ground truth, never present as real policy.",
+  "items": [
+    {"knowledge_id": "authoritative_policy:approval-thresholds", "type": "authoritative_policy", "authority_rank": 1,
+     "text": "SYNTHETIC approval policy: supplier invoices below 1000 EUR require accounting approval; invoices from 1000 to 10000 EUR require finance approval; invoices above 10000 EUR require CFO approval."},
+    {"knowledge_id": "organisation_configuration:role-scopes", "type": "organisation_configuration", "authority_rank": 1,
+     "text": "SYNTHETIC role configuration: accounting approves small invoices, finance approves mid-range invoices, the CFO approves large invoices. Scopes are permission labels and do not by themselves confer monetary authority."},
+    {"knowledge_id": "document_procedure:purchase-three-way-match", "type": "document_procedure", "authority_rank": 2,
+     "text": "SYNTHETIC purchase procedure: a supplier invoice must be matched to its purchase order and goods receipt note before payment. Without a goods receipt the invoice cannot be paid."},
+    {"knowledge_id": "organisation_configuration:workflow-steps", "type": "organisation_configuration", "authority_rank": 1,
+     "text": "SYNTHETIC workflow: received -> matched -> approved -> paid. If the goods receipt is missing the next step is request_goods_receipt; the invoice waits in awaiting_supporting_documents."},
+    {"knowledge_id": "document_procedure:object-identity", "type": "document_procedure", "authority_rank": 2,
+     "text": "SYNTHETIC identity procedure: a supplier found in a document is proposed as a new object requiring human approval (hil_required) before it can be used in purchasing; names are never merged automatically."},
+    {"knowledge_id": "reference_material:tax-rates-are-data", "type": "reference_material", "authority_rank": 3,
+     "text": "SYNTHETIC tax reference: VAT treatment follows the recorded jurisdiction basis; for EU cross-border supplies with a valid VAT number the rate is zero."},
+    {"knowledge_id": "authoritative_policy:source-authority", "type": "authoritative_policy", "authority_rank": 1,
+     "text": "SYNTHETIC authority rule: a signed document governs over an unsigned statement; the system of record governs over a summary."},
+    {"knowledge_id": "validated_example:unrelated", "type": "validated_example", "authority_rank": 4,
+     "text": "SYNTHETIC example of a previous case about a warehouse transfer in another period. It is an example, not a rule, and must not be applied as policy."}
+  ]
+}
