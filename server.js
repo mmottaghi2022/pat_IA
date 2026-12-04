@@ -3675,6 +3675,30 @@ app.use("/api/ingest", documents.routes());
 // Artifact + intake roots must never be reachable over HTTP, even though
 // express.static('.') below serves the project directory.
 // ============================================================================
+// Mail log (read-only). The mailbox is the loop's transcript: what arrived, what Pat answered, and what intake
+// made of it. Shown in the dashboard so nobody needs a mail client to watch the pipeline.
+// ============================================================================
+app.get("/api/mail/log", async (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 50, 200);
+  try {
+    const rows = pat.prepare(
+      `SELECT message_id, from_addr, from_name, to_addr, subject, received_at, size_bytes,
+              attachment_count, seen, processed, classification, substr(body_text, 1, 400) AS snippet
+         FROM mail_messages ORDER BY rowid DESC LIMIT ?`).all(limit);
+    const totals = {
+      messages: pat.prepare("SELECT count(*) c FROM mail_messages").get().c,
+      inbound: pat.prepare("SELECT count(*) c FROM mail_messages WHERE to_addr LIKE 'intake@%'").get().c,
+      outbound: pat.prepare("SELECT count(*) c FROM mail_messages WHERE from_addr = 'pat@pat.local'").get().c,
+      unprocessed: pat.prepare("SELECT count(*) c FROM mail_messages WHERE processed = 0").get().c,
+    };
+    const byClass = pat.prepare("SELECT coalesce(classification,'none') AS classification, count(*) AS n FROM mail_messages GROUP BY 1 ORDER BY n DESC").all();
+    res.json({ read_only: true, totals, by_classification: byClass, messages: rows });
+  } catch (err) {
+    res.status(503).json({ state: "unavailable", reason: err.code || err.message });
+  }
+});
+
+// ============================================================================
 // Retrieval & Indexing observability (read-only).
 //
 // One endpoint, one payload, because the dashboard needs a consistent snapshot and four separate requests could

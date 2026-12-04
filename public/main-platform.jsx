@@ -3197,6 +3197,85 @@ function DocUnderstandingPanels({ documents }) {
   );
 }
 
+// ============================================================================
+// Mail Log — every message the loop has seen, read-only. There is no mail client in this view on purpose:
+// the mailbox is the transcript, and the dashboard is where the operator watches it.
+// ============================================================================
+function MailLogModule() {
+  var [data, setData] = React.useState(null);
+  var [error, setError] = React.useState(null);
+  var [at, setAt] = React.useState(null);
+
+  React.useEffect(function () {
+    var alive = true;
+    function load() {
+      apiGet("/mail/log?limit=100", null)
+        .then(function (d) { if (alive && d) { setData(d); setError(null); setAt(Date.now()); } })
+        .catch(function () { if (alive) setError("request failed"); });
+    }
+    load();
+    var t = setInterval(load, 5000);
+    return function () { alive = false; clearInterval(t); };
+  }, []);
+
+  var age = at ? Math.round((Date.now() - at) / 1000) : null;
+  var msgs = (data && data.messages) || [];
+  return (
+    <Section title="Mail Log" subtitle="Read-only transcript of the catch-all mailbox: inbound, outbound and Pat's replies">
+      <div className="flex items-center gap-3 mb-3">
+        <ObsBadge state={error ? "failed" : !data ? "unavailable" : (age > 15 ? "stale" : "available")} />
+        <span className="text-xs text-slate-600">
+          {error ? error : at ? "Updated " + age + "s ago — refreshes every 5s" : "Loading…"}
+        </span>
+        {data ? (
+          <span className="text-xs text-slate-500">
+            {data.totals.messages} messages · {data.totals.inbound} inbound · {data.totals.outbound} from Pat · {data.totals.unprocessed} unprocessed
+          </span>
+        ) : null}
+      </div>
+
+      {data && data.by_classification && data.by_classification.length ? (
+        <div className="mb-3 text-[11px] text-slate-600">
+          {data.by_classification.map(function (c) { return <span key={c.classification} className="mr-3">{c.classification}: {c.n}</span>; })}
+        </div>
+      ) : null}
+
+      <div className="border border-slate-200 rounded-lg overflow-hidden">
+        <table className="w-full text-xs">
+          <thead className="bg-slate-50 text-slate-500 text-left">
+            <tr>
+              <th className="px-3 py-2">Received</th><th className="px-3 py-2">From</th><th className="px-3 py-2">To</th>
+              <th className="px-3 py-2">Subject</th><th className="px-3 py-2">Class</th><th className="px-3 py-2">State</th><th className="px-3 py-2">Body</th>
+            </tr>
+          </thead>
+          <tbody>
+            {msgs.map(function (m) {
+              var isPat = m.from_addr === "pat@pat.local";
+              return (
+                <tr key={m.message_id} className={"border-t border-slate-100 " + (isPat ? "bg-emerald-50/40" : "")}>
+                  <td className="px-3 py-1 text-slate-500 whitespace-nowrap">{String(m.received_at || "").slice(0, 19)}</td>
+                  <td className="px-3 py-1 font-mono">{m.from_addr}</td>
+                  <td className="px-3 py-1 font-mono">{m.to_addr}</td>
+                  <td className="px-3 py-1">{m.subject || "(no subject)"}</td>
+                  <td className="px-3 py-1">{m.classification || "—"}</td>
+                  <td className="px-3 py-1">{m.processed ? "processed" : "pending"}{m.attachment_count ? " · " + m.attachment_count + " att" : ""}</td>
+                  <td className="px-3 py-1 text-slate-600">{String(m.snippet || "").replace(/\s+/g, " ").slice(0, 90)}</td>
+                </tr>
+              );
+            })}
+            {msgs.length === 0 ? (
+              <tr><td colSpan="7" className="px-3 py-4 text-center text-slate-500">No mail recorded yet.</td></tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-2 text-[11px] text-slate-500">
+        Green rows are messages Pat sent. Nothing here can be edited or deleted from the dashboard.
+      </div>
+    </Section>
+  );
+}
+
 function MetricsUnavailable() {
   return (
     <div className="grid grid-cols-3 gap-2">
@@ -3247,6 +3326,7 @@ function MainPlatform() {
     { id: "ingest", label: "Ingest" },
     { id: "secretary", label: "Secretary" },
     { id: "mail", label: "Mail" },
+    { id: "maillog", label: "Mail Log" },
     { id: "xdocs", label: "Xdocs & Registry" },
     { id: "jurisdiction", label: "Jurisdiction" },
     { id: "people", label: "People & Permissions" },
@@ -3342,6 +3422,7 @@ function MainPlatform() {
           {module === "jurisdiction" && <JurisdictionModule />}
           {module === "people" && <PeopleModule me={me} />}
           {module === "retrieval" && <RetrievalIndexingModule />}
+          {module === "maillog" && <MailLogModule />}
           {module === "bom" && <BomModule />}
           {module === "pending" && <PendingModule />}
           {module === "orgchart" && <OrgChartModule />}
