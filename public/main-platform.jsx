@@ -3264,7 +3264,11 @@ function MailLogModule() {
               );
             })}
             {msgs.length === 0 ? (
-              <tr><td colSpan="7" className="px-3 py-4 text-center text-slate-500">No mail recorded yet.</td></tr>
+              <tr><td colSpan="7" className="px-3 py-6 text-center text-slate-500">
+                {error ? "Could not load the mailbox: " + error + ". Are you signed in?"
+                       : !data ? "Loading the mailbox…"
+                       : "No mail recorded yet. Send one with: node scripts/mail-send.js --from you@pat.local --to intake@pat.local --subject test --body hello"}
+              </td></tr>
             ) : null}
           </tbody>
         </table>
@@ -3416,7 +3420,7 @@ function MainPlatform() {
           {module === "whstructure" && <WarehouseStructureModule />}
           {module === "documents" && <DocumentsModule />}
           {module === "ingest" && <IngestModule />}
-          {module === "mail" && <MailModule />}
+          {module === "mail" && <MailLogModule />}
           {module === "secretary" && <SecretaryModule />}
           {module === "xdocs" && <XdocsModule />}
           {module === "jurisdiction" && <JurisdictionModule />}
