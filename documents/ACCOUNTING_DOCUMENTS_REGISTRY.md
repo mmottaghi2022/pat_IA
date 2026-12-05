@@ -10,7 +10,11 @@ receive, with the field-level data each one must carry, each field tied to a sou
 **locked, separate namespace** — `documents/iran/` (read `documents/iran/README.md` first); it does
 not modify anything in this file. A Farsi / RTL / Jalali version is planned for later.
 **Companions:** `AUDIT_FORMS_REGISTRY.md` (audit forms) · `FX_TRANSLATION_RULES.md` (currency) ·
-`KERNEL_TOOL_GAPS.md` (which of these 95 documents the kernel can actually post today).
+`KERNEL_TOOL_GAPS.md` (which of these 95 documents the kernel can actually post today) ·
+`ADVISORY_PREPAYMENTS_PARTIAL_DELIVERY.md` (customer advances with partial deliveries — Spain) ·
+**ledger-modification pack:** `ACCOUNTING_LEDGER_MODIFICATION_STANDARDS.md`,
+`ACCOUNTING_CORRECTION_REVERSAL_RULES.md`, `ACCOUNTING_AUDIT_TRAIL_REQUIREMENTS.md`,
+`PAT_IA_LEDGER_COMPLIANCE_REQUIREMENTS.md`, `ACCOUNTING_STANDARDS_OPEN_QUESTIONS.md`.
 
 **Implementation status.** Coverage is a query, not a reading exercise:
 `GET /api/ingest/registry/coverage` (or the `get_accounting_registry` tool) reports

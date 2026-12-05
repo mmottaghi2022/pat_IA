@@ -12,6 +12,10 @@ path = "src/main.rs"
 
 [dependencies]
 serde = { workspace = true }
+patia-persistence = { path = "../patia-persistence" }
 serde_json = { workspace = true }
 postgres = { workspace = true }
 patia-domain = { path = "../patia-domain" }
+
+[dev-dependencies]
+rust_decimal = { version = "1", features = ["db-postgres"] }

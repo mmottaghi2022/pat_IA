@@ -70,7 +70,7 @@ pub fn apply(client: &mut postgres::Client, op: &Operation) -> Result<Value> {
     }
 }
 
-fn apply_in(tx: &mut Transaction<'_>, op: &Operation) -> Result<Value> {
+pub(crate) fn apply_in(tx: &mut Transaction<'_>, op: &Operation) -> Result<Value> {
     let movement_type = op
         .movement_type
         .as_deref()

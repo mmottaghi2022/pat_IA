@@ -72,6 +72,11 @@ pub struct Operation {
     pub linked_operation_id: Option<String>,
     #[serde(default)]
     pub source_ref: Option<String>,
+    /// The identity of *this* physical event (one receipt, one consumption), stable across retries. A second
+    /// partial receipt of the same document line carries a different value. Without it, two partial receipts of one
+    /// line are indistinguishable and the second would be treated as a replay.
+    #[serde(default)]
+    pub source_operation_id: Option<String>,
     #[serde(default)]
     pub entry_type: Option<String>,
     #[serde(default)]

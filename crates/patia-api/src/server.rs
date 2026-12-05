@@ -221,7 +221,7 @@ impl App {
                 ),
                 Err(response) => response,
             },
-            ("POST", "/api/ledger/apply") => self.require_auth(request, |req| self.gated(req, Action::LedgerPost, |_ctx| self.apply_inner(req))),
+            ("POST", "/api/ledger/apply") => self.require_auth(request, |req| self.gated(req, Action::LedgerPost, |ctx| self.apply_inner(req, ctx))),
             ("GET", "/api/ledger/trial-balance") => {
                 self.require_auth(request, |req| self.gated(req, Action::LedgerRead, |_ctx| self.trial_balance()))
             }
@@ -419,11 +419,11 @@ impl App {
         }
     }
 
-    fn apply_inner(&self, request: &Request) -> Response {
-        self.apply(request)
+    fn apply_inner(&self, request: &Request, ctx: Option<&ResolvedContext>) -> Response {
+        self.apply(request, ctx)
     }
 
-    fn apply(&self, request: &Request) -> Response {
+    fn apply(&self, request: &Request, ctx: Option<&ResolvedContext>) -> Response {
         if request.body.is_empty() {
             return Response::error(400, "an operation is required in the request body");
         }
@@ -438,7 +438,28 @@ impl App {
         };
         let operation_type = op.operation_type.clone();
 
-        match self.pool.with(|client| posting::apply(client, &op)) {
+        // Request shape is validated before scope: an unknown operation type is a malformed request, not an
+        // authorisation question, and refusing it cannot disclose anything. (This also keeps the existing
+        // "refused with a reason" behaviour for an unknown type.)
+        if !matches!(op.operation_type.as_str(),
+            "journal_entry" | "invoice" | "payment" | "reversal" | "stock_movement")
+        {
+            return Response::json(422, json!({ "ok": false, "operation_type": operation_type,
+                "error": format!("operation_type {operation_type} is not implemented in the Rust core yet") }));
+        }
+
+        // Scope comes from the resolved session context, never from the payload. Without it there is no business
+        // operation: an idempotency key that is not tenant-scoped would collide across tenants.
+        let scope = match ctx {
+            Some(c) => patia_persistence::idempotency::OperationScope {
+                tenant_id: c.context.tenant_id.to_string(),
+                organisation_id: c.context.organisation_id.to_string(),
+            },
+            None => {
+                return Response::json(401, json!({ "ok": false, "error": "SCOPE_REQUIRED: no resolved context" }))
+            }
+        };
+        match self.pool.with(|client| posting::apply_scoped(client, &op, &scope)) {
             Ok(result) => Response::json(200, json!({ "ok": true, "operation_type": operation_type, "result": result })),
             Err(e) => {
                 // A refusal is a 422, not a 500: the request was well formed and the ledger
